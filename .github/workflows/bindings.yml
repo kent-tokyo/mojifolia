@@ -3,10 +3,11 @@ name: bindings
 # Separate from ci.yml so that it runs only for what the bindings depend on.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - ".github/workflows/bindings.yml"
       - "Cargo.toml"
       - "bindings/**"
+      - "crates/mojifolia-forms/**"
       - "src/engine.rs"
       - "src/error.rs"
       - "src/intake.rs"
@@ -15,6 +16,11 @@ on:
       - "src/pdf/**"
       - "src/sds.rs"
       - "!**.md"
+  # A cache saved on the default branch is the only one every pull request can
+  # restore.
+  push:
+    branches: [claude/project-thread-4rk594]
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
@@ -30,6 +36,11 @@ jobs:
     timeout-minutes: 10
     env:
       CARGO_INCREMENTAL: 0
+      # Linking with LTO takes minutes and the tests do not depend on it.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      # One directory also for the command line tool that the C test compares
+      # with, so that it is cached and shares the compiled dependencies.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/bindings/target
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v5

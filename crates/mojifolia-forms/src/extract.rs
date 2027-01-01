@@ -159,8 +159,7 @@ fn headings(spec: &TableSpec, row: &Row) -> Vec<(usize, Rect)> {
             .filter(|(_, label)| {
                 let label = Normalized::new(label).text;
                 // A heading cell says little more than its label.
-                text.text.contains(&label)
-                    && text.text.chars().count() <= label.chars().count() + 6
+                text.text.contains(&label) && text.text.chars().count() <= label.chars().count() + 6
             })
             .max_by_key(|(_, label)| label.chars().count());
         if let Some((c, _)) = column {
@@ -170,6 +169,14 @@ fn headings(spec: &TableSpec, row: &Row) -> Vec<(usize, Rect)> {
     found
 }
 
+/// The table being read.
+struct Open {
+    columns: Vec<(usize, Rect)>,
+    page: u32,
+    /// Bottom of its last row.
+    bottom: f64,
+}
+
 fn find_table(spec: &TableSpec, document: &Document) -> Option<Table> {
     let mut table = Table {
         id: spec.id.clone(),
@@ -177,8 +184,7 @@ fn find_table(spec: &TableSpec, document: &Document) -> Option<Table> {
         rows: Vec::new(),
     };
     let mut unit = None;
-    // Headings of the open table and the bottom of its last row.
-    let mut open: Option<(Vec<(usize, Rect)>, u32, f64)> = None;
+    let mut open: Option<Open> = None;
     let mut started = false;
     for row in document.rows() {
         let text = row.text();
@@ -189,10 +195,19 @@ fn find_table(spec: &TableSpec, document: &Document) -> Option<Table> {
                 (table.unit, started) = (unit, true);
             }
             let bottom = row.top() + row.height();
-            open = Some((found, row.page, bottom));
+            open = Some(Open {
+                columns: found,
+                page: row.page,
+                bottom,
+            });
             continue;
         }
-        let Some((columns, page, bottom)) = &mut open else {
+        let Some(Open {
+            columns,
+            page,
+            bottom,
+        }) = &mut open
+        else {
             continue;
         };
         let start = Normalized::new(&text).text;

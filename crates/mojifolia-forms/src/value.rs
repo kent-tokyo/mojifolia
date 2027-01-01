@@ -167,7 +167,16 @@ fn parse_decimal(raw: &str) -> Parsed {
 /// The first date in the text as `YYYY-MM-DD`: `2027年4月1日`, `2027/4/1`,
 /// `2027-04-01`, `2027.4.1`, `令和9年4月1日` or `R9.4.1`.
 pub fn parse_date(raw: &str) -> Option<String> {
-    let s = compact(raw);
+    // Spaces are dropped, except those that keep two numbers apart.
+    let mut s = String::new();
+    for word in raw.split_whitespace() {
+        let word: String = word.chars().map(narrow).collect();
+        let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        if digit(s.chars().last()) && digit(word.chars().next()) {
+            s.push(' ');
+        }
+        s.push_str(&word);
+    }
     let mut chars = s.char_indices();
     let mut previous = None;
     chars.find_map(|(at, c)| {
@@ -228,8 +237,16 @@ pub fn amounts_in(text: &str) -> Vec<(usize, i64)> {
             i += 1;
             continue;
         }
+        let digit = |j: usize| chars.get(j).is_some_and(|c| c.1.is_ascii_digit());
+        // A recognizer may put a space after a thousands separator.
+        let spaced = |j: usize| {
+            chars[j].1 == ' '
+                && chars[j - 1].1 == ','
+                && (1..=3).all(|n| digit(j + n))
+                && !digit(j + 4)
+        };
         let mut end = i;
-        while end < chars.len() && part(chars[end].1) {
+        while end < chars.len() && (part(chars[end].1) || spaced(end)) {
             end += 1;
         }
         // A trailing comma separates items of a list.
@@ -244,19 +261,22 @@ pub fn amounts_in(text: &str) -> Vec<(usize, i64)> {
         };
         // "1,000-" after a yen sign is still an amount.
         let yen = before == Some('¥');
-        if !joined(after) || (yen && after == Some('-')) {
-            if !joined(before) || matches!(before, Some('-' | ':')) {
-                let digits: String = chars[i..last].iter().map(|c| c.1).collect();
-                if let Some(v) = grouped(&digits) {
-                    let sign = chars[..i]
-                        .iter()
-                        .rev()
-                        .map(|c| c.1)
-                        .find(|c| !matches!(c, '¥' | ' '));
-                    let negative = matches!(sign, Some('△' | '▲'))
-                        || (sign == Some('-') && (i < 2 || !chars[i - 2].1.is_alphanumeric()));
-                    out.push((chars[i].0, if negative { -v } else { v }));
-                }
+        let ends = !joined(after) || (yen && after == Some('-'));
+        if ends && (!joined(before) || matches!(before, Some('-' | ':'))) {
+            let digits: String = chars[i..last]
+                .iter()
+                .map(|c| c.1)
+                .filter(|&c| c != ' ')
+                .collect();
+            if let Some(v) = grouped(&digits) {
+                let sign = chars[..i]
+                    .iter()
+                    .rev()
+                    .map(|c| c.1)
+                    .find(|c| !matches!(c, '¥' | ' '));
+                let negative = matches!(sign, Some('△' | '▲'))
+                    || (sign == Some('-') && (i < 2 || !chars[i - 2].1.is_alphanumeric()));
+                out.push((chars[i].0, if negative { -v } else { v }));
             }
         }
         i = end;
@@ -323,6 +343,10 @@ mod tests {
         }
         assert_eq!(parse_date("令和元年5月1日").as_deref(), Some("2019-05-01"));
         assert_eq!(parse_date("2027/2/29"), None);
+        assert_eq!(
+            parse_date("No. INV-2027-110  2027年 4月 1日").as_deref(),
+            Some("2027-04-01")
+        );
         assert_eq!(parse_date("12027-01-01"), None);
     }
 
@@ -334,6 +358,8 @@ mod tests {
             .collect();
         assert_eq!(found, [88000, 8000]);
         assert_eq!(amounts_in("値引 △500")[0].1, -500);
+        assert_eq!(amounts_in("888, 458")[0].1, 888_458);
+        assert_eq!(parse_amount("888, 458"), Parsed::Amount(888_458));
         assert_eq!(unit_in("（単位：百万円）"), Some(1_000_000));
     }
 }

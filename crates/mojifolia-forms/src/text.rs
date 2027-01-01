@@ -12,7 +12,20 @@ pub fn narrow(c: char) -> char {
     }
 }
 
-/// Text narrowed, lower-cased and without spaces, that can be mapped back to
+/// Variant forms that a recognizer may give for a Japanese character.
+fn fold(c: char) -> char {
+    match c {
+        '產' => '産',
+        '剩' => '剰',
+        '稅' => '税',
+        '內' => '内',
+        '戶' => '戸',
+        _ => c,
+    }
+}
+
+/// Text narrowed, lower-cased, without spaces and with variant characters
+/// folded, that can be mapped back to
 /// the original.
 pub struct Normalized {
     pub text: String,
@@ -28,9 +41,12 @@ impl Normalized {
             if c.is_whitespace() {
                 continue;
             }
-            for lower in narrow(c).to_lowercase() {
+            for lower in fold(narrow(c)).to_lowercase() {
                 text.push(lower);
-                map.extend(std::iter::repeat_n((at, at + c.len_utf8()), lower.len_utf8()));
+                map.extend(std::iter::repeat_n(
+                    (at, at + c.len_utf8()),
+                    lower.len_utf8(),
+                ));
             }
         }
         Self { text, map }

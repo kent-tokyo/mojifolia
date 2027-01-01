@@ -1,0 +1,138 @@
+# Forms and invoices
+
+`mojifolia::forms` reads a kind of document from a TOML template: whether a
+document is of that kind, its fields and tables, and whether the numbers agree.
+`mojifolia::invoice` (feature `invoice`) reads Japanese qualified invoices.
+Neither rewrites the text, and what was read is kept apart from what was
+checked. Both work on text with positions, from OCR or from the stored text of
+a PDF, and need no model of their own.
+
+```sh
+mojifolia read invoice.pdf --invoice
+mojifolia read scan.png --models models/local-v6.toml --lang ja --invoice
+mojifolia read form.pdf --form template.toml
+```
+
+In Rust, take the input from `Intake::form_document` or `Page::form_document`:
+
+```rust,ignore
+let document = read_document(None, &std::fs::read("invoice.pdf")?, &Options::default())?;
+let invoice = mojifolia::invoice::read(&document.form_document());
+println!("{}", invoice.to_json());
+```
+
+The crates `mojifolia-forms` and `mojifolia-invoice` can be used without
+mojifolia: build a `Document` from your own pieces of text.
+
+## Templates
+
+```toml
+[document]
+id = "example.order"
+title = "注文書"
+
+[detect]
+keywords = ["注文書", "注文番号"]
+minimum_matches = 2          # default 1
+exclude = ["見積"]
+
+[[fields]]
+id = "order_number"
+labels = ["注文番号"]        # tried in this order
+
+[[fields]]
+id = "total"
+labels = ["合計金額", "合計"]
+type = "amount"              # text (default), amount, decimal or date
+position = "any"             # any (default), right or below
+required = true
+
+[[fields]]
+id = "goods"
+labels = ["小計"]
+type = "amount"
+
+[[fields]]
+id = "tax"
+labels = ["消費税"]
+type = "amount"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["goods", "tax"]
+tolerance = 0
+
+[[tables]]
+id = "items"
+minimum_columns = 2          # headings needed to find the table
+end = ["小計", "合計"]       # a row starting with one of these ends it
+
+[[tables.columns]]
+id = "name"
+labels = ["品名"]
+
+[[tables.columns]]
+id = "amount"
+labels = ["金額"]
+type = "amount"
+```
+
+A template may also split numbered sections (`[sections]`), as
+[the one for safety data sheets](../src/sds.toml) does.
+
+- A label matches regardless of spaces, width and letter case.
+- A value stands after its label, to its right, or below it.
+- A table has any number of rows and needs no ruling lines. It continues on the
+  next page if its heading row is repeated there. `left` of a row keeps the
+  indentation, and `unit` the multiplier of a note such as `（単位：千円）`.
+
+## Values
+
+Every value has `raw` (as written), `parsed`, `page`, `rect`, `line_id` and
+`alternatives` (other readings of the line).
+
+| `parsed.kind` | Meaning |
+|---|---|
+| `amount` | Whole number. `△`, `▲`, `(…)` and `-` make it negative |
+| `decimal` | `digits / 10^scale` |
+| `date` | `YYYY-MM-DD`, also from `令和9年4月1日` |
+| `blank` | A dash. Not zero |
+| `unreadable` | Not in the expected form, for example `1.000` as an amount. Nothing is guessed |
+
+Positions are on the upright page: if the page was turned or deskewed they
+differ from the input image. Use `line_id` to go back to the [page
+JSON](json.md). For stored PDF text the widths are estimates.
+
+## Checks
+
+A check has a `rule`, a `status` (`passed`, `failed`, or `unknown` when
+something needed is missing), the `difference`, the `fields` involved and, if
+another reading of one line would make it pass, a `suggestion`.
+
+## Qualified invoices
+
+`--invoice` gives the kind (`jp_qualified_invoice`, or
+`jp_simplified_invoice` when no recipient is named), number, dates, issuer and
+registration number, recipient, items, the amount and tax of each rate, total,
+bank account lines and `validation`:
+
+| Rule | Passes when |
+|---|---|
+| `tax_10`, `tax_8`, `tax_1` | The tax is the rate of the amount, rounded down, up or to the nearest yen, once per rate |
+| `rate_N_on_date` | The rate applied on the date of the sale |
+| `item_N` | Quantity × unit price is the amount, within one yen |
+| `items_sum`, `items_sum_N` | The items add up to the stated amounts |
+| `total` | The amounts, plus tax where not included, make the total |
+
+Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
+`missing_qualified` and `missing_simplified` list required entries that were
+not found.
+
+**Limits.** This is not a ruling on whether an invoice qualifies for tax
+purposes. Registration numbers are not looked up (`registration` is always
+`not_checked`); a warning asks to compare a number whose digits are not a
+corporate number, which is also normal for sole proprietors. Items are read only
+from tables with a heading row, so receipts give none. It has been measured only
+on invented invoices ([`scripts/make-invoices.py`](../scripts/make-invoices.py)),
+not on real ones.

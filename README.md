@@ -70,6 +70,9 @@ mojifolia read document.pdf --models models/local-v6.toml --lang ja --format jso
 
 # Sections and CAS numbers of a safety data sheet
 mojifolia read sds.pdf --models models/local-v6.toml --sds
+
+# A Japanese qualified invoice, with its tax arithmetic checked
+mojifolia read invoice.pdf --invoice
 ```
 
 `--lang` is `ja`, `zh-Hans`, `zh-Hant`, `ko` or `auto` (default). Input images are
@@ -81,6 +84,10 @@ and the output is described in the
 [JSON reference](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/json.md).
 See also [other formats](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/formats.md)
 and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/tesseract.md).
+
+[Forms and invoices](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)
+describes `--invoice` and `--form`, which reads your own form from a TOML
+template. Both are on the main branch and not in the 0.2.0 release.
 
 ## Library
 

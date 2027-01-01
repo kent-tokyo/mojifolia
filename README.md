@@ -75,6 +75,8 @@ mojifolia read sds.pdf --models models/local-v6.toml --sds
 
 # A Japanese qualified invoice, with its tax arithmetic checked
 mojifolia read invoice.pdf --invoice
+# A commercial invoice, packing list or customs declaration
+mojifolia read shipment.pdf --trade
 ```
 
 `--lang` is `ja`, `zh-Hans`, `zh-Hant`, `ko` or `auto` (default). Input images are
@@ -88,7 +90,7 @@ See also [other formats](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/
 and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/tesseract.md).
 
 [Forms and invoices](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)
-describes `--invoice` and `--form`, which reads your own form from a TOML
+describes `--invoice`, `--trade` and `--form`, which reads your own form from a TOML
 template. Both are on the main branch and not in the 0.2.0 release.
 
 ## Library

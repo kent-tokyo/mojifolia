@@ -5,7 +5,7 @@ use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --form <template.toml>] [--lang ...]";
+[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --trade | --form <template.toml>] [--lang ...]";
 
 struct Args {
     image: String,
@@ -33,6 +33,7 @@ enum Extract {
     Invoice,
     /// A template file.
     Form(String),
+    Trade,
 }
 
 struct PdfArgs {
@@ -101,6 +102,7 @@ fn parse() -> Result<Option<Args>, String> {
             Long("tables") => tables = true,
             Long("sds") => extract.push(Extract::Sds),
             Long("invoice") => extract.push(Extract::Invoice),
+            Long("trade") => extract.push(Extract::Trade),
             Long("form") => extract.push(Extract::Form(text(&mut parser)?)),
             Long("review") => review = true,
             Long("format") => {
@@ -149,10 +151,10 @@ fn parse() -> Result<Option<Args>, String> {
         }
         models.get_or_insert_with(String::new);
     } else if !extract.is_empty() || format == Format::Jsonl {
-        return Err("--sds, --invoice, --form and jsonl belong to 'read'".into());
+        return Err("--sds, --invoice, --trade, --form and jsonl belong to 'read'".into());
     }
     if extract.len() > 1 {
-        return Err("choose one of --sds, --invoice and --form".into());
+        return Err("choose one of --sds, --invoice, --trade and --form".into());
     }
     let extract = extract.pop().unwrap_or(Extract::Text);
     let pdf = match command.as_deref() {
@@ -305,12 +307,19 @@ fn write_document(
         (Extract::Text, _) => document.plain_text(),
         (_, Format::Jsonl) => {
             return Err(Error::InvalidOptions(
-                "--sds, --invoice and --form write json".into(),
+                "--sds, --invoice, --trade and --form write json".into(),
             ))
         }
         // The rest is only useful as data.
         (Extract::Sds, _) => document.sds().to_json()?,
         (Extract::Invoice, _) => mojifolia::invoice::read(&document.form_document()).to_json(),
+        (Extract::Trade, _) => {
+            let read = mojifolia::trade::read(&document.form_document());
+            if read.is_none() {
+                eprintln!("warning: not a trade document this version reads");
+            }
+            serde_json::to_string(&read).map_err(|e| Error::InvalidDocument(e.to_string()))?
+        }
         (Extract::Form(path), _) => fill(path, &document.form_document())?,
     };
     writeln!(std::io::stdout(), "{}", output.trim_end_matches('\n')).map_err(|source| Error::Io {

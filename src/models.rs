@@ -46,6 +46,9 @@ pub(crate) struct DetectionSpec {
     pub threshold: f32,
     pub box_threshold: f32,
     pub unclip_ratio: f32,
+    /// Run the detector on horizontal bands of the page with at most about this
+    /// many input pixels each, which bounds its memory. Off when absent.
+    pub band_pixels: Option<usize>,
 }
 
 /// Classifier with the outputs 0, 90, 180 and 270 degrees.

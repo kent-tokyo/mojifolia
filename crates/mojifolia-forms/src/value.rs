@@ -18,6 +18,12 @@ pub enum Parsed {
     },
     /// `YYYY-MM-DD`.
     Date(String),
+    /// `digits / 10^scale` of a currency, as an ISO 4217 code when written.
+    Money {
+        currency: Option<String>,
+        digits: i64,
+        scale: u32,
+    },
     /// A dash in place of a number. This is not zero.
     Blank,
     /// The text does not have the form of the expected type.
@@ -64,7 +70,75 @@ pub fn parse_value(raw: &str, kind: ValueType) -> Parsed {
         ValueType::Amount => parse_amount(raw),
         ValueType::Decimal => parse_decimal(raw),
         ValueType::Date => parse_date(raw).map_or(Parsed::Unreadable, Parsed::Date),
+        ValueType::Money => parse_money(raw),
+        ValueType::Thousands => parse_thousands(raw),
     }
+}
+
+/// Written currencies, longest first where one contains another.
+const CURRENCIES: [(&str, &str); 17] = [
+    ("US$", "USD"),
+    ("HK$", "HKD"),
+    ("S$", "SGD"),
+    ("USD", "USD"),
+    ("HKD", "HKD"),
+    ("SGD", "SGD"),
+    ("EUR", "EUR"),
+    ("JPY", "JPY"),
+    ("CNY", "CNY"),
+    ("GBP", "GBP"),
+    ("KRW", "KRW"),
+    ("TWD", "TWD"),
+    ("€", "EUR"),
+    ("£", "GBP"),
+    ("₩", "KRW"),
+    ("¥", "JPY"),
+    ("円", "JPY"),
+];
+
+/// An amount with an optional currency and decimals. A comma must separate
+/// groups of three, so `1.200,50` is unreadable. A bare `$` gives no currency.
+fn parse_money(raw: &str) -> Parsed {
+    let mut s = compact(raw).to_uppercase();
+    if s == "-" {
+        return Parsed::Blank;
+    }
+    let mut currency = None;
+    for (mark, code) in CURRENCIES {
+        if let Some(rest) = s.strip_prefix(mark).or_else(|| s.strip_suffix(mark)) {
+            (s, currency) = (rest.to_owned(), Some(code.to_owned()));
+            break;
+        }
+    }
+    let s = s.strip_prefix('$').unwrap_or(&s);
+    let s = s.strip_suffix('-').unwrap_or(s);
+    match parse_decimal(s) {
+        // A unit after the number means this is not money.
+        Parsed::Decimal { digits, scale } if s.ends_with(|c: char| c.is_ascii_digit()) => {
+            Parsed::Money {
+                currency,
+                digits,
+                scale,
+            }
+        }
+        _ => Parsed::Unreadable,
+    }
+}
+
+fn parse_thousands(raw: &str) -> Parsed {
+    let words: Vec<String> = raw
+        .split_whitespace()
+        .map(compact)
+        .filter(|w| w != "千円" && w != "円")
+        .collect();
+    let amount = match words.as_slice() {
+        [high] => grouped(high).and_then(|h| h.checked_mul(1000)),
+        [high, low] if low.len() == 3 && low.bytes().all(|b| b.is_ascii_digit()) => grouped(high)
+            .and_then(|h| h.checked_mul(1000))
+            .and_then(|h| h.checked_add(low.parse().ok()?)),
+        _ => None,
+    };
+    amount.map_or(Parsed::Unreadable, Parsed::Amount)
 }
 
 fn compact(raw: &str) -> String {
@@ -165,8 +239,74 @@ fn parse_decimal(raw: &str) -> Parsed {
 }
 
 /// The first date in the text as `YYYY-MM-DD`: `2027年4月1日`, `2027/4/1`,
-/// `2027-04-01`, `2027.4.1`, `令和9年4月1日` or `R9.4.1`.
+/// `2027-04-01`, `2027.4.1`, `令和9年4月1日`, `R9.4.1`, `Apr. 1, 2027` or
+/// `01-APR-2027`. `04/01/2027` is not read: its month and day are ambiguous.
 pub fn parse_date(raw: &str) -> Option<String> {
+    numeric_date(raw).or_else(|| english_date(raw))
+}
+
+fn english_date(raw: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let narrowed: String = raw.chars().map(narrow).collect();
+    let words: Vec<String> = narrowed
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let month = |w: &str| {
+        let at = MONTHS.iter().position(|m| {
+            w == *m || (w.len() == 3 && m.starts_with(w)) || (w == "sept" && *m == "september")
+        })?;
+        Some(at as u32 + 1)
+    };
+    let day = |w: &str| {
+        let w = ["st", "nd", "rd", "th"]
+            .iter()
+            .find_map(|s| w.strip_suffix(s))
+            .unwrap_or(w);
+        (w.len() <= 2).then(|| w.parse::<u32>().ok()).flatten()
+    };
+    let year = |w: &str| (w.len() == 4).then(|| w.parse::<u32>().ok()).flatten();
+    words.windows(3).find_map(|w| {
+        let (m, d) = match (month(&w[0]), month(&w[1])) {
+            (Some(m), _) => (m, day(&w[1])?),
+            (_, Some(m)) => (m, day(&w[0])?),
+            _ => return None,
+        };
+        date(year(&w[2])?, m, d)
+    })
+}
+
+fn date(year: u32, month: u32, day: u32) -> Option<String> {
+    if !(1990..2100).contains(&year) {
+        return None;
+    }
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (1..=days)
+        .contains(&day)
+        .then(|| format!("{year:04}-{month:02}-{day:02}"))
+}
+
+fn numeric_date(raw: &str) -> Option<String> {
     // Spaces are dropped, except those that keep two numbers apart.
     let mut s = String::new();
     for word in raw.split_whitespace() {
@@ -213,16 +353,7 @@ fn date_at(s: &str) -> Option<String> {
     let (month, s) = number(s)?;
     let s = s.strip_prefix(['月', '/', '-', '.'])?;
     let (day, _) = number(s)?;
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        2 => 28 + u32::from(leap),
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return None,
-    };
-    (1..=days)
-        .contains(&day)
-        .then(|| format!("{year:04}-{month:02}-{day:02}"))
+    date(year, month, day)
 }
 
 /// Every amount written in the text, with its byte offset. Percentages, dates
@@ -302,7 +433,10 @@ pub fn unit_in(text: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{amounts_in, parse_amount, parse_date, parse_decimal, unit_in, Parsed};
+    use super::{
+        amounts_in, parse_amount, parse_date, parse_decimal, parse_value, unit_in, Parsed,
+        ValueType,
+    };
 
     #[test]
     fn amounts() {
@@ -348,6 +482,60 @@ mod tests {
             Some("2027-04-01")
         );
         assert_eq!(parse_date("12027-01-01"), None);
+    }
+
+    #[test]
+    fn money() {
+        for (text, currency, digits, scale) in [
+            ("US$23,809", Some("USD"), 23809, 0),
+            ("EUR 1,200.50", Some("EUR"), 120050, 2),
+            ("12.24", None, 1224, 2),
+        ] {
+            let want = Parsed::Money {
+                currency: currency.map(str::to_owned),
+                digits,
+                scale,
+            };
+            assert_eq!(parse_value(text, ValueType::Money), want, "{text}");
+        }
+        for text in ["1.200,50", "USD", "10 PCS"] {
+            assert_eq!(
+                parse_value(text, ValueType::Money),
+                Parsed::Unreadable,
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn thousands() {
+        for (text, value) in [
+            ("2,500 000", 2_500_000),
+            ("320", 320_000),
+            ("320 750 円", 320_750),
+        ] {
+            assert_eq!(
+                parse_value(text, ValueType::Thousands),
+                Parsed::Amount(value)
+            );
+        }
+        assert_eq!(
+            parse_value("2,500 0", ValueType::Thousands),
+            Parsed::Unreadable
+        );
+    }
+
+    #[test]
+    fn english_dates() {
+        for text in [
+            "Apr. 1, 2027",
+            "01-APR-2027",
+            "1st April 2027",
+            "Date: APRIL 1 2027",
+        ] {
+            assert_eq!(parse_date(text).as_deref(), Some("2027-04-01"), "{text}");
+        }
+        assert_eq!(parse_date("04/01/2027"), None);
     }
 
     #[test]

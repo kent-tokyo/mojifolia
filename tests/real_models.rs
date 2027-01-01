@@ -37,6 +37,27 @@ fn four_languages_produce_the_same_schema() {
 
 #[test]
 #[ignore = "needs model files"]
+fn models_in_memory_read_like_models_on_disk() {
+    let text = std::fs::read_to_string("models/local.toml").unwrap();
+    let files = text
+        .lines()
+        .filter_map(|l| l.split_once("path = \""))
+        .map(|(_, path)| path.trim_end_matches('"'))
+        .map(|path| {
+            (
+                path.into(),
+                std::fs::read(format!("models/{path}")).unwrap(),
+            )
+        })
+        .collect();
+    let options = Options::default().with_language(Language::Ja);
+    let read = |e: Engine| e.recognize_bytes(&sample("ja").0, &options).unwrap();
+    let disk = Engine::from_manifest("models/local.toml").unwrap();
+    assert_eq!(read(Engine::from_files(&text, files).unwrap()), read(disk));
+}
+
+#[test]
+#[ignore = "needs model files"]
 fn turned_pages_read_like_upright_ones() {
     let engine = engine();
     let options = Options::default()

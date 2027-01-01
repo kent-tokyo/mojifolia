@@ -4,3 +4,5 @@
 /out
 __pycache__/
 /tools/compare/target
+/web/target
+/web/pkg

@@ -3,7 +3,7 @@
 use rten_tensor::prelude::*;
 
 use super::{load, run, RgbImage};
-use crate::models::{ChannelOrder, OrientationSpec};
+use crate::models::{ChannelOrder, Files, OrientationSpec};
 use crate::{Error, Quad};
 
 const SHORT_SIDE: f64 = 256.0;
@@ -14,8 +14,8 @@ pub(crate) struct Orienter {
 }
 
 impl Orienter {
-    pub fn load(spec: OrientationSpec) -> Result<Self, Error> {
-        let model = load(spec.model_bytes()?)?;
+    pub fn load(spec: OrientationSpec, files: &mut Files) -> Result<Self, Error> {
+        let model = load(spec.model_bytes(files)?)?;
         Ok(Self { model })
     }
 

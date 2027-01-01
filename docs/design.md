@@ -25,6 +25,7 @@
 | `src/engine.rs` | Runs the steps above |
 | `src/pdf.rs` | Text layer, scanned PDF input, stored text |
 | `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
+| `web/` | JavaScript interface and npm package, a crate of its own |
 
 ## Decisions
 

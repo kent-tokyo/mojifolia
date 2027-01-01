@@ -5,6 +5,13 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- `Engine::from_files` loads a manifest and its models from memory, for places
+  without a file system.
+- `web/` and `scripts/build-web.sh` build an npm package for browsers and Node
+  with the WebAssembly module and the PP-OCRv6 small models.
+
 ### Changed
 
 - The documentation now recommends `models/local-v6.toml`, which reads real

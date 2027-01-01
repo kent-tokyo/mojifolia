@@ -1,6 +1,6 @@
 //! Engine-neutral recognition results and the only path that builds a [`Page`].
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cjk::{is_bopomofo, is_han, is_kana};
 use crate::layout::{analyze, Item};
@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// One detected line as reported by a recognizer.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecognizedLine {
     pub quad: Quad,
     pub direction: Direction,

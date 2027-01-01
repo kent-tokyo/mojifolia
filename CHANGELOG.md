@@ -3,6 +3,24 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Added
+
+- The manifest key `band_pixels` of `[detection]` detects a large page in
+  horizontal bands, which bounds the memory of detection.
+- `Engine::detection_parts`, `detect_part`, `read_lines` and `assemble`, so that
+  several engines can share the work on one page.
+- The npm package has `mojifolia-pool.js`, which reads one page on several Web
+  Workers, and a relaxed SIMD build of the module.
+
+### Changed
+
+- The npm package stores the model weights as float16 and uses `band_pixels`:
+  about 14 MB to download instead of 27 MB, and about 150 MB of memory per
+  worker for most pages instead of 320 MB. A few characters can differ from
+  before.
+
 ## 0.2.0 - 2027-01-01
 
 ### Added

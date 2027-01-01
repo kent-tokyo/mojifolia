@@ -43,13 +43,13 @@ bash fetch-models.sh models
 
 ```sh
 # テキスト
-mojifolia recognize page.png --models models/local.toml --lang ja
+mojifolia recognize page.png --models models/local-v6.toml --lang ja
 
 # 位置、読み順、認識状態、スコアを含むJSON
-mojifolia recognize page.png --models models/local.toml --lang ja --format json
+mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json
 
 # 表をCSVで出力(実験的)
-mojifolia recognize form.png --models models/local.toml --lang ja --format csv
+mojifolia recognize form.png --models models/local-v6.toml --lang ja --format csv
 
 # 画像またはスキャンPDFから検索可能PDFを作成(実験的)
 mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
@@ -81,7 +81,7 @@ use mojifolia::{Engine, Language, Options};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // エンジンはモデルを保持するので、一度だけ読み込んで使い回します。
-    let engine = Engine::from_manifest("models/local.toml")?;
+    let engine = Engine::from_manifest("models/local-v6.toml")?;
     let options = Options::default().with_language(Language::Ja);
     let page = engine.recognize_bytes(&std::fs::read("page.png")?, &options)?;
     println!("{}", page.plain_text());
@@ -103,23 +103,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | マニフェスト | 用途 |
 |---|---|
-| `models/local.toml` | PP-OCRv5 mobile。より多くの実資料で測定済み |
-| `models/local-v6.toml` | PP-OCRv6 small。JPEGのスキャンと古い日本語の印刷物に強い |
+| `models/local-v6.toml` | 推奨。PP-OCRv6 small。実資料での精度が高い |
+| `models/local.toml` | PP-OCRv5 mobile。メモリ使用量がやや少ない |
 
 韓国語にはどちらも同じPP-OCRv5のモデルを使います。ファイルは読み込む前に、マニフェストのSHA-256と照合します。
 詳しくは[モデルの説明(英語)](docs/models.md)を参照してください。
 
 ## 精度
 
-書籍、新聞、帳票などの実際のスキャンを `local.toml` で測った結果です。
+書籍、新聞、帳票などの実際のスキャンを `local-v6.toml` で測った結果です。
 
 | | ja(69ページ) | zh-Hans(83) | zh-Hant(23) | ko(41) |
 |---|---|---|---|---|
-| 読み取れた文字の割合。順序は問わない(高いほど良い) | 78.2% | 87.7% | 91.7% | 97.3% |
-| 読み順も含めた文字誤り率(低いほど良い) | 52.6% | 37.5% | 18.5% | 29.8% |
+| 読み取れた文字の割合。順序は問わない(高いほど良い) | 88.4% | 90.5% | 94.9% | 97.9% |
+| 読み順も含めた文字誤り率(低いほど良い) | 41.4% | 31.6% | 15.4% | 29.2% |
 
 きれいな合成画像100ページでの平均文字誤り率は、`local.toml` で4.05%、`local-v6.toml` で3.12%です。
-4コアでの処理時間は、小さなページで約0.3秒、大きなスキャンで約2.3秒です。
+4コアでの処理時間は、小さなページで約0.3秒、実際のスキャンで約2秒です。
 測定方法、他の実装との比較、メモリ使用量は[ベンチマーク(英語)](docs/benchmarks.md)にあります。
 
 ## 既知の制限

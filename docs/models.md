@@ -19,8 +19,9 @@ scripts/fetch-models.sh some/dir   # elsewhere; put the manifest there too
 | `ko` | korean_PP-OCRv5_mobile_rec | korean_PP-OCRv5_mobile_rec |
 | `--orient` | PP-LCNet_x1_0_doc_ori | PP-LCNet_x1_0_doc_ori |
 
-Use `local-v6.toml` for JPEG scans and for old Japanese print. `local.toml` has
-been measured on more real documents. See [benchmarks.md](benchmarks.md).
+Use `local-v6.toml` unless memory is tight. It reads real documents better in all
+four languages, most clearly Japanese, and is not slower on them. `local.toml`
+needs slightly less memory. See [benchmarks.md](benchmarks.md).
 
 ## What the models cannot read
 

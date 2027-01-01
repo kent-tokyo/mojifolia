@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Changed
+
+- The documentation now recommends `models/local-v6.toml`, which reads real
+  documents better in all four languages.
+
 ## 0.1.0 - 2027-01-01
 
 First release.

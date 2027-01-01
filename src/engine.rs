@@ -98,11 +98,15 @@ fn skew_angle(quads: &[Quad]) -> Option<f64> {
     (angles.len() >= 3 && agree * 3 >= angles.len() * 2).then_some(median)
 }
 
-/// Rotate pixels by `quarters` quarter turns clockwise.
-fn turn_pixels(image: RgbImage, quarters: u8) -> (Vec<u8>, usize, usize) {
-    let (w, h) = (image.width, image.height);
+/// Rotate RGB pixels by `quarters` quarter turns clockwise.
+pub(crate) fn turn_pixels(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    quarters: u8,
+) -> (Vec<u8>, usize, usize) {
     let (out_w, out_h) = if quarters % 2 == 1 { (h, w) } else { (w, h) };
-    let mut out = Vec::with_capacity(image.data.len());
+    let mut out = Vec::with_capacity(data.len());
     for y in 0..out_h {
         for x in 0..out_w {
             let (sx, sy) = match quarters % 4 {
@@ -112,7 +116,7 @@ fn turn_pixels(image: RgbImage, quarters: u8) -> (Vec<u8>, usize, usize) {
                 _ => (x, y),
             };
             let i = (sy * w + sx) * 3;
-            out.extend_from_slice(&image.data[i..i + 3]);
+            out.extend_from_slice(&data[i..i + 3]);
         }
     }
     (out, out_w, out_h)
@@ -141,6 +145,37 @@ impl Slot {
         let r = Recognizer::load(&self.spec)?;
         Ok(self.loaded.get_or_init(|| r))
     }
+}
+
+/// Decode an image to opaque RGB, checking its size before allocating.
+pub(crate) fn decode_rgb(bytes: &[u8], limits: Limits) -> Result<(u32, u32, Vec<u8>), Error> {
+    check(
+        "input size in bytes",
+        bytes.len() as u64,
+        limits.max_input_bytes as u64,
+    )?;
+    let reader = || {
+        image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| Error::ImageDecode(e.to_string()))
+    };
+    let (width, height) = reader()?
+        .into_dimensions()
+        .map_err(|e| Error::ImageDecode(e.to_string()))?;
+    check_size(width, height, limits)?;
+    let rgba = reader()?
+        .decode()
+        .map_err(|e| Error::ImageDecode(e.to_string()))?
+        .into_rgba8();
+    // Composite transparency over white paper.
+    let rgb = rgba
+        .pixels()
+        .flat_map(|p| {
+            let a = u32::from(p[3]);
+            [0, 1, 2].map(|c| ((u32::from(p[c]) * a + 255 * (255 - a)) / 255) as u8)
+        })
+        .collect();
+    Ok((width, height, rgb))
 }
 
 /// Holds the models. Create once and reuse for every page.
@@ -188,37 +223,10 @@ impl Engine {
 
     /// Decode a PNG, JPEG or WebP image and recognize it.
     pub fn recognize_bytes(&self, bytes: &[u8], options: &Options) -> Result<Page, Error> {
-        let limits = options.limits;
-        check(
-            "input size in bytes",
-            bytes.len() as u64,
-            limits.max_input_bytes as u64,
-        )?;
         if bytes.starts_with(b"%PDF") {
             return Err(Error::PdfUnsupported);
         }
-        let reader = || {
-            image::ImageReader::new(std::io::Cursor::new(bytes))
-                .with_guessed_format()
-                .map_err(|e| Error::ImageDecode(e.to_string()))
-        };
-        // Check the dimensions before allocating the pixels.
-        let (width, height) = reader()?
-            .into_dimensions()
-            .map_err(|e| Error::ImageDecode(e.to_string()))?;
-        check_size(width, height, limits)?;
-        let rgba = reader()?
-            .decode()
-            .map_err(|e| Error::ImageDecode(e.to_string()))?
-            .into_rgba8();
-        // Composite transparency over white paper.
-        let rgb: Vec<u8> = rgba
-            .pixels()
-            .flat_map(|p| {
-                let a = u32::from(p[3]);
-                [0, 1, 2].map(|c| ((u32::from(p[c]) * a + 255 * (255 - a)) / 255) as u8)
-            })
-            .collect();
+        let (width, height, rgb) = decode_rgb(bytes, options.limits)?;
         self.recognize_rgb(width, height, &rgb, options)
     }
 
@@ -256,7 +264,8 @@ impl Engine {
         };
         // `turn` maps original coordinates to the upright page.
         let turn = Transform::quarter_turns_cw(quarters, width.into(), height.into());
-        let turned = (quarters != 0).then(|| turn_pixels(original, quarters));
+        let turned =
+            (quarters != 0).then(|| turn_pixels(rgb, original.width, original.height, quarters));
         let image = turned.as_ref().map_or(original, |(data, w, h)| RgbImage {
             data,
             width: *w,
@@ -544,7 +553,6 @@ fn check_size(width: u32, height: u32, limits: Limits) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::{skew_angle, turn_pixels};
-    use crate::backend::RgbImage;
     use crate::{Point, Quad, Transform};
 
     #[test]
@@ -552,12 +560,7 @@ mod tests {
         let (w, h) = (3, 2);
         let data: Vec<u8> = (0..w * h * 3).map(|v| v as u8).collect();
         for quarters in 0..4 {
-            let image = RgbImage {
-                data: &data,
-                width: w,
-                height: h,
-            };
-            let (out, out_w, _) = turn_pixels(image, quarters);
+            let (out, out_w, _) = turn_pixels(&data, w, h, quarters);
             let t = Transform::quarter_turns_cw(quarters, w as f64, h as f64);
             for y in 0..h {
                 for x in 0..w {

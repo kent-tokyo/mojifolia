@@ -62,7 +62,24 @@ Japanese reading.
   (ロ/口, カ/力 and so on). The recognized text is never changed; words with
   digits or Latin letters are never given suggestions.
 
-Not supported yet: PDF, handwriting. Vertical text produces a warning
+## Searchable PDF (experimental)
+
+```sh
+mojifolia pdf scan1.png scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
+mojifolia pdf scanned.pdf --models models/local-v6.toml --lang ja --output out.pdf
+```
+
+The text layer is invisible, selectable and searchable. The input is never
+overwritten. In PDF input only pages that are a single upright image (JPEG,
+Flate or raw, RGB or grey) get text; pages that already have text are left
+alone and other pages are reported as unsupported. CCITT and JBIG2 scans are
+not handled. Text is placed per line, so highlighting inside a line is
+approximate.
+
+**For JPEG scans use `models/local-v6.toml`.** The default v5 mobile model drops
+characters on compressed images ([measurements](docs/phase5-report.md)).
+
+Not supported yet: handwriting. Vertical text produces a warning
 because it is checked only on small synthetic samples. Bopomofo cannot be
 recognized by any of the models.
 
@@ -78,7 +95,8 @@ recognized by any of the models.
 
 ## Features
 
-- `cli` (default): the `mojifolia` binary. Implies `inference`.
+- `cli` (default): the `mojifolia` binary. Implies `pdf`.
+- `pdf`: searchable PDF output and scanned PDF input. Implies `inference`.
 - `inference`: `Engine`.
 - none (`--no-default-features`): document model, coordinates and JSON only.
 

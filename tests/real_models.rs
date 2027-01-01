@@ -71,6 +71,19 @@ fn ruled_tables_keep_merged_and_empty_cells() {
     }
 }
 
+#[cfg(feature = "pdf")]
+#[test]
+#[ignore = "needs model files"]
+fn pdf_gets_one_text_layer_only() {
+    use mojifolia::pdf::{add_text_layer, images_to_pdf, PageOutcome};
+    let engine = engine();
+    let options = Options::default().with_language(Language::Ja);
+    let (pdf, pages) = images_to_pdf(&engine, &[sample("ja").0], &options, 150.0).unwrap();
+    assert_eq!(pages.len(), 1);
+    let (_, outcomes) = add_text_layer(&engine, &pdf, &options).unwrap();
+    assert!(matches!(outcomes[..], [PageOutcome::HasText]));
+}
+
 /// Recognizer alone, on crops made from the ground-truth boxes.
 #[test]
 #[ignore = "needs model files"]

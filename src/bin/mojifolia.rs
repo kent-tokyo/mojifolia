@@ -5,10 +5,12 @@ use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]";
+[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]";
 
 struct Args {
     image: String,
+    /// Set for the `pdf` command.
+    pdf: Option<PdfArgs>,
     models: String,
     language: Language,
     format: Format,
@@ -17,6 +19,12 @@ struct Args {
     review: bool,
     orientation: bool,
     deskew: bool,
+}
+
+struct PdfArgs {
+    more: Vec<String>,
+    output: String,
+    dpi: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,6 +46,8 @@ fn parse() -> Result<Option<Args>, String> {
     let mut parser = lexopt::Parser::from_env();
     let (mut command, mut image, mut models) = (None, None, None);
     let mut language = Language::Auto;
+    let mut more = Vec::new();
+    let (mut output, mut dpi) = (None, 150.0);
     let mut format = Format::Text;
     let (mut tables, mut review) = (false, false);
     let mut text_mode = Text::All;
@@ -50,6 +60,12 @@ fn parse() -> Result<Option<Args>, String> {
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Short('h') | Long("help") => return Ok(None),
+            Long("output") => output = Some(text(&mut parser)?),
+            Long("dpi") => {
+                dpi = text(&mut parser)?
+                    .parse()
+                    .map_err(|_| "--dpi is a number")?;
+            }
             Long("models") => models = Some(text(&mut parser)?),
             Long("lang") => language = text(&mut parser)?.parse()?,
             Long("orient") => orientation = true,
@@ -79,17 +95,25 @@ fn parse() -> Result<Option<Args>, String> {
                 } else if image.is_none() {
                     image = Some(v);
                 } else {
-                    return Err("too many arguments".into());
+                    more.push(v);
                 }
             }
             other => return Err(other.unexpected().to_string()),
         }
     }
-    if command.as_deref() != Some("recognize") {
-        return Err("expected the 'recognize' command".into());
-    }
+    let pdf = match command.as_deref() {
+        Some("recognize") if more.is_empty() && output.is_none() => None,
+        Some("recognize") => return Err("recognize takes one image and writes to stdout".into()),
+        Some("pdf") => Some(PdfArgs {
+            more,
+            output: output.ok_or("missing --output")?,
+            dpi,
+        }),
+        _ => return Err("expected the 'recognize' or 'pdf' command".into()),
+    };
     Ok(Some(Args {
-        image: image.ok_or("missing image path")?,
+        image: image.ok_or("missing input path")?,
+        pdf,
         models: models.ok_or("missing --models")?,
         language,
         format,
@@ -102,22 +126,76 @@ fn parse() -> Result<Option<Args>, String> {
     }))
 }
 
-fn run(args: &Args) -> Result<(), Error> {
+fn io_error(path: &str) -> impl FnOnce(std::io::Error) -> Error + '_ {
+    move |source| Error::Io {
+        path: path.into(),
+        source,
+    }
+}
+
+fn read(path: &str) -> Result<Vec<u8>, Error> {
     let limit = Limits::default().max_input_bytes as u64;
     let mut bytes = Vec::new();
-    std::fs::File::open(&args.image)
+    std::fs::File::open(path)
         .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|source| Error::Io {
-            path: args.image.clone().into(),
-            source,
-        })?;
+        .map_err(io_error(path))?;
+    Ok(bytes)
+}
+
+fn write_pdf(args: &Args, pdf: &PdfArgs, options: &Options) -> Result<(), Error> {
+    let mut inputs = vec![args.image.as_str()];
+    inputs.extend(pdf.more.iter().map(String::as_str));
+    // The output is a new file: never write over an input or anything else.
+    if std::path::Path::new(&pdf.output).exists() {
+        return Err(Error::Io {
+            path: pdf.output.clone().into(),
+            source: std::io::ErrorKind::AlreadyExists.into(),
+        });
+    }
+    let files = inputs
+        .iter()
+        .map(|p| read(p))
+        .collect::<Result<Vec<_>, _>>()?;
     let engine = Engine::from_manifest(&args.models)?;
+    let bytes = match files.as_slice() {
+        [one] if one.starts_with(b"%PDF") => {
+            let (bytes, outcomes) = mojifolia::pdf::add_text_layer(&engine, one, options)?;
+            for (i, outcome) in outcomes.iter().enumerate() {
+                use mojifolia::pdf::PageOutcome;
+                match outcome {
+                    PageOutcome::Added(page) => {
+                        eprintln!("page {}: {} lines", i + 1, page.lines.len())
+                    }
+                    PageOutcome::HasText => eprintln!("page {}: already has text", i + 1),
+                    PageOutcome::Unsupported(why) => {
+                        eprintln!("page {}: unsupported, {why}", i + 1)
+                    }
+                }
+            }
+            bytes
+        }
+        _ => mojifolia::pdf::images_to_pdf(&engine, &files, options, pdf.dpi)?.0,
+    };
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&pdf.output)
+        .and_then(|mut f| f.write_all(&bytes))
+        .map_err(io_error(&pdf.output))
+}
+
+fn run(args: &Args) -> Result<(), Error> {
     let options = Options::default()
         .with_language(args.language)
         .with_orientation(args.orientation)
         .with_deskew(args.deskew)
         .with_tables(args.tables)
         .with_review(args.review);
+    if let Some(pdf) = &args.pdf {
+        return write_pdf(args, pdf, &options);
+    }
+    let bytes = read(&args.image)?;
+    let engine = Engine::from_manifest(&args.models)?;
     let page = engine.recognize_bytes(&bytes, &options)?;
     for w in &page.warnings {
         eprintln!(

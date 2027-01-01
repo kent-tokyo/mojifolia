@@ -34,6 +34,8 @@ mod backend;
 mod engine;
 #[cfg(feature = "inference")]
 mod models;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 
 pub use document::{
     Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,

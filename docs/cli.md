@@ -76,6 +76,8 @@ mojifolia read sds.pdf --sds
 |---|---|---|
 | `--models` | none | Without it, only stored PDF text is read. An image needs it |
 | `--format` | `text` | `json` or `jsonl` (one line per page), see [bindings.md](bindings.md#document-json). `text` separates pages with a form feed |
+| `--invoice` | off | Write a [qualified invoice](forms.md#qualified-invoices) as JSON instead |
+| `--form <toml>` | off | Write the fields and tables of a [template](forms.md#templates) as JSON instead |
 | `--sds` | off | Write the [sections of a safety data sheet](bindings.md#safety-data-sheets) as JSON instead |
 
 `--lang`, `--orient`, `--deskew`, `--tables` and `--review` work as for

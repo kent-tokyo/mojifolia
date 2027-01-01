@@ -28,6 +28,7 @@
 | `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
 | `src/pdf.rs`, `src/pdf/` | Text layer, scanned PDF input, stored text |
 | `src/intake.rs`, `sds.rs` | One entry point for images and PDFs; safety data sheet sections |
+| `crates/mojifolia-forms`, `crates/mojifolia-invoice`, `src/form_input.rs` | Templates, checks and qualified invoices, from text with positions |
 | `bindings/` | C, Python and MCP interfaces, in a workspace of their own |
 | `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
 | `web/` | JavaScript interface and npm package, a crate of its own |

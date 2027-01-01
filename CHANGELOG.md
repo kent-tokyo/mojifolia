@@ -5,6 +5,15 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- `scripts/order.py`: reading-order scores (order, continuity) from two texts.
+- `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
+  TOML, with fields, tables, numbered sections and sum checks. `read --form`.
+- `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
+  Japanese qualified and simplified invoices with tax checks. `read --invoice`.
+- `Page::form_document` and `Intake::form_document`.
+
 ### Changed
 
 - The two pages of an opened book set vertically are read one after the other,
@@ -13,10 +22,12 @@ version may contain breaking changes.
   paragraph to the left before going elsewhere.
 - On dense horizontal pages, drawn rules across most of the page separate
   articles and columns.
+- `IntakePage` has a new field, `stored`, with the positions of stored text.
 
-### Added
+### Fixed
 
-- `scripts/order.py`: reading-order scores (order, continuity) from two texts.
+- Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is
+  read correctly by `read`.
 
 ## 0.2.0 - 2027-01-01
 

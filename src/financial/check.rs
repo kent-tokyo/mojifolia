@@ -159,6 +159,32 @@ const RULES: &[Rule] = &[
     },
 ];
 
+/// What is left of an amount when up to two digits at its start are taken for
+/// note numbers. Recognition can join "※2" or "*1,3" to the amount and lose
+/// the marks.
+fn without_note_number(raw: &str) -> Vec<String> {
+    let s: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut digits = 0;
+    let mut out = Vec::new();
+    for (at, c) in s.char_indices() {
+        let rest = &s[at..];
+        if digits > 0
+            && c.is_ascii_digit()
+            && c != '0'
+            && rest.contains(',')
+            && parse_amount(rest) != Parsed::Unreadable
+        {
+            out.push(rest.to_owned());
+        }
+        match c {
+            '0'..='9' if digits < 2 => digits += 1,
+            ',' => {}
+            _ => break,
+        }
+    }
+    out
+}
+
 /// Apply every rule whose total is among the rows, for every period column.
 ///
 /// `unit` is the multiplier of the unit note, as from
@@ -190,9 +216,25 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
                 None => complete &= optional,
             }
         }
+        // Under IFRS other income and expenses are part of operating profit.
+        let other =
+            |i: &Item| i.label.starts_with("その他の収益") || i.label.starts_with("その他の費用");
+        if rule.id == "pl.operating_income" && items.iter().any(other) {
+            continue;
+        }
         // With none of the parts on the sheet the rule does not apply.
         if used.len() == 1 {
             continue;
+        }
+        // Other changes in cash, such as from a new subsidiary, are listed
+        // between the increase of the year and the closing balance.
+        if rule.id == "cf.ending_balance" {
+            let increase = find("NetIncreaseDecreaseInCashAndCashEquivalents");
+            let after = used.iter().skip(1).map(|u| u.0).max().unwrap_or(total);
+            if increase.is_some() {
+                let others = (after + 1..total).filter(|&i| items[i].concept.is_none());
+                used.extend(others.map(|i| (i, -1)));
+            }
         }
         let tolerance = match unit {
             Some(u) if u > 1 => used.len() as u64 - 2,
@@ -225,7 +267,9 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
             let mut suggestions = Vec::new();
             if complete && status != Status::Passed {
                 for &(i, _) in &used {
-                    for other in read(i).map_or(&[][..], |v| &v.alternatives) {
+                    let Some(value) = read(i) else { continue };
+                    let others = without_note_number(&value.raw);
+                    for other in value.alternatives.iter().chain(&others) {
                         let fits = match parse_amount(other) {
                             Parsed::Amount(n) => sum(Some((i, n))).is_some_and(holds),
                             _ => false,
@@ -399,6 +443,32 @@ mod tests {
         );
         assert_eq!(status("1OO")[2], Status::Unknown);
         assert!(check_trial_balance(&rows("100"), &[None, None]).is_empty());
+    }
+
+    #[test]
+    fn note_number_joined_to_an_amount() {
+        let items = vec![
+            Item::new("売上総利益", &["1,919,695"]),
+            Item::new("売上高", &["7,597,622"]),
+            Item::new("売上原価", &["25, 677, 927"]),
+        ];
+        let check = &check(&items, Some(1_000))[0];
+        assert_eq!(check.status, Status::Failed);
+        assert_eq!(check.suggestions.len(), 1);
+        assert_eq!(check.suggestions[0].text, "5,677,927");
+        // "*1,3 91,240" with the marks lost.
+        assert!(without_note_number("1 , 391, 240").contains(&"91,240".to_owned()));
+    }
+
+    #[test]
+    fn cash_from_a_new_subsidiary() {
+        let items = vec![
+            Item::new("現金及び現金同等物の増減額（△は減少）", &["200"]),
+            Item::new("現金及び現金同等物の期首残高", &["1,000"]),
+            Item::new("新規連結に伴う現金及び現金同等物の増加額", &["44"]),
+            Item::new("現金及び現金同等物の期末残高", &["1,244"]),
+        ];
+        assert_eq!(check(&items, None)[0].status, Status::Passed);
     }
 
     #[test]

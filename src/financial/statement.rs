@@ -82,6 +82,55 @@ fn period(heading: &str) -> Option<Period> {
     }
 }
 
+/// A reference to a note, such as "※1" or "*2,*4", that stands on its own.
+fn is_note_mark(text: &str) -> bool {
+    let s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut digits = 0;
+    s.starts_with(['※', '*', '＊'])
+        && s.chars().count() <= 12
+        && s.chars().all(|c| {
+            digits = if c.is_numeric() { digits + 1 } else { 0 };
+            // Three digits in a row belong to an amount.
+            digits < 3
+        })
+}
+
+/// The amount of a cell whose line also holds a note mark, as in "※1 3,779".
+/// The mark has to be set apart by a space; otherwise the text stays whole.
+fn after_note_mark(text: &str) -> &str {
+    let Some(mut rest) = text.trim().strip_prefix(['※', '*', '＊']) else {
+        return text;
+    };
+    loop {
+        rest = rest.trim_start();
+        let digits = rest.find(|c: char| !c.is_numeric()).unwrap_or(rest.len());
+        if digits == 0 || rest[..digits].chars().count() > 2 {
+            return text;
+        }
+        let after = &rest[digits..];
+        let next = after.trim_start();
+        match next.strip_prefix([',', '，', '、']) {
+            // Another mark follows the separator.
+            Some(more) if more.trim_start().starts_with(['※', '*', '＊']) => {
+                rest = more.trim_start().trim_start_matches(['※', '*', '＊']);
+            }
+            _ if next.len() < after.len() && parse_amount(next) != Parsed::Unreadable => {
+                return next;
+            }
+            _ => return text,
+        }
+    }
+}
+
+/// Two numbers with only a space between them, such as a note number that lost
+/// its mark. Reading them as one amount would be wrong.
+fn two_numbers(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.windows(2).any(|w| {
+        w[0].ends_with(|c: char| c.is_numeric()) && w[1].starts_with(|c: char| c.is_numeric())
+    })
+}
+
 /// A row is a name followed by amounts. Period columns are told apart by the
 /// right edges of the amounts, which are right aligned on statements, so a row
 /// with an empty cell keeps its other amounts in place.
@@ -93,20 +142,40 @@ pub fn read_statement(document: &Document) -> Statement {
     let mut rows = Vec::new();
     let mut named = None;
     let mut above: Vec<&Piece> = Vec::new();
+    // The last row of the statement that had a name and no amount.
+    let mut wrapped: Vec<&Piece> = Vec::new();
     for row in document.rows() {
         named = named.or_else(|| title(&row.text()));
         unit = unit.or_else(|| unit_in(&row.text()));
-        let amounts = row
+        let pieces: Vec<&Piece> = row
             .pieces
             .iter()
+            .filter(|p| !is_note_mark(&p.text))
+            .collect();
+        let amounts = pieces
+            .iter()
             .rev()
-            .take_while(|p| parse_amount(&p.text) != Parsed::Unreadable)
+            .take_while(|p| parse_amount(after_note_mark(&p.text)) != Parsed::Unreadable)
             .count();
-        let (name, values) = row.pieces.split_at(row.pieces.len() - amounts);
+        let (name, values) = pieces.split_at(pieces.len() - amounts);
+        let (mut name, values) = (name.to_vec(), values.to_vec());
+        // The amounts of a name on two lines stand between the lines.
+        if name.is_empty() && !values.is_empty() && !rows.is_empty() {
+            let near = |p: &&Piece| {
+                p.page == values[0].page
+                    && values[0].rect.top - p.rect.bottom < values[0].rect.height()
+            };
+            if wrapped.first().is_some_and(near) {
+                name = std::mem::take(&mut wrapped);
+            }
+        }
         if !name.is_empty() && !values.is_empty() {
             rows.push((name, values));
+            wrapped.clear();
         } else if rows.is_empty() {
-            above.extend(&row.pieces);
+            above.extend(pieces);
+        } else {
+            wrapped = name;
         }
     }
 
@@ -124,6 +193,25 @@ pub fn read_statement(document: &Document) -> Statement {
             _ => columns.push((right, right)),
         }
     }
+    // A column of note numbers stands left of the amounts.
+    let holds = |c: &(f64, f64), p: &Piece| c.0 <= p.rect.right && p.rect.right <= c.1;
+    let is_note_number = |p: &&Piece| {
+        let s = p.text.trim();
+        s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    while columns.len() > 1
+        && rows
+            .iter()
+            .flat_map(|(_, values)| values.iter())
+            .filter(|p| holds(&columns[0], p))
+            .all(is_note_number)
+    {
+        let notes = columns.remove(0);
+        for (_, values) in &mut rows {
+            values.retain(|p| !holds(&notes, p));
+        }
+    }
+    rows.retain(|(_, values)| !values.is_empty());
     let column = |p: &Piece| {
         columns
             .iter()
@@ -141,25 +229,33 @@ pub fn read_statement(document: &Document) -> Statement {
         .iter()
         .enumerate()
         .map(|(c, _)| {
-            // The nearest heading line wins over titles further up.
-            let heading = above
-                .iter()
-                .rev()
-                .find(|p| {
-                    let middle = p.rect.center_x();
-                    let nearest = spans
-                        .iter()
-                        .map(|s| ((s.0 + s.1) / 2.0 - middle).abs())
-                        .enumerate()
-                        .min_by(|a, b| a.1.total_cmp(&b.1));
-                    let (left, right) = spans[c];
-                    nearest.is_some_and(|n| n.0 == c) && p.rect.left < right && left < p.rect.right
-                })
-                .map(|p| p.text.trim().to_owned())
-                .filter(|h| unit_in(h).is_none());
+            // The lines above the column, the nearest one first.
+            // Amounts are right aligned and headings centered, so a column
+            // reaches left to the one before it, not only over its amounts.
+            let (left, right) = spans[c];
+            let from = match c {
+                0 => left - 2.0 * (right - left),
+                _ => spans[c - 1].1,
+            };
+            let over = |p: &&&Piece| {
+                let middle = p.rect.center_x();
+                let nearest = spans
+                    .iter()
+                    .map(|s| ((s.0 + s.1) / 2.0 - middle).abs())
+                    .enumerate()
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                let overlaps = p.rect.left < right && left < p.rect.right;
+                (overlaps && nearest.is_some_and(|n| n.0 == c))
+                    || (from < middle && middle <= right)
+            };
+            let lines = || above.iter().rev().filter(over).map(|p| p.text.trim());
             Column {
-                period: heading.as_deref().and_then(period),
-                heading,
+                heading: lines()
+                    .next()
+                    .filter(|h| unit_in(h).is_none())
+                    .map(str::to_owned),
+                // "前連結会計年度" often stands over a line with the date.
+                period: lines().find_map(period),
             }
         })
         .collect();
@@ -170,8 +266,13 @@ pub fn read_statement(document: &Document) -> Statement {
             let label: String = name.iter().map(|p| p.text.trim()).collect();
             let mut values = vec![None; columns.len()];
             for piece in pieces {
-                values[column(piece)] =
-                    Some(Value::from_piece(piece, &piece.text, ValueType::Amount));
+                let text = after_note_mark(&piece.text);
+                let mut value = Value::from_piece(piece, text, ValueType::Amount);
+                value.raw.clone_from(&piece.text);
+                if two_numbers(text) {
+                    value.parsed = Parsed::Unreadable;
+                }
+                values[column(piece)] = Some(value);
             }
             Item {
                 concept: concept(&label),
@@ -222,6 +323,49 @@ mod tests {
         let status: Vec<Status> = checks.iter().map(|c| c.status).collect();
         // The rule with a missing amount is not a failure.
         assert_eq!(status, [Status::Unknown, Status::Passed]);
+    }
+
+    #[test]
+    fn note_marks_and_two_line_headings() {
+        let document = Document::from_pieces(vec![
+            piece(500.0, 630.0, 0.0, "前連結会計年度"),
+            piece(830.0, 970.0, 0.0, "当連結会計年度"),
+            piece(620.0, 760.0, 1.0, "(2025年3月31日)"),
+            piece(830.0, 970.0, 1.0, "(2026年3月31日)"),
+            piece(60.0, 160.0, 2.0, "売上高"),
+            piece(560.0, 590.0, 2.0, "*1"),
+            piece(650.0, 740.0, 2.0, "1,201,762"),
+            piece(800.0, 830.0, 2.0, "※2,※4"),
+            piece(860.0, 950.0, 2.0, "1,307,560"),
+            piece(60.0, 160.0, 3.0, "売上原価"),
+            piece(620.0, 740.0, 3.0, "※ 1 3, 779, 982"),
+            piece(860.0, 950.0, 3.0, "2 1,542,335"),
+        ]);
+        let statement = read_statement(&document);
+        let periods: Vec<_> = statement.columns.iter().map(|c| c.period).collect();
+        assert_eq!(periods, [Some(Period::Previous), Some(Period::Current)]);
+        let labels: Vec<_> = statement.items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["売上高", "売上原価"]);
+        let cost = &statement.items[1].values;
+        assert_eq!(cost[0].as_ref().unwrap().amount(), Some(3_779_982));
+        assert_eq!(cost[0].as_ref().unwrap().raw, "※ 1 3, 779, 982");
+        assert_eq!(cost[1].as_ref().unwrap().amount(), None);
+    }
+
+    #[test]
+    fn note_column_and_wrapped_name() {
+        let document = Document::from_pieces(vec![
+            piece(60.0, 160.0, 0.0, "売上高"),
+            piece(450.0, 480.0, 0.0, "27"),
+            piece(860.0, 950.0, 0.0, "928,828"),
+            piece(60.0, 300.0, 1.0, "合併に伴う現金の"),
+            piece(900.0, 950.0, 1.5, "467"),
+            piece(60.0, 160.0, 2.0, "増加額"),
+        ]);
+        let statement = read_statement(&document);
+        assert_eq!(statement.columns.len(), 1);
+        let labels: Vec<_> = statement.items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["売上高", "合併に伴う現金の"]);
     }
 
     #[test]

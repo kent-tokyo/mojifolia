@@ -28,8 +28,10 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
 ```
 
 - A row is a name followed by amounts. Columns are told apart by the right
-  edges of the amounts. The text above a column is its heading; 前… and 当…
-  mark the previous and current period.
+  edges of the amounts. The text above a column is its heading; 前… and 当…,
+  also on a line above the date, mark the previous and current period.
+- Note marks such as ※1 and a column of note numbers are left out. A name
+  wrapped over two lines with its amounts between them is one row.
 - The title gives the kind of statement and whether it is consolidated (連結).
 - `check_trial_balance` checks the 合計 row of a trial balance whose account
   names come first and whose headings name 借方 and 貸方. Rows ending in 計 or
@@ -40,6 +42,9 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
   `unreadable`.
 - Account names are matched exactly against a list and mapped to EDINET element
   names, which were checked to exist in the EDINET account list (ESE140115).
+- Rows between the increase in cash and the closing balance, such as cash of a
+  new subsidiary, count towards the closing balance. The operating profit rule
+  is not applied to statements with その他の収益 or その他の費用 (IFRS).
 - A failed rule means the numbers do not add up. The cause may be a misread or
   the document itself. Rows are never changed; other readings that would fix a
   rule are returned as suggestions.
@@ -74,3 +79,24 @@ often come with a space after the comma (`888, 458`), which the parser accepts.
 With `read_statement` (`examples/financial_check.rs`), every rule passed
 on all 36 pages: no false alarms. The kind and the column headings were right on
 all of them.
+
+### Annual securities reports
+
+Sixteen annual securities reports from EDINET (2026 filings of general
+businesses, drawn at random), eight for development and eight held out. The
+balance sheet, income statement and cash flow pages were drawn at 200 dpi from
+the PDF, read as images, and compared with the XBRL values of the same filing.
+The files are not part of the repository. These are clean renderings, not scans.
+
+| set | amounts of known accounts, correct | failed rules | with a correct-looking suggestion |
+|---|---|---|---|
+| development | 883/920 (96.0%) | 19 | 19 |
+| held out | 912/970 (94.0%) | 16 | 13 |
+| held out, before the fixes made on the development set | 858/970 (88.5%) | 19 | 0 |
+
+The filings add up, so each failed rule is a misreading. The common one is a
+note mark such as ※2 read as a digit and joined to the amount
+(`※2 5,677,926` read as `25,677,926`). The rules find it and suggest the
+amount; the value as read is left unchanged, and an amount outside every rule
+goes unnoticed. The kind of statement and the unit were right on every held-out
+statement, and so were the period columns. IFRS statements are not supported.

@@ -20,7 +20,8 @@ version may contain breaking changes.
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
 - `Page::form_document` and `Intake::form_document`.
 - Experimental `mojifolia::financial`: Japanese account names, amounts and the
-  arithmetic checks of financial statements. See `docs/financial.md`.
+  arithmetic checks of financial statements, measured on annual securities
+  reports from EDINET. See `docs/financial.md`.
 - `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
   Japanese export (C-5010) and import (C-5020, header only) declarations.
 - `mojifolia-forms`: `money` and `thousands` value types, values of several

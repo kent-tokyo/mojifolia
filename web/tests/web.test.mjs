@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
-import init, { ModelFiles, Recognizer } from '../pkg/mojifolia.js'
+import init, { ModelFiles, PageImage, Recognizer } from '../pkg/mojifolia.js'
 
 const pkg = new URL('../pkg/', import.meta.url)
 const pages = new URL('../../tests/fixtures/pages/', import.meta.url)
@@ -39,10 +39,14 @@ function rgba(png) {
 const read = (path) => readFileSync(new URL(path, pkg))
 await init({ module_or_path: read('mojifolia_bg.wasm') })
 
-test('the package reads a page with the models it carries', () => {
+function load() {
   const files = new ModelFiles()
   for (const path of JSON.parse(read('models/files.json'))) files.add(path, read(`models/${path}`))
-  const recognizer = new Recognizer(read('models/manifest.toml').toString(), files)
+  return new Recognizer(read('models/manifest.toml').toString(), files)
+}
+
+test('the package reads a page with the models it carries', () => {
+  const recognizer = load()
   const { width, height, data } = rgba(readFileSync(new URL('ja.png', pages)))
   const page = JSON.parse(recognizer.recognize(width, height, data, 'ja'))
   assert.equal(page.status, 'ok')
@@ -52,6 +56,19 @@ test('the package reads a page with the models it carries', () => {
   for (const text of ['取り扱い説明書', '型番 AB-012 濃度 0.05 %', 'ちょっと待ってください']) assert.ok(lines.includes(text), lines.join('\n'))
   assert.throws(() => recognizer.recognize(width, height, data, 'xx'))
   assert.throws(() => recognizer.recognize(width, height + 1, data, 'ja'))
+})
+
+test('a page read in parts is the same page', () => {
+  const recognizer = load()
+  const { width, height, data } = rgba(readFileSync(new URL('ja.png', pages)))
+  const page = new PageImage(width, height, data, 'ja')
+  const parts = recognizer.detectionParts(page)
+  let found = Array.from({ length: parts }, (_, i) => recognizer.detect(page, i))
+  if (found.includes('null')) found = [recognizer.detect(page)]
+  const quads = found.flatMap((json) => JSON.parse(json))
+  // Two groups, as two workers would read them.
+  const lines = [quads.slice(0, 3), quads.slice(3)].flatMap((q) => JSON.parse(recognizer.readLines(page, JSON.stringify(q))))
+  assert.equal(recognizer.assemble(page, JSON.stringify(lines)), recognizer.recognize(width, height, data, 'ja'))
 })
 
 test('a missing model file is an error', () => {

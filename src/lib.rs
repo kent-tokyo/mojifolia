@@ -41,6 +41,7 @@ mod models;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod sds;
+pub mod trade;
 
 /// Template-driven extraction of fields, tables and sections.
 pub use mojifolia_forms as forms;

@@ -19,6 +19,14 @@ version may contain breaking changes.
 - `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
 - `Page::form_document` and `Intake::form_document`.
+- `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
+  Japanese export (C-5010) and import (C-5020, header only) declarations.
+- `mojifolia-forms`: `money` and `thousands` value types, values of several
+  rows (`lines`) and beside a label (`position = "beside"`), `require` for
+  table rows, `row_products`, `column_sums` and `at_least` checks, and English
+  dates. Labels in Latin letters no longer match inside a longer word.
+  **Breaking** for code that matches `Parsed`, `ValueType` or `Position`
+  exhaustively or builds `Field`, `TableSpec` or `Template` by hand.
 
 ### Changed
 

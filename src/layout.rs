@@ -368,13 +368,13 @@ impl Page<'_> {
         }
         let thickness = self.median(set, Rect::w);
         let parts = self.split(set, SPREAD_GUTTER * thickness, |r| (r.l, r.r));
-        let end = |part: &[usize]| {
-            part.iter()
-                .map(|&i| self.rects[i].r)
-                .fold(f64::MIN, f64::max)
-        };
-        let middle = (0.4 * width)..=(0.6 * width);
-        let k = (1..parts.len()).find(|&k| middle.contains(&end(&parts[k - 1])))?;
+        // The gutter is the gap over the middle of the page.
+        let k = (1..parts.len()).find(|&k| {
+            let left = parts[k - 1].iter().map(|&i| self.rects[i].r);
+            let right = parts[k].iter().map(|&i| self.rects[i].l);
+            left.fold(f64::MIN, f64::max) <= width / 2.0
+                && right.fold(f64::MAX, f64::min) >= width / 2.0
+        })?;
         let left: Vec<usize> = parts[..k].concat();
         let right: Vec<usize> = parts[k..].concat();
         (left.len() >= MIN_COLUMN_LINES && right.len() >= MIN_COLUMN_LINES).then_some([right, left])

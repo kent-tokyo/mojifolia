@@ -239,3 +239,19 @@ fn long_columns_of_equal_width_are_read_one_after_the_other() {
     }
     assert_eq!(page(&boxes).plain_text(), texts.join("\n"));
 }
+
+#[test]
+fn the_pages_of_an_opened_vertical_book_are_read_one_after_the_other() {
+    // Two pages of two columns, each with two tiers, side by side.
+    let mut boxes = Vec::new();
+    for (x, name) in [(700.0, "a"), (640.0, "b"), (260.0, "c"), (200.0, "d")] {
+        boxes.push((x, 50.0, 30.0, 200.0, format!("{name}1")));
+        boxes.push((x, 300.0, 30.0, 200.0, format!("{name}2")));
+    }
+    let boxes: Vec<_> = boxes
+        .iter()
+        .map(|(x, y, w, h, t)| line(*x, *y, *w, *h, t))
+        .collect();
+    let p = build_page(1000, 600, boxes);
+    assert_eq!(p.plain_text(), "a1\nb1\na2\nb2\nc1\nd1\nc2\nd2");
+}

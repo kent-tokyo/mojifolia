@@ -3,6 +3,19 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Changed
+
+- The two pages of an opened book set vertically are read one after the other,
+  right page first.
+- On dense vertical pages such as newspapers, reading continues with the
+  paragraph to the left before going elsewhere.
+
+### Added
+
+- `scripts/order.py`: reading-order scores (order, continuity) from two texts.
+
 ## 0.2.0 - 2027-01-01
 
 ### Added

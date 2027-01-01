@@ -3,7 +3,9 @@
 mod common;
 
 use common::line;
-use mojifolia::{build_page, build_page_in, Page, Role, Transform};
+use mojifolia::{
+    build_page, build_page_in, build_page_with_rules, Page, Role, Rule, Rules, Transform,
+};
 
 fn page(boxes: &[(f64, f64, f64, f64, &str)]) -> Page {
     build_page(
@@ -238,4 +240,43 @@ fn long_columns_of_equal_width_are_read_one_after_the_other() {
         boxes.push((300.0, y, 210.0, 30.0, texts[20 + row].as_str()));
     }
     assert_eq!(page(&boxes).plain_text(), texts.join("\n"));
+}
+
+#[test]
+fn the_pages_of_an_opened_vertical_book_are_read_one_after_the_other() {
+    // Two pages of two columns, each with two tiers, side by side.
+    let mut boxes = Vec::new();
+    for (x, name) in [(700.0, "a"), (640.0, "b"), (260.0, "c"), (200.0, "d")] {
+        boxes.push((x, 50.0, 30.0, 200.0, format!("{name}1")));
+        boxes.push((x, 300.0, 30.0, 200.0, format!("{name}2")));
+    }
+    let boxes: Vec<_> = boxes
+        .iter()
+        .map(|(x, y, w, h, t)| line(*x, *y, *w, *h, t))
+        .collect();
+    let p = build_page(1000, 600, boxes);
+    assert_eq!(p.plain_text(), "a1\nb1\na2\nb2\nc1\nd1\nc2\nd2");
+}
+
+#[test]
+fn a_rule_down_a_dense_page_separates_its_columns() {
+    // Narrow columns, which without the rule are read in rows.
+    let mut boxes = Vec::new();
+    for row in 0..45 {
+        let y = 20.0 + 20.0 * f64::from(row);
+        boxes.push(line(50.0, y, 100.0, 15.0, &format!("l{row}")));
+        boxes.push(line(250.0, y, 100.0, 15.0, &format!("r{row}")));
+    }
+    let rules = Rules {
+        horizontal: Vec::new(),
+        vertical: vec![Rule {
+            at: 200.0,
+            from: 10.0,
+            to: 930.0,
+        }],
+    };
+    let p = build_page_with_rules(400, 1000, boxes, Transform::IDENTITY, &rules);
+    let text = p.plain_text();
+    assert!(text.starts_with("l0\nl1\nl2"), "{text}");
+    assert!(text.contains("l44\nr0\nr1"), "{text}");
 }

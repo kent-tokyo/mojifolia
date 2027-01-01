@@ -94,8 +94,9 @@ From start to output, including model loading, median of five runs in seconds:
 | mixed | 0.33 | 0.48 | 0.49 |
 
 The median time per page of the real documents is 2.32 s with v5 and 2.0 s with
-v6. The detector input is limited to 1600 px. On tuning pages, 2048 px found more text but needed
-about 500 MB, and 800 px or less lost much more text.
+v6. The predecessor takes about 1.4 s on large scans. The detector input is
+limited to 1600 px. On tuning pages, 2048 px found more text but needed about
+500 MB, and 800 px or less lost much more text.
 
 ## Repeat the measurements
 

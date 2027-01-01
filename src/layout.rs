@@ -42,9 +42,12 @@ pub enum Role {
 
 /// A narrow column is a margin note below this fraction of the widest column.
 const MARGIN_WIDTH: f64 = 0.35;
+/// Whitespace, in line heights, that can separate two columns. Newspaper and
+/// two-language layouts leave less than one character between them.
+const COLUMN_GAP: f64 = 0.3;
 /// Columns must be at least this many line heights wide to be read one after
 /// another. Narrower ones (forms, label and value pairs) are read in rows.
-const MIN_COLUMN_LINES_WIDE: f64 = 8.0;
+const MIN_COLUMN_LINES_WIDE: f64 = 5.0;
 const MIN_COLUMN_LINES: usize = 3;
 /// A ruby line is at most this fraction of the thickness of its base line.
 /// Detection boxes of half-size ruby measure up to about 0.7 of the base.
@@ -204,7 +207,7 @@ impl Page<'_> {
 
     fn order_horizontal(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
         let height = self.median(&set, Rect::h);
-        let columns = self.split(&set, height, |r| (r.l, r.r));
+        let columns = self.split(&set, COLUMN_GAP * height, |r| (r.l, r.r));
         if columns.len() > 1 {
             let widths: Vec<f64> = columns.iter().map(|c| self.extent(c)).collect();
             let widest = widths.iter().copied().fold(0.0, f64::max);
@@ -227,7 +230,7 @@ impl Page<'_> {
             }
         }
         // A heading or footer across columns hides the gap: cut around it.
-        if let Some(crossing) = self.gutter_crossers(&set, height) {
+        if let Some(crossing) = self.gutter_crossers(&set, COLUMN_GAP * height) {
             if let Some(parts) = self.cut_around(&set, &crossing) {
                 for part in parts {
                     self.order(part, out, notes);
@@ -282,7 +285,7 @@ impl Page<'_> {
                     }
                 }
                 let columns = left >= MIN_COLUMN_LINES && right >= MIN_COLUMN_LINES;
-                (columns && !crossing.is_empty() && crossing.len() * 4 <= set.len())
+                (columns && !crossing.is_empty() && crossing.len() * 5 <= set.len() * 2)
                     .then_some(crossing)
             })
             .min_by_key(Vec::len)

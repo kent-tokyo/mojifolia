@@ -5,10 +5,12 @@ use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]";
+[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>";
 
 struct Args {
     image: String,
+    /// The `pdf-text` command, which needs no model.
+    stored_text: bool,
     /// Set for the `pdf` command.
     pdf: Option<PdfArgs>,
     models: String,
@@ -101,7 +103,14 @@ fn parse() -> Result<Option<Args>, String> {
             other => return Err(other.unexpected().to_string()),
         }
     }
+    if command.as_deref() == Some("pdf-text") {
+        if !more.is_empty() || output.is_some() {
+            return Err("pdf-text takes one PDF and writes to stdout".into());
+        }
+        models.get_or_insert_with(String::new);
+    }
     let pdf = match command.as_deref() {
+        Some("pdf-text") => None,
         Some("recognize") if more.is_empty() && output.is_none() => None,
         Some("recognize") => return Err("recognize takes one image and writes to stdout".into()),
         Some("pdf") => Some(PdfArgs {
@@ -112,6 +121,7 @@ fn parse() -> Result<Option<Args>, String> {
         _ => return Err("expected the 'recognize' or 'pdf' command".into()),
     };
     Ok(Some(Args {
+        stored_text: command.as_deref() == Some("pdf-text"),
         image: image.ok_or("missing input path")?,
         pdf,
         models: models.ok_or("missing --models")?,
@@ -184,6 +194,27 @@ fn write_pdf(args: &Args, pdf: &PdfArgs, options: &Options) -> Result<(), Error>
         .map_err(io_error(&pdf.output))
 }
 
+/// Pages are separated by a form feed.
+fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
+    use mojifolia::pdf::TextStatus;
+    let pages = mojifolia::pdf::extract_text(bytes, limits)?;
+    for p in &pages {
+        match p.status {
+            TextStatus::Text => {}
+            TextStatus::Empty => eprintln!("warning: page {}: no text; use OCR", p.page_number),
+            TextStatus::Unreliable => eprintln!(
+                "warning: page {}: text may be wrong; use OCR",
+                p.page_number
+            ),
+        }
+    }
+    let text: Vec<&str> = pages.iter().map(|p| p.text.as_str()).collect();
+    writeln!(std::io::stdout(), "{}", text.join("\n\u{c}")).map_err(|source| Error::Io {
+        path: "<stdout>".into(),
+        source,
+    })
+}
+
 fn run(args: &Args) -> Result<(), Error> {
     let options = Options::default()
         .with_language(args.language)
@@ -195,6 +226,9 @@ fn run(args: &Args) -> Result<(), Error> {
         return write_pdf(args, pdf, &options);
     }
     let bytes = read(&args.image)?;
+    if args.stored_text {
+        return write_stored_text(&bytes, options.limits);
+    }
     let engine = Engine::from_manifest(&args.models)?;
     let page = engine.recognize_bytes(&bytes, &options)?;
     for w in &page.warnings {

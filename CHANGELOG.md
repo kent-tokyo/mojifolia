@@ -14,8 +14,8 @@ version may contain breaking changes.
 
 - The documentation now recommends `models/local-v6.toml`, which reads real
   documents better in all four languages.
-- Reading a page is faster, with the same output: about 10% on a large scan and
-  up to about 15% on a small page, measured on four cores. A program that
+- Reading a page is faster, with the same output: about 6% less time in total
+  over real pages and up to about 15% on a small page, measured on four cores. A program that
   reads many small pages in one process may keep more memory than before;
   setting `MALLOC_ARENA_MAX=1` on Linux avoids it.
 - The manifests pad short Japanese and Chinese lines less (`min_width = 48`),

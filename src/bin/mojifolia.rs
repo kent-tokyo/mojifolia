@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
-[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv] [--text all|body|annotated] \
+[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
 [--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>";
 
 struct Args {
@@ -34,6 +34,10 @@ enum Format {
     Text,
     Json,
     Csv,
+    Hocr,
+    Alto,
+    Tsv,
+    Page,
 }
 
 #[derive(Clone, Copy)]
@@ -87,7 +91,11 @@ fn parse() -> Result<Option<Args>, String> {
                     "json" => Format::Json,
                     "text" => Format::Text,
                     "csv" => Format::Csv,
-                    _ => return Err("--format is text, json or csv".into()),
+                    "hocr" => Format::Hocr,
+                    "alto" => Format::Alto,
+                    "tsv" => Format::Tsv,
+                    "page" => Format::Page,
+                    _ => return Err("--format is text, json, csv, hocr, alto, tsv or page".into()),
                 }
             }
             Value(v) => {
@@ -240,7 +248,16 @@ fn run(args: &Args) -> Result<(), Error> {
         );
     }
     eprintln!("status: {:?}, lines: {}", page.status, page.lines.len());
+    // Only the file name: a full path can reveal a user or folder name.
+    let name = std::path::Path::new(&args.image)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let output = match args.format {
+        Format::Hocr => page.to_hocr(&name)?,
+        Format::Alto => page.to_alto(&name)?,
+        Format::Tsv => page.to_tsv()?,
+        Format::Page => page.to_page_xml(&name)?,
         Format::Json => page.to_json()?,
         // Tables are separated by an empty line.
         Format::Csv => page
@@ -254,6 +271,13 @@ fn run(args: &Args) -> Result<(), Error> {
             Text::Body => page.body_text(),
             Text::Annotated => page.annotated_text(),
         },
+    };
+    // The XML and TSV writers end their own last line.
+    let output = match args.format {
+        Format::Hocr | Format::Alto | Format::Tsv | Format::Page => {
+            output.strip_suffix('\n').unwrap_or(&output)
+        }
+        _ => &output,
     };
     writeln!(std::io::stdout(), "{output}").map_err(|source| Error::Io {
         path: "<stdout>".into(),

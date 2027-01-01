@@ -5,6 +5,11 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- Experimental handwriting support: `models/local-handwriting.toml`,
+  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
+
 ### Changed
 
 - The documentation now recommends `models/local-v6.toml`, which reads real

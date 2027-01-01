@@ -14,7 +14,7 @@ mojifolia recognize page.png --models models/local-v6.toml --lang ja
 |---|---|---|---|
 | `--models` | path | required | [Model manifest](models.md) |
 | `--lang` | `ja`, `zh-Hans`, `zh-Hant`, `ko`, `auto` | `auto` | Language of the page. Name it if you know it |
-| `--format` | `text`, `json`, `csv` | `text` | `json` is described in [json.md](json.md). `csv` writes only tables and turns on `--tables` |
+| `--format` | `text`, `json`, `csv`, `hocr`, `alto`, `tsv`, `page` | `text` | `json` is described in [json.md](json.md), `hocr`, `alto`, `tsv` and `page` (PAGE XML) in [formats.md](formats.md). `csv` writes only tables and turns on `--tables` |
 | `--text` | `all`, `body`, `annotated` | `all` | For `--format text`: every line; without ruby and margin notes; or with ruby in double angle brackets after its base text |
 | `--orient` | | off | Turn pages that are rotated by 90, 180 or 270 degrees |
 | `--deskew` | | off | Order the lines of a tilted page along the text angle |

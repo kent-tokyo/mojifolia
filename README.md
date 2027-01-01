@@ -9,7 +9,7 @@ pages; see [docs/baseline.md](docs/baseline.md).
 ## Quick start
 
 ```sh
-scripts/fetch-models.sh        # needs curl and python3 with PyYAML
+scripts/fetch-models.sh        # needs curl and python3
 cargo run --release -- recognize tests/fixtures/pages/ja.png \
   --models models/local.toml --lang ja --format json
 ```

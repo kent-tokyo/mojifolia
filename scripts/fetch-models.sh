@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download the pinned PaddleOCR ONNX models (Apache-2.0) and check their SHA-256.
-# Needs curl, sha256sum and python3 with PyYAML (to extract the dictionaries).
+# Needs curl, python3 (standard library only) and sha256sum or shasum.
 set -euo pipefail
 dir="${1:-models}"
 mkdir -p "$dir"
@@ -9,15 +9,32 @@ fetch() { # name revision sha256
   mkdir -p "$d"
   [ -f "$d/inference.onnx" ] || curl -fL -o "$d/inference.onnx" "$base/inference.onnx"
   [ -f "$d/inference.yml" ] || curl -fL -o "$d/inference.yml" "$base/inference.yml"
-  echo "$3  $d/inference.onnx" | sha256sum -c -
+  if command -v sha256sum >/dev/null; then
+    echo "$3  $d/inference.onnx" | sha256sum -c -
+  else
+    echo "$3  $d/inference.onnx" | shasum -a 256 -c -
+  fi
   python3 -I - "$d" <<'PY'
-import sys, yaml
+import json, sys
 d = sys.argv[1]
-cfg = yaml.safe_load(open(d + "/inference.yml", encoding="utf-8"))
-labels = cfg.get("PostProcess", {}).get("character_dict")
+# Read PostProcess.character_dict without a YAML library. The manifest's
+# dict_sha256 rejects the result if this ever parses a label wrongly.
+labels, inside = [], False
+for line in open(d + "/inference.yml", encoding="utf-8").read().split("\n"):
+    if line.strip() == "character_dict:":
+        inside = True
+    elif inside and line.startswith("  - "):
+        x = line[4:]
+        if len(x) > 1 and x[0] == x[-1] == "'":
+            x = x[1:-1].replace("''", "'")
+        elif len(x) > 1 and x[0] == x[-1] == '"':
+            x = json.loads(x)
+        labels.append(x)
+    elif inside:
+        break
 if labels:
     with open(d + "/dict.txt", "w", encoding="utf-8", newline="") as f:
-        f.write("".join(str(x) + "\n" for x in labels))
+        f.write("".join(x + "\n" for x in labels))
 PY
 }
 fetch PP-OCRv5_mobile_det_onnx e6f4fa85f00e168c862bc462aebca69eef9b3d3d a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d

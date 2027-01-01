@@ -108,8 +108,15 @@ fn find_field(field: &Field, document: &Document) -> Option<Value> {
                 let normalized = Normalized::new(&piece.text);
                 let at = find_label(&piece.text, &normalized, &label)?;
                 if field.position == Position::Beside {
+                    // A label of a printed form starts its box, not a sentence.
+                    if at > 0 {
+                        return None;
+                    }
                     let rest = after_label(&piece.text, &normalized, at + label.len());
-                    if ["符号", "証明書"].iter().any(|w| rest.starts_with(w)) {
+                    if ["符号", "証明書", "住所と"]
+                        .iter()
+                        .any(|w| rest.starts_with(w))
+                    {
                         return None;
                     }
                     return beside(field, rows, piece, &rest);

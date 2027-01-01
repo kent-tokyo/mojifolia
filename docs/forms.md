@@ -133,14 +133,18 @@ Templates also have these keys:
 | `[[row_products]]` | `equals` is the product of two `factors` in each row |
 | `[[column_sums]]` | A field is the sum of a column |
 | `[[at_least]]` | Field `large` is not below field `small` |
+| `position = "left"` | Left of the label |
+| `[[rate_lines]]` | Lines of base, rate and tax found around each rate, with their totals |
 
 **Limits.** Nothing is judged under customs law and no code is looked up. The
-item and tax block of the import declaration is not read. A value without a
+item names and codes of the import declaration are not read. Its tax lines are
+found by their rates, so a rate that is not recognized leaves its line out, and
+the totals then do not pass. A value without a
 label, such as a seller printed at the top, is not found. In stored PDF text,
 columns set close together can come out as one piece, which leaves a quantity
 in the description. Measured on invented documents
 ([`scripts/make-trade-forms.py`](../scripts/make-trade-forms.py)) and the
-customs example of the export declaration, not on real ones.
+customs examples of the two declarations, not on real ones.
 
 ## Qualified invoices
 

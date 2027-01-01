@@ -97,3 +97,34 @@ fn values_beside_labels_of_a_declaration() {
 fn other_documents_are_left_alone() {
     assert!(trade::read(&document(&[&[(0.0, "議事録")]])).is_none());
 }
+
+#[test]
+fn tax_lines_of_an_import_declaration() {
+    let read = |local: &str| {
+        trade::read(&document(&[
+            &[(0.0, "輸入(納税)申告書")],
+            &[(0.0, "仕出人"), (150.0, "Specimen Ltd.")],
+            &[
+                (300.0, "5,439"),
+                (370.0, "000"),
+                (440.0, "3.2%"),
+                (560.0, "174,048"),
+            ],
+            &[(300.0, "5,613,048"), (440.0, "7.8%"), (560.0, "437,814")],
+            &[(300.0, "437,800"), (440.0, "22/78"), (560.0, local)],
+            &[(300.0, "¥437,800-"), (440.0, "△消費税（欄）")],
+            &[(300.0, "¥123,400-"), (440.0, "△地方消費税（欄）")],
+        ]))
+        .unwrap()
+        .extraction
+    };
+    let right = read("123,482");
+    assert!(
+        right.checks.iter().all(|c| c.status == Status::Passed),
+        "{:?}",
+        right.checks
+    );
+    assert_eq!(right.tables[0].rows[0].cells["base"].raw, "5,439 000");
+    let wrong = read("128,482");
+    assert!(wrong.checks.iter().any(|c| c.status == Status::Failed));
+}

@@ -7,6 +7,9 @@ version may contain breaking changes.
 
 ### Added
 
+- Import declarations: tax lines and totals are read and checked
+  (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
+  `Position` exhaustively or builds `Template` by hand.
 - `scripts/order.py`: reading-order scores (order, continuity) from two texts.
 - `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.

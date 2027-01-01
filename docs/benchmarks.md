@@ -48,6 +48,57 @@ characters, with a warning on 5 pages.
 | v5 | 6.66% | 4.21% | 3.30% | 2.03% | 4.05% |
 | v6 | 3.66% | 3.46% | 3.30% | 2.06% | 3.12% |
 
+## Tesseract
+
+Tesseract 5.3.4 from Ubuntu 24.04 with the `tessdata_fast` and `tessdata_best`
+models pinned in `scripts/fetch-tessdata.sh`, on the same machine and pages as
+above. `preserve_interword_spaces=1` is set: without it the `best` models put a
+space between CJK characters, and their CER with spaces rises to 43-47% in
+Japanese and Chinese. Tesseract got the segmentation mode and vertical models
+that did best on the tuning pages. mojifolia ran with its defaults.
+
+100 synthetic pages (`--psm 6`):
+
+| CER with spaces | ja | zh-Hans | zh-Hant | ko | Mean |
+|---|---|---|---|---|---|
+| Tesseract fast | 4.68% | 7.15% | 5.97% | 7.85% | 6.41% |
+| Tesseract best | 4.54% | 7.41% | 5.97% | 8.14% | 6.52% |
+| v5 | 6.66% | 4.21% | 3.30% | 2.03% | 4.05% |
+| v6 | 3.66% | 3.46% | 3.30% | 2.06% | 3.12% |
+
+| CER without spaces | ja | zh-Hans | zh-Hant | ko | Mean |
+|---|---|---|---|---|---|
+| Tesseract fast | 2.06% | 3.61% | 2.65% | 9.84% | 4.54% |
+| Tesseract best | 1.87% | 3.76% | 2.86% | 10.01% | 4.63% |
+| v5 | 3.93% | 2.11% | 1.64% | 0.22% | 1.98% |
+| v6 | 1.60% | 1.80% | 1.22% | 0.22% | 1.21% |
+
+Most of Tesseract's remaining errors on Japanese and Chinese are spaces. It is
+also the faster program on these small pages: from start to output, p50 is 0.20
+to 0.30 s with `fast` and 0.30 to 0.69 s with `best`, against 0.48 to 0.57 s for
+mojifolia, and its peak memory is 42 to 136 MB against 135 to 165 MB.
+
+Real documents (216 test pages). Tesseract's settings were `--psm 3` with the
+vertical model for `ja` and `zh-Hant`, `--psm 3` for `zh-Hans` and `--psm 6` for
+`ko`, chosen on 114 tuning pages.
+
+| Characters found, any order | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| Tesseract fast | 64.0% | 55.8% | 73.0% | 80.4% |
+| Tesseract best | 69.5% | 43.9% | 71.8% | 81.7% |
+| v5 | 78.2% | 87.7% | 91.7% | 97.4% |
+| v6 | 88.4% | 90.5% | 94.9% | 97.9% |
+
+| CER including reading order, without spaces | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| Tesseract fast | 58.5% | 62.1% | 38.8% | 56.2% |
+| Tesseract best | 53.5% | 70.3% | 38.9% | 56.3% |
+| v5 | 52.6% | 37.5% | 18.5% | 29.8% |
+| v6 | 41.4% | 31.6% | 15.4% | 29.2% |
+
+Tesseract is used as installed. Preprocessing such as rescaling or binarizing
+the scans was not tried and could improve its results.
+
 ## Fixed sample pages
 
 One small page per row, from `tests/fixtures`. This is a regression check, not
@@ -111,5 +162,13 @@ cargo run --release --example bench -- models/local.toml ja=tests/fixtures/pages
 ```
 
 Choose settings on `out/eval/dev` and report on `out/eval/test`. `evaluate.py`
-also scores your own pages, prints only totals, and can run the predecessor or
-RapidOCR with `--engine`.
+also scores your own pages, prints only totals, and can run Tesseract, the
+predecessor or RapidOCR with `--engine`.
+
+```sh
+scripts/fetch-tessdata.sh
+python3 scripts/evaluate.py out/eval/test --engine tesseract --tessdata models/tessdata/fast
+python3 scripts/evaluate.py out/eval/test --engine tesseract --tessdata models/tessdata/best
+```
+
+The Tesseract comparison is not part of CI.

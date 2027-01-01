@@ -9,6 +9,7 @@ uses the network.
 [Changelog](https://github.com/kent-tokyo/mojifolia/blob/HEAD/CHANGELOG.md)
 
 - Reads images to text, JSON with positions and reading order, or CSV tables
+- Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
 - Keeps lines it could not read and marks them, instead of hiding them
@@ -55,6 +56,9 @@ mojifolia recognize page.png --models models/local-v6.toml --lang ja --format js
 # Tables as CSV (experimental)
 mojifolia recognize form.png --models models/local-v6.toml --lang ko --format csv
 
+# hOCR, ALTO, TSV or PAGE XML
+mojifolia recognize page.png --models models/local-v6.toml --lang ja --format hocr
+
 # Searchable PDF from images or a scanned PDF (experimental)
 mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
 
@@ -69,6 +73,8 @@ are in the
 [command reference](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/cli.md),
 and the output is described in the
 [JSON reference](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/json.md).
+See also [other formats](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/formats.md)
+and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/tesseract.md).
 
 ## Library
 
@@ -121,7 +127,8 @@ Real scans of books, newspapers, forms and similar, with `local-v6.toml`:
 
 On 100 clean synthetic pages the average character error rate is 4.05% with
 `local.toml` and 3.12% with `local-v6.toml`. A small page takes about 0.3 s on
-four cores, a real scan about 2 s. Methods, comparisons and memory use are in
+four cores, a real scan about 2 s. On the same synthetic pages Tesseract 5.3.4 has 6.4% with its `fast` models, and
+it is faster on small pages. Methods, comparisons and memory use are in
 the
 [benchmarks](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/benchmarks.md).
 

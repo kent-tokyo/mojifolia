@@ -5,6 +5,13 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- hOCR, ALTO, TSV and PAGE XML output: `--format hocr|alto|tsv|page` and
+  `Page::to_hocr`, `to_alto`, `to_tsv`, `to_page_xml`.
+- A comparison with Tesseract `fast` and `best` models in `scripts/evaluate.py`,
+  and a guide for moving from Tesseract.
+
 ### Changed
 
 - The documentation now recommends `models/local-v6.toml`, which reads real

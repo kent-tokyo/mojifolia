@@ -6,6 +6,7 @@
 [English README](README.md) | [ドキュメント(英語)](docs/README.md) | [変更履歴(英語)](CHANGELOG.md)
 
 - 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
+- hOCR、ALTO、TSV、PAGE XMLも出力できます
 - 段組み、縦書き、ルビに対応しています
 - スキャンしたPDFを検索可能にします
 - 読めなかった行は隠さず、印を付けて出力に残します
@@ -51,6 +52,9 @@ mojifolia recognize page.png --models models/local-v6.toml --lang ja --format js
 # 表をCSVで出力(実験的)
 mojifolia recognize form.png --models models/local-v6.toml --lang ja --format csv
 
+# hOCR、ALTO、TSV、PAGE XML
+mojifolia recognize page.png --models models/local-v6.toml --lang ja --format hocr
+
 # 画像またはスキャンPDFから検索可能PDFを作成(実験的)
 mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
 
@@ -69,6 +73,7 @@ mojifolia pdf-text document.pdf
 | `--review` | 自信のない文字に印を付け、似た字の候補を出す(JSONのみ。本文は変えない) |
 
 全オプションと終了コードは[コマンドの説明(英語)](docs/cli.md)、出力の形式は[JSONの説明(英語)](docs/json.md)にあります。
+[他の出力形式](docs/formats.md)と[Tesseractからの移行](docs/tesseract.md)の説明(英語)もあります。
 
 ## ライブラリ
 
@@ -120,6 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 きれいな合成画像100ページでの平均文字誤り率は、`local.toml` で4.05%、`local-v6.toml` で3.12%です。
 4コアでの処理時間は、小さなページで約0.3秒、実際のスキャンで約2秒です。
+同じ合成画像でのTesseract 5.3.4(`fast` モデル)は6.4%で、小さなページの処理はTesseractのほうが速いです。
 測定方法、他の実装との比較、メモリ使用量は[ベンチマーク(英語)](docs/benchmarks.md)にあります。
 
 ## 既知の制限

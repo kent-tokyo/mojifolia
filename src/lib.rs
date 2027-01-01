@@ -21,6 +21,7 @@ struct ReadmeDoctests;
 pub mod cjk;
 mod document;
 mod error;
+mod export;
 pub mod geometry;
 mod language;
 mod layout;

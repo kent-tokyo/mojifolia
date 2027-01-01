@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/mojifolia"
 keywords = ["ocr", "cjk", "japanese", "chinese", "korean"]
 categories = ["computer-vision", "text-processing"]
-exclude = ["/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web"]
+exclude = ["/bindings", "/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web"]
 readme = "README.md"
 
 [features]
@@ -47,7 +47,7 @@ name = "recognize"
 required-features = ["inference"]
 
 [workspace]
-exclude = ["tools/compare", "web"]
+exclude = ["bindings", "tools/compare", "web"]
 
 [dev-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }

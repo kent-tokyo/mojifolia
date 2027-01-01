@@ -31,6 +31,13 @@ scripts/build-web.sh
 node --test web/tests/web.test.mjs
 ```
 
+The C, Python and MCP interfaces in `bindings/` are a workspace of their own,
+checked by the `bindings` workflow:
+
+```sh
+cd bindings && cargo test --release && c/tests/run.sh
+```
+
 CI does not run for changes to Markdown files only. The Rust examples in
 `README.md` are compiled by `cargo test --doc`, so run that after editing them.
 

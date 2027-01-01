@@ -7,6 +7,8 @@
 //! that already have text are left alone, and anything else is reported as
 //! unsupported. Nothing is rasterized or redrawn.
 
+mod lines;
+
 use std::collections::BTreeMap;
 
 use lopdf::content::{Content, Operation};
@@ -470,6 +472,44 @@ impl Scan {
             y: b * u + d * v + f,
         }
     }
+}
+
+/// The stored text of each page with its lines put back together, or `None`
+/// for a page where that fails.
+pub(crate) fn stored_lines(
+    pdf: &[u8],
+    limits: crate::Limits,
+) -> Result<BTreeMap<u32, Option<String>>, Error> {
+    let doc = load(pdf, limits)?;
+    Ok(doc
+        .get_pages()
+        .into_iter()
+        .map(|(number, id)| (number, lines::page_lines(&doc, id)))
+        .collect())
+}
+
+/// Call `each` for the pages numbered in `wanted`, with the pixels of a page
+/// that consists of one image, or the reason it cannot be read.
+pub(crate) fn page_images(
+    pdf: &[u8],
+    options: &Options,
+    wanted: &[u32],
+    mut each: impl FnMut(u32, Result<(u32, u32, &[u8]), &'static str>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let doc = load(pdf, options.limits)?;
+    for (number, page_id) in doc.get_pages() {
+        if !wanted.contains(&number) {
+            continue;
+        }
+        match inspect(&doc, page_id, options) {
+            Ok(Inspected::Scan(s)) => each(number, Ok((s.width, s.height, &s.rgb)))?,
+            Ok(Inspected::Skip(PageOutcome::Unsupported(why))) => each(number, Err(why))?,
+            Ok(Inspected::Skip(_)) => each(number, Err("page draws its own text"))?,
+            // One damaged page does not lose the others.
+            Err(_) => each(number, Err("page could not be decoded"))?,
+        }
+    }
+    Ok(())
 }
 
 enum Inspected {

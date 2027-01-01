@@ -1,0 +1,16 @@
+[package]
+name = "mojifolia-python"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "mojifolia"
+crate-type = ["cdylib"]
+doc = false
+
+[dependencies]
+mojifolia = { path = "../..", default-features = false, features = ["pdf"] }
+pyo3 = { version = "0.30", features = ["abi3-py39", "extension-module"] }

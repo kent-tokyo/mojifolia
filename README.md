@@ -64,6 +64,12 @@ mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --outp
 
 # Text already stored in a PDF, without any model
 mojifolia pdf-text document.pdf
+
+# Any image or PDF, page by page, using OCR only where needed
+mojifolia read document.pdf --models models/local-v6.toml --lang ja --format json
+
+# Sections and CAS numbers of a safety data sheet
+mojifolia read sds.pdf --models models/local-v6.toml --sds
 ```
 
 `--lang` is `ja`, `zh-Hans`, `zh-Hant`, `ko` or `auto` (default). Input images are
@@ -104,6 +110,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `inference` | `Engine` |
 | `pdf` | Searchable PDF and stored text. Implies `inference` |
 | `cli` (default) | The `mojifolia` command. Implies `pdf` |
+
+## Other languages and tools
+
+From a clone of the repository, [`bindings/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/bindings)
+provides a C library, a Python module and an MCP server for AI assistants. See
+[bindings](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/bindings.md).
+They are not published to a package registry.
 
 ## Models
 

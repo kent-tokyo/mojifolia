@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | `--lang` | Recognition model (`models/local.toml`) | Known limits |
 |---|---|---|
-| `ja` | PP-OCRv5_mobile_rec | spaces between Japanese and Latin text are often lost; `﨑` and `㎎` are not in the dictionary |
+| `ja` | PP-OCRv5_mobile_rec | the space between Japanese and Latin text is not always restored; `﨑` and `㎎` are not in the dictionary |
 | `zh-Hans` | PP-OCRv5_mobile_rec | same spacing issue |
 | `zh-Hant` | PP-OCRv5_mobile_rec | Bopomofo is not in any dictionary |
 | `ko` | korean_PP-OCRv5_mobile_rec | cannot output any Han character |
@@ -50,15 +50,24 @@ page per row. "Predecessor" is `ocrs-cjk` with the v5 models.
 
 | Page | Predecessor | `local.toml` (v5) | `local-v6.toml` (v6 small) |
 |---|---|---|---|
-| ja | 15.12% | 11.63% | 9.30% |
-| zh-Hans | 9.76% | 12.20% | 4.88% |
-| zh-Hant | 5.06% | 5.06% | 6.33% |
-| ko | 9.41% | 9.41% | 11.76% |
-| mixed (`--lang auto`) | 21.28% | 6.38% | 4.26% |
+| ja | 15.12% | 9.30% | 6.98% |
+| zh-Hans | 9.76% | 3.66% | 3.66% |
+| zh-Hant | 5.06% | 5.06% | 3.80% |
+| ko | 9.41% | 8.24% | 9.41% |
+| mixed (`--lang auto`) | 21.28% | 3.19% | 3.19% |
 
 The predecessor reads the mixed page with its general model only, which has no
-Hangul. Speed, memory and JPEG results are in
-[docs/benchmarks.md](docs/benchmarks.md).
+Hangul. Larger synthetic and real document sets, speed and memory are in
+[docs/benchmarks.md](docs/benchmarks.md). Reading order in tables and
+newspapers is still weak.
+
+## Spaces and character forms
+
+The PaddleOCR recognizers drop most spaces between words under greedy decoding.
+A space is restored next to Latin letters and digits when the model gives it a
+clear probability (`space_threshold` in the manifest). With `--lang ja`, a
+Japanese character form is preferred over the Chinese one when the model
+considered both.
 
 ## Layout
 
@@ -77,8 +86,9 @@ Hangul. Speed, memory and JPEG results are in
   them as CSV. Values are written as recognized, so treat a CSV from an untrusted
   page with care in spreadsheet software.
 - `--review` flags unsure characters and suggests look-alikes for Japanese
-  (ロ/口, カ/力 and so on). The recognized text is never changed; words with
-  digits or Latin letters are never given suggestions.
+  (ロ/口, カ/力 and so on; never for words with digits or Latin letters) and
+  `mg/l` where the litre was read as `1`, `I` or `|`. The recognized text is
+  never changed.
 
 ## Searchable PDF (experimental)
 

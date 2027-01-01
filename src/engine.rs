@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use crate::backend::{Detector, Recognizer, RgbImage};
+use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana};
 use crate::models::{Manifest, RecognizerSpec};
 use crate::{
-    build_page, Candidate, Direction, Error, Language, LineStatus, ModelRef, Page, Point, Quad,
-    RecognizedLine, Score, Warning,
+    build_page_in, Candidate, Direction, Error, Language, LineStatus, ModelRef, Page, Point, Quad,
+    RecognizedLine, Score, Transform, Warning,
 };
 
 /// Bounds on the work a single input can cause.
@@ -36,6 +36,11 @@ impl Default for Limits {
 #[non_exhaustive]
 pub struct Options {
     pub language: Language,
+    /// Detect pages turned by 90, 180 or 270 degrees. Needs an orientation
+    /// model in the manifest.
+    pub orientation: bool,
+    /// Order lines along the estimated text angle of a skewed page.
+    pub deskew: bool,
     pub limits: Limits,
 }
 
@@ -45,10 +50,58 @@ impl Options {
         self
     }
 
+    pub fn with_orientation(mut self, on: bool) -> Self {
+        self.orientation = on;
+        self
+    }
+
+    pub fn with_deskew(mut self, on: bool) -> Self {
+        self.deskew = on;
+        self
+    }
+
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
     }
+}
+
+const MIN_ORIENTATION_PROBABILITY: f32 = 0.8;
+/// Smaller angles do not affect the reading order.
+const MIN_SKEW: f64 = 0.005;
+
+/// Median angle of the long lines, in radians, positive when text falls to
+/// the right. `None` with too few lines or when they disagree.
+fn skew_angle(quads: &[Quad]) -> Option<f64> {
+    let mut angles: Vec<f64> = quads
+        .iter()
+        .filter(|q| q.width() >= 4.0 * q.height())
+        .map(|q| (q.0[1].y - q.0[0].y).atan2(q.0[1].x - q.0[0].x))
+        .collect();
+    angles.sort_by(f64::total_cmp);
+    let median = *angles.get(angles.len() / 2)?;
+    let agree = angles.iter().filter(|a| (*a - median).abs() < 0.01).count();
+    (angles.len() >= 3 && agree * 3 >= angles.len() * 2).then_some(median)
+}
+
+/// Rotate pixels by `quarters` quarter turns clockwise.
+fn turn_pixels(image: RgbImage, quarters: u8) -> (Vec<u8>, usize, usize) {
+    let (w, h) = (image.width, image.height);
+    let (out_w, out_h) = if quarters % 2 == 1 { (h, w) } else { (w, h) };
+    let mut out = Vec::with_capacity(image.data.len());
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let (sx, sy) = match quarters % 4 {
+                1 => (y, h - 1 - x),
+                2 => (w - 1 - x, h - 1 - y),
+                3 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            let i = (sy * w + sx) * 3;
+            out.extend_from_slice(&image.data[i..i + 3]);
+        }
+    }
+    (out, out_w, out_h)
 }
 
 struct Slot {
@@ -79,6 +132,7 @@ impl Slot {
 /// ```
 pub struct Engine {
     detector: Detector,
+    orienter: Option<Orienter>,
     recognizers: Vec<Slot>,
 }
 
@@ -89,6 +143,7 @@ impl Engine {
         let manifest = Manifest::load(path.as_ref())?;
         manifest.verify()?;
         Ok(Self {
+            orienter: manifest.orientation.map(Orienter::load).transpose()?,
             detector: Detector::load(manifest.detection)?,
             recognizers: manifest
                 .recognizers
@@ -164,11 +219,25 @@ impl Engine {
             .ok_or(Error::LanguageUnsupported(primary_language))?;
         let korean = auto.then(|| self.slot(Language::Ko)).flatten();
 
-        let image = RgbImage {
+        let original = RgbImage {
             data: rgb,
             width: width as usize,
             height: height as usize,
         };
+        let mut page_warnings = Vec::new();
+        let quarters = if options.orientation {
+            self.page_turns(original, &mut page_warnings)?
+        } else {
+            0
+        };
+        // `turn` maps original coordinates to the upright page.
+        let turn = Transform::quarter_turns_cw(quarters, width.into(), height.into());
+        let turned = (quarters != 0).then(|| turn_pixels(original, quarters));
+        let image = turned.as_ref().map_or(original, |(data, w, h)| RgbImage {
+            data,
+            width: *w,
+            height: *h,
+        });
         let detection = self.detector.detect(image, options.limits.max_lines)?;
 
         let mut warnings = Vec::new();
@@ -269,10 +338,42 @@ impl Engine {
             lines.push(line);
         }
 
-        let mut page = build_page(width, height, lines);
+        // Report everything in the coordinates of the input image.
+        let back = turn
+            .inverse()
+            .ok_or_else(|| Error::Inference("page rotation is not invertible".into()))?;
+        for line in &mut lines {
+            line.quad = back.apply_quad(line.quad);
+            for c in &mut line.chars {
+                c.quad = back.apply_quad(c.quad);
+            }
+        }
+        let mut transforms = Vec::new();
+        if quarters != 0 {
+            transforms.push(turn);
+        }
+        let mut to_layout = turn;
+        if options.deskew {
+            let quads: Vec<Quad> = lines.iter().map(|l| turn.apply_quad(l.quad)).collect();
+            match skew_angle(&quads) {
+                Some(angle) if angle.abs() >= MIN_SKEW => {
+                    let level = Transform::rotate(angle);
+                    transforms.push(level);
+                    to_layout = turn.then(&level);
+                }
+                Some(_) => {}
+                None => page_warnings
+                    .push(("deskew_skipped", "text angle is uncertain, page kept as is")),
+            }
+        }
+        transforms.push(detection.resize);
+
+        let quads: Vec<Quad> = warnings.iter().map(|w| back.apply_quad(w.0)).collect();
+        let mut page = build_page_in(width, height, lines, to_layout);
         page.warnings = warnings
             .into_iter()
-            .map(|(quad, code, message)| Warning {
+            .zip(quads)
+            .map(|((_, code, message), quad)| Warning {
                 code: code.into(),
                 message: message.into(),
                 line_id: page
@@ -281,26 +382,61 @@ impl Engine {
                     .find(|l| l.quad == quad)
                     .map(|l| l.id.clone()),
             })
+            .chain(page_warnings.into_iter().map(|(code, message)| Warning {
+                code: code.into(),
+                message: message.into(),
+                line_id: None,
+            }))
             .collect();
-        page.transforms = vec![detection.resize];
+        page.transforms = transforms;
         let det = self.detector.spec();
-        page.models = std::iter::once(ModelRef {
-            role: "detection".into(),
-            id: det.id.clone(),
-            sha256: det.sha256.clone(),
-        })
-        .chain(
-            self.recognizers
-                .iter()
-                .filter(|s| used.contains(&s.spec.id))
-                .map(|s| ModelRef {
-                    role: "recognition".into(),
-                    id: s.spec.id.clone(),
-                    sha256: s.spec.sha256.clone(),
-                }),
-        )
-        .collect();
+        let orienter = self.orienter.as_ref().filter(|_| options.orientation);
+        page.models = orienter
+            .map(|o| ModelRef {
+                role: "orientation".into(),
+                id: o.spec().id.clone(),
+                sha256: o.spec().sha256.clone(),
+            })
+            .into_iter()
+            .chain([ModelRef {
+                role: "detection".into(),
+                id: det.id.clone(),
+                sha256: det.sha256.clone(),
+            }])
+            .chain(
+                self.recognizers
+                    .iter()
+                    .filter(|s| used.contains(&s.spec.id))
+                    .map(|s| ModelRef {
+                        role: "recognition".into(),
+                        id: s.spec.id.clone(),
+                        sha256: s.spec.sha256.clone(),
+                    }),
+            )
+            .collect();
         Ok(page)
+    }
+
+    /// Quarter turns clockwise that make the page upright. Keeps the page as
+    /// it is when the classifier is unsure.
+    fn page_turns(
+        &self,
+        image: RgbImage,
+        warnings: &mut Vec<(&'static str, &'static str)>,
+    ) -> Result<u8, Error> {
+        let orienter = self.orienter.as_ref().ok_or_else(|| {
+            Error::Manifest("orientation was requested but the manifest has no model".into())
+        })?;
+        let (class, probability) = orienter.classify(image)?;
+        if probability < MIN_ORIENTATION_PROBABILITY {
+            warnings.push((
+                "orientation_uncertain",
+                "page orientation is uncertain, page kept as is",
+            ));
+            return Ok(0);
+        }
+        // The label is the clockwise rotation of the input; undo it.
+        Ok((4 - class) % 4)
     }
 
     /// Recognize an image that holds exactly one horizontal line, without
@@ -365,4 +501,51 @@ fn check_size(width: u32, height: u32, limits: Limits) -> Result<(), Error> {
         u64::from(width) * u64::from(height),
         limits.max_pixels,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{skew_angle, turn_pixels};
+    use crate::backend::RgbImage;
+    use crate::{Point, Quad, Transform};
+
+    #[test]
+    fn turned_pixels_match_the_coordinate_transform() {
+        let (w, h) = (3, 2);
+        let data: Vec<u8> = (0..w * h * 3).map(|v| v as u8).collect();
+        for quarters in 0..4 {
+            let image = RgbImage {
+                data: &data,
+                width: w,
+                height: h,
+            };
+            let (out, out_w, _) = turn_pixels(image, quarters);
+            let t = Transform::quarter_turns_cw(quarters, w as f64, h as f64);
+            for y in 0..h {
+                for x in 0..w {
+                    let p = t.apply(Point {
+                        x: x as f64 + 0.5,
+                        y: y as f64 + 0.5,
+                    });
+                    let i = (p.y as usize * out_w + p.x as usize) * 3;
+                    assert_eq!(out[i], data[(y * w + x) * 3], "{quarters}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn skew_needs_several_agreeing_lines() {
+        let level = Transform::rotate(0.05);
+        let tilted = |y| {
+            level
+                .inverse()
+                .unwrap()
+                .apply_quad(Quad::from_rect(10.0, y, 300.0, 20.0))
+        };
+        let quads: Vec<Quad> = [10.0, 50.0, 90.0].map(tilted).into();
+        let angle = skew_angle(&quads).unwrap();
+        assert!((angle - 0.05).abs() < 1e-9, "{angle}");
+        assert_eq!(skew_angle(&quads[..2]), None);
+    }
 }

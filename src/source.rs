@@ -2,10 +2,10 @@
 
 use serde::Deserialize;
 
-use crate::layout::reading_order;
+use crate::layout::{analyze, Item};
 use crate::{
-    Candidate, CharSpan, Direction, Error, Language, Line, LineStatus, Page, PageStatus, Point,
-    Quad, Score, SCHEMA_VERSION,
+    Attachment, Candidate, CharSpan, Direction, Error, Language, Line, LineStatus, Page,
+    PageStatus, Point, Quad, Score, Transform, SCHEMA_VERSION,
 };
 
 /// One detected line as reported by a recognizer.
@@ -42,20 +42,58 @@ impl RecognizedLine {
     }
 }
 
-/// Assign reading order and stable ids. No line is dropped.
+/// Assign reading order, roles and stable ids. No line is dropped.
 pub fn build_page(width: u32, height: u32, lines: Vec<RecognizedLine>) -> Page {
-    let keys: Vec<_> = lines.iter().map(|l| (l.quad, l.direction)).collect();
-    let order = reading_order(&keys);
-    let mut slots: Vec<Option<RecognizedLine>> = lines.into_iter().map(Some).collect();
-    let lines: Vec<Line> = order
-        .into_iter()
+    build_page_in(width, height, lines, Transform::IDENTITY)
+}
+
+/// Like [`build_page`], analyzing the layout after `to_layout` (page rotation
+/// or skew correction). Line coordinates are kept as given.
+pub fn build_page_in(
+    width: u32,
+    height: u32,
+    lines: Vec<RecognizedLine>,
+    to_layout: Transform,
+) -> Page {
+    let items: Vec<Item> = lines
+        .iter()
+        .map(|l| Item {
+            quad: to_layout.apply_quad(l.quad),
+            direction: l.direction,
+            text: &l.text,
+        })
+        .collect();
+    let layout = analyze(&items);
+    let mut ids = vec![String::new(); lines.len()];
+    for (rank, &i) in layout.order.iter().enumerate() {
+        ids[i] = format!("p1-l{:04}", rank + 1);
+    }
+    let attachments: Vec<Option<Attachment>> = (0..lines.len())
+        .map(|i| {
+            let parent = layout.parents[i]?;
+            let (start, end) = base_range(&lines[parent], &items[i], &items[parent], to_layout);
+            Some(Attachment {
+                line_id: ids[parent].clone(),
+                start,
+                end,
+            })
+        })
+        .collect();
+
+    let mut slots: Vec<Option<(RecognizedLine, Option<Attachment>)>> =
+        lines.into_iter().zip(attachments).map(Some).collect();
+    let lines: Vec<Line> = layout
+        .order
+        .iter()
         .enumerate()
-        .filter_map(|(rank, i)| slots[i].take().map(|l| (rank, l)))
-        .map(|(rank, l)| Line {
-            id: format!("p1-l{:04}", rank + 1),
+        .filter_map(|(rank, &i)| slots[i].take().map(|slot| (rank, i, slot)))
+        .map(|(rank, i, (l, parent))| Line {
+            id: ids[i].clone(),
             quad: l.quad,
             direction: l.direction,
             reading_order: rank,
+            role: layout.roles[i],
+            parent,
             text: l.text,
             language: l.language,
             status: l.status,
@@ -104,6 +142,37 @@ struct LegacyParagraph {
 struct LegacyLine {
     text: String,
     vertices: [[f64; 2]; 4],
+}
+
+/// Byte range of the base characters under an annotation. Without character
+/// positions, or if none fall under it, the whole line.
+fn base_range(
+    base: &RecognizedLine,
+    ruby: &Item,
+    base_item: &Item,
+    to_layout: Transform,
+) -> (usize, usize) {
+    let along = |q: Quad| {
+        let (l, t, r, b) = q.bounds();
+        match base_item.direction {
+            Direction::Horizontal => (l, r),
+            Direction::Vertical => (t, b),
+        }
+    };
+    let (from, to) = along(ruby.quad);
+    let mut covered = base.chars.iter().filter(|c| {
+        // The span starts where the recognizer emitted the character, which is
+        // close to the middle of the glyph.
+        let (emitted, _) = along(to_layout.apply_quad(c.quad));
+        (from..=to).contains(&emitted)
+    });
+    match covered.next() {
+        Some(first) => (
+            first.start,
+            covered.next_back().map_or(first.end, |c| c.end),
+        ),
+        None => (0, base.text.len()),
+    }
 }
 
 /// Convert the JSON written by `ocrs-cjk --json`, for comparison.

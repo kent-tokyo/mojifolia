@@ -6,6 +6,7 @@ pub fn line(x: f64, y: f64, w: f64, h: f64, text: &str) -> RecognizedLine {
     RecognizedLine::text(Quad::from_rect(x, y, w, h), text)
 }
 
+#[allow(dead_code)]
 pub fn fake_page(language: Language, texts: &[&str]) -> Page {
     let lines = texts
         .iter()

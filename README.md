@@ -42,8 +42,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `models/local-v6.toml` uses PP-OCRv6 small for detection and the Chinese and
 Japanese reading.
 
-Not supported yet: PDF, multi-column layout, ruby, tables, deskew and
-rotation, handwriting. Vertical text is experimental and produces a warning.
+## Layout
+
+- Columns, margin notes, vertical text and headings are ordered from box
+  geometry. Forms with short label and value pairs are read in rows.
+- `--orient` turns pages back upright (90, 180, 270 degrees). `--deskew` orders
+  lines of a tilted page along the text angle. Both keep the page as it is when
+  unsure, and coordinates always refer to the input image.
+- Ruby is attached to its base line. `--text body` drops ruby and margin notes,
+  `--text annotated` writes `base《ruby》`, `--text all` (default) keeps every line.
+
+Not supported yet: PDF, tables, handwriting. Vertical text produces a warning
+because it is checked only on small synthetic samples. Bopomofo cannot be
+recognized by any of the models.
 
 ## 日本語での導入
 

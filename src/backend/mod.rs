@@ -3,10 +3,12 @@
 mod ctc;
 mod detect;
 mod image;
+mod orient;
 mod recognize;
 
 pub(crate) use detect::Detector;
 pub(crate) use image::RgbImage;
+pub(crate) use orient::Orienter;
 pub(crate) use recognize::Recognizer;
 
 use rten_tensor::prelude::*;

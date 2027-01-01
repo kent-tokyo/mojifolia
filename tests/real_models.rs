@@ -35,6 +35,23 @@ fn four_languages_produce_the_same_schema() {
     }
 }
 
+#[test]
+#[ignore = "needs model files"]
+fn turned_pages_read_like_upright_ones() {
+    let engine = engine();
+    let options = Options::default()
+        .with_language(Language::Ja)
+        .with_orientation(true);
+    let upright = engine.recognize_bytes(&sample("ja").0, &options).unwrap();
+    for turn in [90, 180, 270] {
+        let path = format!("tests/fixtures/layout/turn{turn}-ja.png");
+        let page = engine
+            .recognize_bytes(&std::fs::read(path).unwrap(), &options)
+            .unwrap();
+        assert_eq!(page.plain_text(), upright.plain_text(), "{turn}");
+    }
+}
+
 /// Recognizer alone, on crops made from the ground-truth boxes.
 #[test]
 #[ignore = "needs model files"]

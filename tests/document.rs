@@ -28,7 +28,7 @@ fn json_round_trip_keeps_text_and_coordinates_for_every_language() {
         assert!(page
             .to_json()
             .unwrap()
-            .contains("\"schema_version\": \"1.0\""));
+            .contains("\"schema_version\": \"1.1\""));
     }
 }
 

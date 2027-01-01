@@ -72,6 +72,23 @@ impl Transform {
         Self([sx, 0.0, 0.0, 0.0, sy, 0.0])
     }
 
+    /// Rotate counter-clockwise on screen by `radians` about the origin.
+    pub fn rotate(radians: f64) -> Self {
+        let (sin, cos) = radians.sin_cos();
+        Self([cos, sin, 0.0, -sin, cos, 0.0])
+    }
+
+    /// Turn an image of `width` x `height` by `quarters` quarter turns
+    /// clockwise, keeping coordinates positive.
+    pub fn quarter_turns_cw(quarters: u8, width: f64, height: f64) -> Self {
+        match quarters % 4 {
+            1 => Self::rotate90_cw(height),
+            2 => Self([-1.0, 0.0, width, 0.0, -1.0, height]),
+            3 => Self([0.0, 1.0, 0.0, -1.0, 0.0, width]),
+            _ => Self::IDENTITY,
+        }
+    }
+
     /// Rotate an image of the given height by 90 degrees clockwise.
     pub fn rotate90_cw(height: f64) -> Self {
         Self([0.0, -1.0, height, 1.0, 0.0, 0.0])
@@ -87,6 +104,20 @@ impl Transform {
 
     pub fn apply_quad(&self, q: Quad) -> Quad {
         Quad(q.0.map(|p| self.apply(p)))
+    }
+
+    /// This transform followed by `next`.
+    pub fn then(&self, next: &Self) -> Self {
+        let [a, b, c, d, e, f] = self.0;
+        let [g, h, i, j, k, l] = next.0;
+        Self([
+            g * a + h * d,
+            g * b + h * e,
+            g * c + h * f + i,
+            j * a + k * d,
+            j * b + k * e,
+            j * c + k * f + l,
+        ])
     }
 
     /// `None` if the transform is not invertible.

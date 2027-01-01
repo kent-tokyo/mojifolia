@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Direction, Error, Language, Quad, Transform};
+use crate::{Direction, Error, Language, Quad, Role, Transform};
 
 /// Version of the JSON produced by [`Page::to_json`].
-pub const SCHEMA_VERSION: &str = "1.0";
+pub const SCHEMA_VERSION: &str = "1.1";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Page {
@@ -55,6 +55,9 @@ pub struct Line {
     pub direction: Direction,
     /// Starts at 0.
     pub reading_order: usize,
+    pub role: Role,
+    /// Set for ruby and zhuyin lines.
+    pub parent: Option<Attachment>,
     /// Text exactly as decoded. No Unicode normalization or conversion.
     pub text: String,
     pub language: Language,
@@ -63,6 +66,16 @@ pub struct Line {
     pub chars: Vec<CharSpan>,
     /// Other readings. These never replace `text`.
     pub candidates: Vec<Candidate>,
+}
+
+/// The base text an annotation belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub line_id: String,
+    /// Half-open UTF-8 byte range in the base line, estimated from character
+    /// positions.
+    pub start: usize,
+    pub end: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,15 +119,46 @@ pub struct Candidate {
 }
 
 impl Page {
-    /// Line texts in reading order. Unrecognized lines stay as empty lines.
+    /// Every line in reading order, annotations included. Unrecognized lines
+    /// stay as empty lines.
     pub fn plain_text(&self) -> String {
-        let mut lines: Vec<&Line> = self.lines.iter().collect();
+        self.join(|_| true, |l| l.text.clone())
+    }
+
+    /// Main text only: no ruby, zhuyin or margin notes.
+    pub fn body_text(&self) -> String {
+        self.join(|l| l.role == Role::Body, |l| l.text.clone())
+    }
+
+    /// Every non-annotation line, with ruby and zhuyin written as `base《ruby》`.
+    pub fn annotated_text(&self) -> String {
+        self.join(
+            |l| l.parent.is_none(),
+            |base| {
+                let mut notes: Vec<(usize, &str)> = self
+                    .lines
+                    .iter()
+                    .filter_map(|l| {
+                        let parent = l.parent.as_ref()?;
+                        (parent.line_id == base.id).then_some((parent.end, l.text.as_str()))
+                    })
+                    .collect();
+                notes.sort_by_key(|n| std::cmp::Reverse(n.0));
+                let mut text = base.text.clone();
+                for (end, ruby) in notes {
+                    if text.is_char_boundary(end) {
+                        text.insert_str(end, &format!("《{ruby}》"));
+                    }
+                }
+                text
+            },
+        )
+    }
+
+    fn join(&self, keep: impl Fn(&Line) -> bool, text: impl Fn(&Line) -> String) -> String {
+        let mut lines: Vec<&Line> = self.lines.iter().filter(|l| keep(l)).collect();
         lines.sort_by_key(|l| l.reading_order);
-        lines
-            .iter()
-            .map(|l| l.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
+        lines.iter().map(|l| text(l)).collect::<Vec<_>>().join("\n")
     }
 
     pub fn to_json(&self) -> Result<String, Error> {
@@ -156,6 +200,12 @@ impl Page {
                     .all(|c| c.range.is_none_or(|(s, e)| in_text(s, e)))
             {
                 return invalid(format!("byte range outside the text of {id}"));
+            }
+            if let Some(p) = &line.parent {
+                let base = self.lines.iter().find(|l| l.id == p.line_id);
+                if !base.is_some_and(|b| p.start <= p.end && b.text.get(p.start..p.end).is_some()) {
+                    return invalid(format!("invalid parent of {id}"));
+                }
             }
         }
         Ok(())

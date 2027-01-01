@@ -4,13 +4,24 @@ use std::process::ExitCode;
 use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
-[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json]";
+[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json] [--text all|body|annotated] \
+[--orient] [--deskew]";
 
 struct Args {
     image: String,
     models: String,
     language: Language,
     json: bool,
+    text: Text,
+    orientation: bool,
+    deskew: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Text {
+    All,
+    Body,
+    Annotated,
 }
 
 fn parse() -> Result<Option<Args>, String> {
@@ -19,6 +30,8 @@ fn parse() -> Result<Option<Args>, String> {
     let (mut command, mut image, mut models) = (None, None, None);
     let mut language = Language::Auto;
     let mut json = false;
+    let mut text_mode = Text::All;
+    let (mut orientation, mut deskew) = (false, false);
     let text = |p: &mut lexopt::Parser| -> Result<String, String> {
         p.value()
             .and_then(|v| v.string())
@@ -29,6 +42,16 @@ fn parse() -> Result<Option<Args>, String> {
             Short('h') | Long("help") => return Ok(None),
             Long("models") => models = Some(text(&mut parser)?),
             Long("lang") => language = text(&mut parser)?.parse()?,
+            Long("orient") => orientation = true,
+            Long("deskew") => deskew = true,
+            Long("text") => {
+                text_mode = match text(&mut parser)?.as_str() {
+                    "all" => Text::All,
+                    "body" => Text::Body,
+                    "annotated" => Text::Annotated,
+                    _ => return Err("--text is all, body or annotated".into()),
+                }
+            }
             Long("format") => {
                 json = match text(&mut parser)?.as_str() {
                     "json" => true,
@@ -57,6 +80,9 @@ fn parse() -> Result<Option<Args>, String> {
         models: models.ok_or("missing --models")?,
         language,
         json,
+        text: text_mode,
+        orientation,
+        deskew,
     }))
 }
 
@@ -70,7 +96,11 @@ fn run(args: &Args) -> Result<(), Error> {
             source,
         })?;
     let engine = Engine::from_manifest(&args.models)?;
-    let page = engine.recognize_bytes(&bytes, &Options::default().with_language(args.language))?;
+    let options = Options::default()
+        .with_language(args.language)
+        .with_orientation(args.orientation)
+        .with_deskew(args.deskew);
+    let page = engine.recognize_bytes(&bytes, &options)?;
     for w in &page.warnings {
         eprintln!(
             "warning: {} {}: {}",
@@ -83,7 +113,11 @@ fn run(args: &Args) -> Result<(), Error> {
     let output = if args.json {
         page.to_json()?
     } else {
-        page.plain_text()
+        match args.text {
+            Text::All => page.plain_text(),
+            Text::Body => page.body_text(),
+            Text::Annotated => page.annotated_text(),
+        }
     };
     writeln!(std::io::stdout(), "{output}").map_err(|source| Error::Io {
         path: "<stdout>".into(),

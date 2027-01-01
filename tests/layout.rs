@@ -1,0 +1,144 @@
+//! Reading order, margin notes and ruby, from boxes only. No models.
+
+mod common;
+
+use common::line;
+use mojifolia::{build_page, build_page_in, Page, Role, Transform};
+
+fn page(boxes: &[(f64, f64, f64, f64, &str)]) -> Page {
+    build_page(
+        1000,
+        1000,
+        boxes
+            .iter()
+            .map(|&(x, y, w, h, t)| line(x, y, w, h, t))
+            .collect(),
+    )
+}
+
+#[test]
+fn heading_then_left_column_then_right_column() {
+    let p = page(&[
+        (520.0, 100.0, 400.0, 30.0, "r1"),
+        (50.0, 100.0, 400.0, 30.0, "l1"),
+        (520.0, 150.0, 400.0, 30.0, "r2"),
+        (50.0, 150.0, 400.0, 30.0, "l2"),
+        (520.0, 200.0, 400.0, 30.0, "r3"),
+        (50.0, 200.0, 400.0, 30.0, "l3"),
+        (150.0, 30.0, 700.0, 40.0, "title"),
+    ]);
+    assert_eq!(p.plain_text(), "title\nl1\nl2\nl3\nr1\nr2\nr3");
+}
+
+#[test]
+fn short_label_value_pairs_are_read_in_rows() {
+    let p = page(&[
+        (50.0, 10.0, 80.0, 30.0, "name"),
+        (300.0, 10.0, 80.0, 30.0, "A"),
+        (50.0, 60.0, 80.0, 30.0, "lot"),
+        (300.0, 60.0, 80.0, 30.0, "B"),
+        (50.0, 110.0, 80.0, 30.0, "date"),
+        (300.0, 110.0, 80.0, 30.0, "C"),
+    ]);
+    assert_eq!(p.plain_text(), "name\nA\nlot\nB\ndate\nC");
+}
+
+#[test]
+fn margin_notes_on_either_side_follow_the_body() {
+    for note_x in [20.0, 820.0] {
+        let p = page(&[
+            (note_x, 100.0, 100.0, 20.0, "note"),
+            (200.0, 100.0, 550.0, 30.0, "a"),
+            (200.0, 150.0, 550.0, 30.0, "b"),
+            (200.0, 200.0, 550.0, 30.0, "c"),
+        ]);
+        assert_eq!(p.plain_text(), "a\nb\nc\nnote");
+        assert_eq!(p.body_text(), "a\nb\nc");
+        assert_eq!(p.lines[3].role, Role::MarginNote);
+    }
+}
+
+#[test]
+fn vertical_body_under_a_horizontal_heading_in_two_tiers() {
+    let p = page(&[
+        (500.0, 100.0, 30.0, 300.0, "upper-right"),
+        (400.0, 100.0, 30.0, 300.0, "upper-left"),
+        (500.0, 460.0, 30.0, 300.0, "lower-right"),
+        (400.0, 460.0, 30.0, 300.0, "lower-left"),
+        (350.0, 30.0, 250.0, 40.0, "heading"),
+    ]);
+    assert_eq!(
+        p.plain_text(),
+        "heading\nupper-right\nupper-left\nlower-right\nlower-left"
+    );
+}
+
+#[test]
+fn ruby_above_a_horizontal_line_is_attached_to_the_characters_under_it() {
+    let mut base = line(100.0, 100.0, 200.0, 40.0, "漢字です");
+    // As from the recognizer: a span starts near the middle of its glyph.
+    base.chars = (0..4)
+        .map(|i| mojifolia::CharSpan {
+            start: i * 3,
+            end: (i + 1) * 3,
+            quad: mojifolia::Quad::from_rect(125.0 + 50.0 * i as f64, 100.0, 50.0, 40.0),
+            estimated: true,
+            score: None,
+        })
+        .collect();
+    let p = build_page(
+        400,
+        200,
+        vec![base, line(105.0, 82.0, 90.0, 16.0, "かんじ")],
+    );
+    assert_eq!(p.lines[1].role, Role::Ruby);
+    let parent = p.lines[1].parent.as_ref().unwrap();
+    assert_eq!((parent.start, parent.end), (0, 6));
+    assert_eq!(p.body_text(), "漢字です");
+    assert_eq!(p.annotated_text(), "漢字《かんじ》です");
+    assert_eq!(p.plain_text(), "漢字です\nかんじ");
+    assert_eq!(Page::from_json(&p.to_json().unwrap()).unwrap(), p);
+}
+
+#[test]
+fn ruby_right_of_a_vertical_line_and_zhuyin_are_separate_roles() {
+    let p = page(&[
+        (100.0, 100.0, 40.0, 300.0, "漢字"),
+        (142.0, 120.0, 14.0, 80.0, "かんじ"),
+        (300.0, 100.0, 40.0, 300.0, "注音"),
+        (342.0, 120.0, 14.0, 80.0, "ㄓㄨˋ"),
+    ]);
+    let roles: Vec<Role> = p.lines.iter().map(|l| l.role).collect();
+    assert_eq!(roles, [Role::Body, Role::Zhuyin, Role::Body, Role::Ruby]);
+}
+
+#[test]
+fn ambiguous_or_full_size_kana_stay_independent() {
+    let ambiguous = page(&[
+        (100.0, 100.0, 200.0, 40.0, "一"),
+        (100.0, 100.0, 200.0, 40.0, "二"),
+        (110.0, 82.0, 60.0, 16.0, "かな"),
+    ]);
+    assert!(ambiguous.lines.iter().all(|l| l.parent.is_none()));
+    let full = page(&[
+        (100.0, 100.0, 200.0, 40.0, "漢字"),
+        (100.0, 50.0, 100.0, 40.0, "かな"),
+    ]);
+    assert_eq!(full.plain_text(), "かな\n漢字");
+}
+
+#[test]
+fn skewed_page_keeps_rows_when_deskewed() {
+    // Two lines of two parts each on a page tilted by 6 degrees.
+    let tilt = Transform::rotate(-0.1);
+    let mut lines = Vec::new();
+    for (x, y, t) in [(0.0, 100.0, "a"), (600.0, 100.0, "b"), (0.0, 140.0, "c")] {
+        let mut l = line(x, y, 300.0, 30.0, t);
+        l.quad = tilt.apply_quad(l.quad);
+        lines.push(l);
+    }
+    let level = tilt.inverse().unwrap();
+    let p = build_page_in(1000, 300, lines.clone(), level);
+    assert_eq!(p.plain_text(), "a\nb\nc");
+    assert_eq!(p.lines[0].quad, lines[0].quad);
+}

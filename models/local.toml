@@ -15,6 +15,14 @@ threshold = 0.3
 box_threshold = 0.6
 unclip_ratio = 1.5
 
+[orientation]
+id = "PP-LCNet_x1_0_doc_ori"
+path = "PP-LCNet_x1_0_doc_ori_onnx/inference.onnx"
+sha256 = "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx"
+revision = "7330ab7039123e46af2dc03154b9969aa412c61d"
+
 [recognizers.general]
 id = "PP-OCRv5_mobile_rec"
 path = "PP-OCRv5_mobile_rec_onnx/inference.onnx"

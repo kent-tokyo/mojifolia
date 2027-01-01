@@ -14,6 +14,8 @@ use crate::{Error, Language};
 pub(crate) struct Manifest {
     pub schema_version: u32,
     pub detection: DetectionSpec,
+    /// Page orientation classifier, used only on request.
+    pub orientation: Option<OrientationSpec>,
     pub recognizers: BTreeMap<String, RecognizerSpec>,
 }
 
@@ -44,6 +46,28 @@ pub(crate) struct DetectionSpec {
     pub threshold: f32,
     pub box_threshold: f32,
     pub unclip_ratio: f32,
+}
+
+/// Classifier with the outputs 0, 90, 180 and 270 degrees.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OrientationSpec {
+    pub id: String,
+    pub path: PathBuf,
+    pub sha256: String,
+    // Provenance, required so that a manifest documents every model.
+    #[allow(dead_code)]
+    pub license: String,
+    #[allow(dead_code)]
+    pub source: String,
+    #[allow(dead_code)]
+    pub revision: String,
+}
+
+impl OrientationSpec {
+    pub fn model_bytes(&self) -> Result<Vec<u8>, Error> {
+        verified(&self.path, &self.sha256, MAX_MODEL_BYTES)
+    }
 }
 
 /// CTC recognizer: class 0 is blank, classes `1..=n` are the dictionary lines
@@ -132,6 +156,9 @@ impl Manifest {
         }
         let base = path.parent().unwrap_or(Path::new("."));
         manifest.detection.path = base.join(&manifest.detection.path);
+        if let Some(o) = &mut manifest.orientation {
+            o.path = base.join(&o.path);
+        }
         for r in manifest.recognizers.values_mut() {
             r.path = base.join(&r.path);
             r.dict_path = base.join(&r.dict_path);
@@ -151,6 +178,9 @@ impl Manifest {
     /// Check that every file exists and matches its checksum.
     pub fn verify(&self) -> Result<(), Error> {
         self.detection.model_bytes()?;
+        if let Some(o) = &self.orientation {
+            o.model_bytes()?;
+        }
         for r in self.recognizers.values() {
             r.model_bytes()?;
             r.dictionary()?;

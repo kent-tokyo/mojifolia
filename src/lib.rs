@@ -34,14 +34,14 @@ mod engine;
 mod models;
 
 pub use document::{
-    Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
+    Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
     SCHEMA_VERSION,
 };
 pub use error::Error;
 pub use geometry::{Point, Quad, Transform};
 pub use language::Language;
-pub use layout::Direction;
-pub use source::{build_page, from_ocrs_cjk_json, RecognizedLine};
+pub use layout::{Direction, Role};
+pub use source::{build_page, build_page_in, from_ocrs_cjk_json, RecognizedLine};
 
 #[cfg(feature = "inference")]
 pub use engine::{Engine, Limits, Options};

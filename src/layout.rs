@@ -63,6 +63,11 @@ const RUBY_SIZE: f64 = 0.75;
 const PADDED_RUBY_SIZE: f64 = 0.9;
 const RUBY_PITCH: f64 = 0.75;
 
+/// An opened book is at least this much wider than high, with a gutter of this
+/// many line thicknesses near the middle.
+const SPREAD_ASPECT: f64 = 1.2;
+const SPREAD_GUTTER: f64 = 2.0;
+
 /// Vertical pages with this many lines are ordered by paragraph.
 const DENSE_LINES: usize = 80;
 
@@ -150,7 +155,8 @@ fn is_number(text: &str) -> bool {
     text.trim() == "-" || (digits > 0 && digits >= letters)
 }
 
-pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
+/// `size` is the width and height of the page in the layout frame.
+pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout {
     let rects: Vec<Rect> = items
         .iter()
         .map(|i| {
@@ -182,10 +188,11 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
         directions.push(Direction::Horizontal);
     }
     units.extend(body.into_iter().filter(|&i| !inside[i]));
-    let page = Page {
+    let mut page = Page {
         rects: &all,
         directions,
         tables: items.len(),
+        vertical: false,
         texts: items
             .iter()
             .map(|i| i.text)
@@ -199,7 +206,17 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
     };
     let mut main = Vec::new();
     let mut notes = Vec::new();
-    page.order(units, &mut main, &mut notes);
+    match page.spread(&units, size) {
+        // Both pages are set vertically, even where single characters,
+        // whose boxes look horizontal, are the majority.
+        Some(pages) => {
+            page.vertical = true;
+            for part in pages {
+                page.order(part, &mut main, &mut notes);
+            }
+        }
+        None => page.order(units, &mut main, &mut notes),
+    }
     let expand = |units: Vec<usize>| -> Vec<usize> {
         units
             .into_iter()
@@ -313,6 +330,8 @@ struct Page<'a> {
     numbers: Vec<bool>,
     /// Indices from here on are whole tables.
     tables: usize,
+    /// The page is known to be set vertically.
+    vertical: bool,
 }
 
 impl Page<'_> {
@@ -323,17 +342,42 @@ impl Page<'_> {
             out.extend(set);
             return;
         }
-        let vertical = set
-            .iter()
-            .filter(|&&i| self.directions[i] == Direction::Vertical)
-            .count()
-            * 2
-            > set.len();
+        let vertical = self.vertical
+            || set
+                .iter()
+                .filter(|&&i| self.directions[i] == Direction::Vertical)
+                .count()
+                * 2
+                > set.len();
         if vertical {
             self.order_vertical(set, out, notes);
         } else {
             self.order_horizontal(set, out, notes);
         }
+    }
+
+    /// The two pages of an opened book, right one first. Only for vertical
+    /// text: on a horizontal page a wide gap in the middle is usually a form.
+    fn spread(&self, set: &[usize], (width, height): (f64, f64)) -> Option<[Vec<usize>; 2]> {
+        let vertical = set
+            .iter()
+            .filter(|&&i| self.directions[i] == Direction::Vertical)
+            .count();
+        if width < SPREAD_ASPECT * height || vertical * 2 <= set.len() {
+            return None;
+        }
+        let thickness = self.median(set, Rect::w);
+        let parts = self.split(set, SPREAD_GUTTER * thickness, |r| (r.l, r.r));
+        let end = |part: &[usize]| {
+            part.iter()
+                .map(|&i| self.rects[i].r)
+                .fold(f64::MIN, f64::max)
+        };
+        let middle = (0.4 * width)..=(0.6 * width);
+        let k = (1..parts.len()).find(|&k| middle.contains(&end(&parts[k - 1])))?;
+        let left: Vec<usize> = parts[..k].concat();
+        let right: Vec<usize> = parts[k..].concat();
+        (left.len() >= MIN_COLUMN_LINES && right.len() >= MIN_COLUMN_LINES).then_some([right, left])
     }
 
     fn order_horizontal(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
@@ -496,7 +540,13 @@ impl Page<'_> {
         // Tiers (dan) are read top to bottom.
         let thickness = self.median(&set, Rect::w);
         let tiers = self.split(&set, thickness, |r| (r.t, r.b));
-        if tiers.len() > 1 {
+        // Gaps between the large single characters of a title are no tiers.
+        let tall = |t: &Vec<usize>| {
+            !self.vertical
+                || t.iter()
+                    .any(|&i| self.rects[i].h() >= 2.0 * self.rects[i].w())
+        };
+        if tiers.len() > 1 && tiers.iter().all(tall) {
             for tier in tiers {
                 self.order(tier, out, notes);
             }

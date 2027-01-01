@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cjk::{is_bopomofo, is_kana};
+use crate::table::{self, Rules};
 use crate::Quad;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,9 @@ const MIN_COLUMN_LINES: usize = 3;
 /// Detection boxes of half-size ruby measure up to about 0.7 of the base.
 const RUBY_SIZE: f64 = 0.75;
 
+/// Vertical pages with this many lines are ordered by paragraph.
+const DENSE_LINES: usize = 80;
+
 pub(crate) struct Item<'a> {
     pub quad: Quad,
     pub direction: Direction,
@@ -84,7 +88,60 @@ impl Rect {
     }
 }
 
-pub(crate) fn analyze(items: &[Item]) -> Layout {
+/// A ruled grid is read cell by cell only when its cells are short: a frame
+/// around articles is not a table.
+const MAX_LINES_PER_CELL: usize = 4;
+
+/// Lines of ruled tables, row by row and cell by cell.
+fn table_blocks(items: &[Item], rects: &[Rect], body: &[usize], rules: &Rules) -> Vec<Vec<usize>> {
+    let mut sorted = body.to_vec();
+    sorted.sort_by(|&a, &b| {
+        (rects[a].t + rects[a].b)
+            .total_cmp(&(rects[b].t + rects[b].b))
+            .then(rects[a].l.total_cmp(&rects[b].l))
+            .then(a.cmp(&b))
+    });
+    let ids: Vec<String> = sorted.iter().map(|i| i.to_string()).collect();
+    let sources: Vec<table::Source> = sorted
+        .iter()
+        .zip(&ids)
+        .map(|(&i, id)| table::Source {
+            id,
+            quad: items[i].quad,
+            text: items[i].text,
+        })
+        .collect();
+    table::ruled(rules, &sources)
+        .into_iter()
+        .filter_map(|t| {
+            let filled = t.cells.iter().filter(|c| !c.line_ids.is_empty()).count();
+            let lines: Vec<usize> = t
+                .cells
+                .iter()
+                .flat_map(|c| &c.line_ids)
+                .filter_map(|id| id.parse().ok())
+                .collect();
+            let horizontal = lines
+                .iter()
+                .filter(|&&i: &&usize| items[i].direction == Direction::Horizontal)
+                .count();
+            (t.rows >= 2
+                && t.cols >= 2
+                && filled >= 4
+                && lines.len() <= filled * MAX_LINES_PER_CELL
+                && horizontal * 2 > lines.len())
+            .then_some(lines)
+        })
+        .collect()
+}
+
+fn is_number(text: &str) -> bool {
+    let digits = text.chars().filter(char::is_ascii_digit).count();
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    text.trim() == "-" || (digits > 0 && digits >= letters)
+}
+
+pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
     let rects: Vec<Rect> = items
         .iter()
         .map(|i| {
@@ -96,13 +153,54 @@ pub(crate) fn analyze(items: &[Item]) -> Layout {
     let parents = attach_ruby(items, &rects, &mut roles);
 
     let body: Vec<usize> = (0..items.len()).filter(|&i| parents[i].is_none()).collect();
+    // A ruled table takes part in the page layout as one box.
+    let blocks = table_blocks(items, &rects, &body, rules);
+    let mut all = rects.clone();
+    let mut directions: Vec<Direction> = items.iter().map(|i| i.direction).collect();
+    let mut inside = vec![false; items.len()];
+    let mut units = Vec::new();
+    for block in &blocks {
+        let mut r = rects[block[0]];
+        for &i in block {
+            inside[i] = true;
+            r.l = r.l.min(rects[i].l);
+            r.t = r.t.min(rects[i].t);
+            r.r = r.r.max(rects[i].r);
+            r.b = r.b.max(rects[i].b);
+        }
+        units.push(all.len());
+        all.push(r);
+        directions.push(Direction::Horizontal);
+    }
+    units.extend(body.into_iter().filter(|&i| !inside[i]));
     let page = Page {
-        rects: &rects,
-        directions: items.iter().map(|i| i.direction).collect(),
+        rects: &all,
+        directions,
+        tables: items.len(),
+        texts: items
+            .iter()
+            .map(|i| i.text)
+            .chain(blocks.iter().map(|_| ""))
+            .collect(),
+        numbers: items
+            .iter()
+            .map(|i| is_number(i.text))
+            .chain(blocks.iter().map(|_| false))
+            .collect(),
     };
     let mut main = Vec::new();
     let mut notes = Vec::new();
-    page.order(body, &mut main, &mut notes);
+    page.order(units, &mut main, &mut notes);
+    let expand = |units: Vec<usize>| -> Vec<usize> {
+        units
+            .into_iter()
+            .flat_map(|u| match u.checked_sub(items.len()) {
+                Some(b) => blocks[b].clone(),
+                None => vec![u],
+            })
+            .collect()
+    };
+    let (mut main, notes) = (expand(main), expand(notes));
     for &i in &notes {
         roles[i] = Role::MarginNote;
     }
@@ -180,8 +278,13 @@ fn attach_ruby(items: &[Item], rects: &[Rect], roles: &mut [Role]) -> Vec<Option
 }
 
 struct Page<'a> {
+    texts: Vec<&'a str>,
     rects: &'a [Rect],
     directions: Vec<Direction>,
+    /// Lines that are a number, an amount or an empty-cell dash.
+    numbers: Vec<bool>,
+    /// Indices from here on are whole tables.
+    tables: usize,
 }
 
 impl Page<'_> {
@@ -229,7 +332,17 @@ impl Page<'_> {
                 return;
             }
         }
+        let figures = set.iter().filter(|&&i| self.numbers[i]).count();
+        if figures * 5 >= set.len() * 2 {
+            if let Some(parts) = self.side_by_side(&set, height) {
+                for part in parts {
+                    self.order(part, out, notes);
+                }
+                return;
+            }
+        }
         // A heading or footer across columns hides the gap: cut around it.
+        // Not in a table: there a number out of its column is no heading.
         if let Some(crossing) = self.gutter_crossers(&set, COLUMN_GAP * height) {
             if let Some(parts) = self.cut_around(&set, &crossing) {
                 for part in parts {
@@ -238,7 +351,93 @@ impl Page<'_> {
                 return;
             }
         }
+        // Keep a tall table from absorbing the lines beside it into one row.
+        let tables: Vec<usize> = set.iter().copied().filter(|&i| i >= self.tables).collect();
+        if let Some(parts) = self.cut_around(&set, &tables) {
+            for part in parts {
+                self.order(part, out, notes);
+            }
+            return;
+        }
         out.extend(self.rows(&set, |r| (r.t, r.b, r.l)));
+    }
+
+    /// Two tables set beside each other: a clear gap with numbers on its left
+    /// and a column of names on its right. Titles may cross it. Returns the
+    /// segments in reading order.
+    fn side_by_side(&self, set: &[usize], height: f64) -> Option<Vec<Vec<usize>>> {
+        let numbers = |c: &[usize]| c.iter().filter(|&&i| self.numbers[i]).count();
+        let mut edges: Vec<f64> = set.iter().map(|&i| self.rects[i].l).collect();
+        edges.sort_by(f64::total_cmp);
+        for edge in edges {
+            let from = edge - 0.2 * height;
+            let (mut left, mut right, mut crossing) = (Vec::new(), Vec::new(), Vec::new());
+            for &i in set {
+                let r = self.rects[i];
+                if r.r <= from + 0.1 * height {
+                    left.push(i);
+                } else if r.l >= from {
+                    right.push(i);
+                } else {
+                    crossing.push(i);
+                }
+            }
+            if left.len() < 4 * MIN_COLUMN_LINES
+                || right.len() < 4 * MIN_COLUMN_LINES
+                || crossing.len() * 20 > set.len()
+            {
+                continue;
+            }
+            // The names that start at the gap, and what ends just before it.
+            let names: Vec<usize> = right
+                .iter()
+                .copied()
+                .filter(|&i| self.rects[i].l <= edge + height)
+                .collect();
+            let end = left
+                .iter()
+                .map(|&i| self.rects[i].r)
+                .fold(f64::MIN, f64::max);
+            let last: Vec<usize> = left
+                .iter()
+                .copied()
+                .filter(|&i| self.rects[i].r >= end - height)
+                .collect();
+            // One table has columns of repeated values; a second table
+            // starts with a column of names.
+            let mut seen: Vec<&str> = names.iter().map(|&i| self.texts[i]).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            if names.len() >= 2 * MIN_COLUMN_LINES
+                && seen.len() * 5 >= names.len() * 4
+                && numbers(&names) * 5 <= names.len()
+                && last.len() >= 2 * MIN_COLUMN_LINES
+                && numbers(&last) * 10 >= last.len() * 7
+            {
+                // Each side is read whole, between the titles that cross.
+                let mut parts = Vec::new();
+                let mut rest = set.to_vec();
+                rest.sort_by(|&a, &b| self.rects[a].t.total_cmp(&self.rects[b].t));
+                let (mut before, mut after) = (Vec::new(), Vec::new());
+                for i in rest {
+                    if crossing.contains(&i) {
+                        for side in [&mut before, &mut after] {
+                            if !side.is_empty() {
+                                parts.push(std::mem::take(side));
+                            }
+                        }
+                        parts.push(vec![i]);
+                    } else if left.contains(&i) {
+                        before.push(i);
+                    } else {
+                        after.push(i);
+                    }
+                }
+                parts.extend([before, after].into_iter().filter(|p| !p.is_empty()));
+                return Some(parts);
+            }
+        }
+        None
     }
 
     fn order_vertical(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
@@ -263,7 +462,110 @@ impl Page<'_> {
             }
             return;
         }
+        // A dense page set in columns, as a newspaper: tiers of different
+        // articles do not line up, so order the paragraphs instead.
+        if set.len() >= DENSE_LINES {
+            out.extend(self.blocks_vertical(&set, thickness));
+            return;
+        }
         out.extend(self.rows(&set, |r| (-r.r, -r.l, r.t)));
+    }
+
+    /// Group vertical lines into paragraphs and read a paragraph before those
+    /// below it and those to its left.
+    fn blocks_vertical(&self, set: &[usize], thickness: f64) -> Vec<usize> {
+        // Columns of one paragraph are close and start at about one height.
+        let (gap, top) = (0.8 * thickness, 1.5 * thickness);
+        let mut root: Vec<usize> = (0..set.len()).collect();
+        fn find(root: &mut [usize], mut i: usize) -> usize {
+            while root[i] != i {
+                root[i] = root[root[i]];
+                i = root[i];
+            }
+            i
+        }
+        for (i, &first) in set.iter().enumerate() {
+            let a = self.rects[first];
+            for (j, &second) in set.iter().enumerate().skip(i + 1) {
+                let b = self.rects[second];
+                let overlap = a.b.min(b.b) - a.t.max(b.t);
+                let dx = a.l.max(b.l) - a.r.min(b.r);
+                if dx <= gap && (a.t - b.t).abs() <= top && overlap >= 0.5 * a.h().min(b.h()) {
+                    let (x, y) = (find(&mut root, i), find(&mut root, j));
+                    root[x] = y;
+                }
+            }
+        }
+        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for (i, &line) in set.iter().enumerate() {
+            groups.entry(find(&mut root, i)).or_default().push(line);
+        }
+        let blocks: Vec<(Rect, Vec<usize>)> = groups
+            .into_values()
+            .map(|g| {
+                let mut r = self.rects[g[0]];
+                for &i in &g {
+                    let q = self.rects[i];
+                    r = Rect {
+                        l: r.l.min(q.l),
+                        t: r.t.min(q.t),
+                        r: r.r.max(q.r),
+                        b: r.b.max(q.b),
+                    };
+                }
+                (r, g)
+            })
+            .collect();
+        let n = blocks.len();
+        let x_overlap = |a: &Rect, b: &Rect| a.r.min(b.r) - a.l.max(b.l) > 0.3 * thickness;
+        let y_overlap = |a: &Rect, b: &Rect| a.b.min(b.b) - a.t.max(b.t) > 0.3 * thickness;
+        let center = |r: &Rect| ((r.l + r.r) / 2.0, (r.t + r.b) / 2.0);
+        let mut before = vec![Vec::new(); n];
+        let mut degree = vec![0usize; n];
+        for i in 0..n {
+            for j in 0..n {
+                if i == j {
+                    continue;
+                }
+                let (a, b) = (&blocks[i].0, &blocks[j].0);
+                let first = if x_overlap(a, b) {
+                    !y_overlap(a, b) && center(a).1 < center(b).1
+                } else if center(a).0 > center(b).0 {
+                    // Right of it, unless something below the other spans both.
+                    !blocks.iter().any(|(c, _)| {
+                        x_overlap(c, a)
+                            && x_overlap(c, b)
+                            && center(c).1 < center(a).1
+                            && center(c).1 > center(b).1
+                    }) && (y_overlap(a, b) || center(a).1 < center(b).1)
+                } else {
+                    false
+                };
+                if first {
+                    before[i].push(j);
+                    degree[j] += 1;
+                }
+            }
+        }
+        let mut done = vec![false; n];
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let key = |k: usize| (blocks[k].0.t - blocks[k].0.r, k);
+            let pick = (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
+                degree[a]
+                    .min(1)
+                    .cmp(&degree[b].min(1))
+                    .then(key(a).0.total_cmp(&key(b).0))
+                    .then(a.cmp(&b))
+            });
+            let Some(k) = pick else { break };
+            done[k] = true;
+            for &j in &before[k] {
+                degree[j] = degree[j].saturating_sub(1);
+            }
+            out.extend(self.rows(&blocks[k].1, |r| (-r.r, -r.l, r.t)));
+        }
+        out
     }
 
     /// The few lines that cross an otherwise clear vertical band with text
@@ -285,7 +587,10 @@ impl Page<'_> {
                     }
                 }
                 let columns = left >= MIN_COLUMN_LINES && right >= MIN_COLUMN_LINES;
-                (columns && !crossing.is_empty() && crossing.len() * 5 <= set.len() * 2)
+                // A number out of its column is no heading.
+                let figures = crossing.iter().filter(|&&i| self.numbers[i]).count();
+                let headings = figures * 2 <= crossing.len();
+                (columns && headings && !crossing.is_empty() && crossing.len() * 5 <= set.len() * 2)
                     .then_some(crossing)
             })
             .min_by_key(Vec::len)
@@ -374,8 +679,14 @@ impl Page<'_> {
         rows.into_iter().flatten().collect()
     }
 
+    /// Median over the text lines of `set`; tables count only if alone.
     fn median(&self, set: &[usize], value: impl Fn(&Rect) -> f64) -> f64 {
-        let mut values: Vec<f64> = set.iter().map(|&i| value(&self.rects[i])).collect();
+        let lines = set.iter().any(|&i| i < self.tables);
+        let mut values: Vec<f64> = set
+            .iter()
+            .filter(|&&i| !lines || i < self.tables)
+            .map(|&i| value(&self.rects[i]))
+            .collect();
         values.sort_by(f64::total_cmp);
         values.get(values.len() / 2).copied().unwrap_or(0.0)
     }

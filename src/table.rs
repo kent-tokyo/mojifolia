@@ -105,7 +105,16 @@ pub fn find_rules(dark: &[bool], width: usize, height: usize) -> Rules {
 fn runs(lines: usize, length: usize, dark: impl Fn(usize, usize) -> bool) -> Vec<Rule> {
     // (first line, last line, from, to)
     let mut open: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let mut done = Vec::new();
     for line in 0..lines {
+        // Only runs reaching the previous line can still grow.
+        open.retain(|&r| {
+            let growing = r.1 + 1 >= line;
+            if !growing {
+                done.push(r);
+            }
+            growing
+        });
         let mut pos = 0;
         while pos < length {
             if !dark(line, pos) {
@@ -119,10 +128,7 @@ fn runs(lines: usize, length: usize, dark: impl Fn(usize, usize) -> bool) -> Vec
             if pos - from < MIN_RULE {
                 continue;
             }
-            match open
-                .iter_mut()
-                .find(|r| r.1 + 1 >= line && from < r.3 && pos > r.2)
-            {
+            match open.iter_mut().find(|r| from < r.3 && pos > r.2) {
                 Some(r) => {
                     r.1 = line;
                     r.2 = r.2.min(from);
@@ -132,7 +138,9 @@ fn runs(lines: usize, length: usize, dark: impl Fn(usize, usize) -> bool) -> Vec
             }
         }
     }
-    open.into_iter()
+    done.extend(open);
+    done.sort_unstable();
+    done.into_iter()
         // A thick block is a picture or a filled area, not a rule.
         .filter(|r| r.1 - r.0 < MAX_THICKNESS)
         .map(|r| Rule {

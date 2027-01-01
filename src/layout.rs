@@ -68,6 +68,10 @@ const RUBY_PITCH: f64 = 0.75;
 const SPREAD_ASPECT: f64 = 1.2;
 const SPREAD_GUTTER: f64 = 2.0;
 
+/// A rule this long against the set cuts it, leaving this many lines a side.
+const RULE_SPAN: f64 = 0.7;
+const MIN_CUT_LINES: usize = 10;
+
 /// A long line of a tier is at least this many times higher than wide.
 const LONG_LINE: f64 = 4.0;
 
@@ -195,6 +199,7 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout
         rects: &all,
         directions,
         tables: items.len(),
+        rules,
         vertical: false,
         tiered: false,
         texts: items
@@ -328,6 +333,7 @@ fn attach_ruby(items: &[Item], rects: &[Rect], roles: &mut [Role]) -> Vec<Option
 }
 
 struct Page<'a> {
+    rules: &'a Rules,
     texts: Vec<&'a str>,
     rects: &'a [Rect],
     directions: Vec<Direction>,
@@ -387,6 +393,51 @@ impl Page<'_> {
         (left.len() >= MIN_COLUMN_LINES && right.len() >= MIN_COLUMN_LINES).then_some([right, left])
     }
 
+    /// A drawn rule across most of a dense set separates articles.
+    fn cut_at_rule(&self, set: &[usize]) -> Option<[Vec<usize>; 2]> {
+        let (mut l, mut t, mut r, mut b) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &i in set {
+            let q = self.rects[i];
+            (l, t, r, b) = (l.min(q.l), t.min(q.t), r.max(q.r), b.max(q.b));
+        }
+        for (rules, across, from, to) in [
+            (&self.rules.vertical, false, t, b),
+            (&self.rules.horizontal, true, l, r),
+        ] {
+            for rule in rules {
+                if rule.to.min(to) - rule.from.max(from) < RULE_SPAN * (to - from) {
+                    continue;
+                }
+                // Rows running through a rule make it a table's, not a
+                // boundary between articles.
+                let margin = self.median(set, Rect::h);
+                let crossed = self
+                    .rules
+                    .horizontal
+                    .iter()
+                    .filter(|h| h.from < rule.at - margin && h.to > rule.at + margin)
+                    .filter(|h| (t..=b).contains(&h.at))
+                    .count();
+                let figures = set.iter().filter(|&&i| self.numbers[i]).count();
+                if !across && (crossed >= MIN_COLUMN_LINES || figures * 5 > set.len() * 3) {
+                    continue;
+                }
+                let (first, second): (Vec<usize>, Vec<usize>) = set.iter().partition(|&&i| {
+                    let q = self.rects[i];
+                    if across {
+                        q.t + q.b < 2.0 * rule.at
+                    } else {
+                        q.l + q.r < 2.0 * rule.at
+                    }
+                });
+                if first.len() >= MIN_CUT_LINES && second.len() >= MIN_CUT_LINES {
+                    return Some([first, second]);
+                }
+            }
+        }
+        None
+    }
+
     /// Whether many long lines stand above another one, as in two tiers. Rows
     /// would then alternate between the tiers.
     fn is_tiered(&self, set: &[usize]) -> bool {
@@ -407,6 +458,14 @@ impl Page<'_> {
 
     fn order_horizontal(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
         let height = self.median(&set, Rect::h);
+        if set.len() >= DENSE_LINES {
+            if let Some(parts) = self.cut_at_rule(&set) {
+                for part in parts {
+                    self.order(part, out, notes);
+                }
+                return;
+            }
+        }
         let columns = self.split(&set, COLUMN_GAP * height, |r| (r.l, r.r));
         if columns.len() > 1 {
             let widths: Vec<f64> = columns.iter().map(|c| self.extent(c)).collect();

@@ -11,6 +11,8 @@ version may contain breaking changes.
   right page first.
 - On dense vertical pages such as newspapers, reading continues with the
   paragraph to the left before going elsewhere.
+- On dense horizontal pages, drawn rules across most of the page separate
+  articles and columns.
 
 ### Added
 

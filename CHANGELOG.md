@@ -7,20 +7,23 @@ version may contain breaking changes.
 
 ### Added
 
+- hOCR, ALTO, TSV and PAGE XML output: `--format hocr|alto|tsv|page` and
+  `Page::to_hocr`, `to_alto`, `to_tsv`, `to_page_xml`.
+- A comparison with Tesseract `fast` and `best` models in `scripts/evaluate.py`,
+  and a guide for moving from Tesseract.
+- `build_page_with_rules`, which also takes the drawn rules of the page.
+- Experimental handwriting support: `models/local-handwriting.toml`,
+  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
 - `Engine::from_files` loads a manifest and its models from memory, for places
   without a file system.
 - `web/` and `scripts/build-web.sh` build an npm package for browsers and Node
   with the WebAssembly module and the PP-OCRv6 small models.
-- `build_page_with_rules`, which also takes the drawn rules of the page.
-- Experimental handwriting support: `models/local-handwriting.toml`,
-  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
 
 ### Changed
 
 - Reading order: ruled tables are read cell by cell and tables set side by side
   one after the other. Dense vertical pages, such as newspapers, are ordered by
   paragraph. Recognized text is unchanged.
-
 - The documentation now recommends `models/local-v6.toml`, which reads real
   documents better in all four languages.
 

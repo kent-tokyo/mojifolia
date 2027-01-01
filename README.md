@@ -149,7 +149,12 @@ the
 |---|---|---|
 | `wasm32-wasip1` | none | Document, layout and table tests run under Node |
 | `wasm32-wasip1` | `inference` | One sample page under Node, same text as native, about 4.6 s |
-| `wasm32-unknown-unknown` | none, `inference` | Compiles only. No browser bindings |
+| `wasm32-unknown-unknown` | none | Compiles only |
+| `wasm32-unknown-unknown` | `inference` | Reads pages in Chromium and Node |
+
+`Engine::from_files` loads models from memory. For JavaScript,
+[`web/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/web) builds an npm
+package with the module and the models.
 
 ## Contributing
 

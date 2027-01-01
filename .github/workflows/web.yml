@@ -1,0 +1,50 @@
+name: web
+
+on:
+  pull_request:
+    paths: [".github/workflows/web.yml", "Cargo.toml", "src/**", "web/**", "!web/**.md", "models/*.toml", "scripts/*.sh"]
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/wasm-bindgen
+            web/target
+          key: web-${{ runner.os }}-${{ hashFiles('web/Cargo.lock') }}
+          restore-keys: web-${{ runner.os }}-
+      - uses: actions/cache@v5
+        with:
+          path: models/*_onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy -t wasm32-unknown-unknown && rustup default stable
+      - run: wasm-bindgen --version | grep -Fx 'wasm-bindgen 0.2.132' || cargo install wasm-bindgen-cli --version 0.2.132 --locked --force
+      - run: scripts/fetch-models.sh
+      - run: cargo fmt --check
+        working-directory: web
+      - run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+        working-directory: web
+      - run: scripts/build-web.sh
+      - run: node --test web/tests/web.test.mjs
+      - run: npm pack ./web/pkg
+      # Publish this file: npm publish kent-tokyo-mojifolia-<version>.tgz --access public
+      - uses: actions/upload-artifact@v5
+        with:
+          name: npm-package
+          path: kent-tokyo-mojifolia-*.tgz
+          if-no-files-found: error

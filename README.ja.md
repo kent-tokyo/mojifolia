@@ -143,7 +143,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|---|
 | `wasm32-wasip1` | なし | 文書、レイアウト、表のテストをNodeで実行 |
 | `wasm32-wasip1` | `inference` | サンプル1ページをNodeで実行。結果はネイティブと同じで、約4.6秒 |
-| `wasm32-unknown-unknown` | なし、`inference` | コンパイルのみ。ブラウザ向けの接続部分はなし |
+| `wasm32-unknown-unknown` | なし | コンパイルのみ |
+| `wasm32-unknown-unknown` | `inference` | ChromiumとNodeでページを読み取り |
+
+`Engine::from_files`はモデルをメモリから読み込みます。JavaScriptから使う場合は、
+[`web/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/web)で本体とモデルを含むnpmパッケージを作れます。
 
 ## 開発への参加
 

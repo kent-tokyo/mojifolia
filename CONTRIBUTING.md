@@ -23,6 +23,14 @@ cargo check --no-default-features
 cargo check --no-default-features --features inference
 ```
 
+The npm package in `web/` has its own workflow. It needs the
+`wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.132:
+
+```sh
+scripts/build-web.sh
+node --test web/tests/web.test.mjs
+```
+
 CI does not run for changes to Markdown files only. The Rust examples in
 `README.md` are compiled by `cargo test --doc`, so run that after editing them.
 

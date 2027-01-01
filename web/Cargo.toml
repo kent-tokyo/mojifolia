@@ -1,0 +1,24 @@
+[package]
+name = "mojifolia-web"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+description = "mojifolia in a browser or in Node, as WebAssembly"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/mojifolia"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mojifolia = { path = "..", default-features = false, features = ["inference"] }
+# The command line tool of the same version writes the JavaScript.
+wasm-bindgen = "=0.2.132"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+# Kept sections tell wasm-bindgen which WebAssembly features are in use.
+strip = "debuginfo"

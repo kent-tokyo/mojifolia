@@ -4,11 +4,17 @@
 set -euo pipefail
 dir="${1:-models}"
 mkdir -p "$dir"
+download() { # url file
+  [ -f "$2" ] && return
+  # Retries cover rate limits (HTTP 429). The file gets its name only when whole.
+  curl -fL --retry 6 --retry-delay 10 -o "$2.part" "$1"
+  mv "$2.part" "$2"
+}
 fetch() { # name revision sha256
   local d="$dir/$1" base="https://huggingface.co/PaddlePaddle/$1/resolve/$2"
   mkdir -p "$d"
-  [ -f "$d/inference.onnx" ] || curl -fL -o "$d/inference.onnx" "$base/inference.onnx"
-  [ -f "$d/inference.yml" ] || curl -fL -o "$d/inference.yml" "$base/inference.yml"
+  download "$base/inference.onnx" "$d/inference.onnx"
+  download "$base/inference.yml" "$d/inference.yml"
   if command -v sha256sum >/dev/null; then
     echo "$3  $d/inference.onnx" | sha256sum -c -
   else

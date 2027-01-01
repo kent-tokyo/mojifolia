@@ -2,6 +2,11 @@
 # Download the pinned PaddleOCR ONNX models (Apache-2.0) and check their SHA-256.
 # Needs curl, python3 (standard library only) and sha256sum or shasum.
 set -euo pipefail
+handwriting=
+if [ "${1:-}" = --handwriting ]; then
+  handwriting=1
+  shift
+fi
 dir="${1:-models}"
 mkdir -p "$dir"
 download() { # url file
@@ -10,16 +15,19 @@ download() { # url file
   curl -fL --retry 6 --retry-delay 10 -o "$2.part" "$1"
   mv "$2.part" "$2"
 }
+check() { # sha256 file
+  if command -v sha256sum >/dev/null; then
+    echo "$1  $2" | sha256sum -c -
+  else
+    echo "$1  $2" | shasum -a 256 -c -
+  fi
+}
 fetch() { # name revision sha256
   local d="$dir/$1" base="https://huggingface.co/PaddlePaddle/$1/resolve/$2"
   mkdir -p "$d"
   download "$base/inference.onnx" "$d/inference.onnx"
   download "$base/inference.yml" "$d/inference.yml"
-  if command -v sha256sum >/dev/null; then
-    echo "$3  $d/inference.onnx" | sha256sum -c -
-  else
-    echo "$3  $d/inference.onnx" | shasum -a 256 -c -
-  fi
+  check "$3" "$d/inference.onnx"
   python3 -I - "$d" <<'PY'
 import json, sys
 d = sys.argv[1]
@@ -49,3 +57,13 @@ fetch korean_PP-OCRv5_mobile_rec_onnx 5c6f574b8e2230adf4287b33e736d71b9fabd28e 9
 fetch PP-OCRv6_small_det_onnx 28fe5895c24fd108c19eb3e8479f4ab385fbfc62 d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e
 fetch PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634
 fetch PP-LCNet_x1_0_doc_ori_onnx 7330ab7039123e46af2dc03154b9969aa412c61d af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92
+# The larger models of models/local-handwriting.toml, about 90 MB.
+if [ -n "$handwriting" ]; then
+  fetch PP-OCRv6_medium_rec_onnx 50c7eacafc52fa7bcf4194e8cd08e46f8558504b 9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba
+  ko="$dir/korean_handwriting_rec"
+  base=https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec/resolve/5daa70e3889a5bc4a6294ca47c584d387d00b654
+  mkdir -p "$ko"
+  download "$base/inference.onnx" "$ko/inference.onnx"
+  download "$base/model/ppocrv5_korean_dict.txt" "$ko/dict.txt"
+  check 30b50029ba534c22ee34b4a250f7cd79b6a74ff1439e6487835520710fbb314b "$ko/inference.onnx"
+fi

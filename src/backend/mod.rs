@@ -5,6 +5,7 @@ mod detect;
 mod image;
 mod orient;
 mod recognize;
+mod stroke;
 
 pub(crate) use detect::Detector;
 pub(crate) use image::RgbImage;

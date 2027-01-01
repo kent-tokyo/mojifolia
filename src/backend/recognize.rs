@@ -60,9 +60,10 @@ impl Recognizer {
                 "recognizer output is not [1, steps, classes]".into(),
             ));
         };
-        let probs = output.to_vec();
+        // Borrow the output instead of copying it.
+        let probs = output.to_contiguous();
         let labels = ctc::decode(
-            &probs,
+            probs.data(),
             classes,
             &self.dictionary,
             self.spec.append_space,

@@ -38,15 +38,7 @@ pub(crate) fn decode<'a>(
     // The blank step since the last label where a space was most likely.
     let mut weak: Option<(usize, f32)> = None;
     for (step, row) in probs.chunks_exact(classes).enumerate() {
-        let mut best = (0, f32::MIN);
-        for (class, &p) in row.iter().enumerate() {
-            if !p.is_finite() {
-                return Err(Error::Inference("non-finite recognizer output".into()));
-            }
-            if p > best.1 {
-                best = (class, p);
-            }
-        }
+        let best = best_class(row)?;
         let (mut class, mut score) = best;
         if japanese && !in_japanese(dictionary, class) {
             // The general model also reads Chinese. In Japanese text, prefer
@@ -89,6 +81,32 @@ pub(crate) fn decode<'a>(
         previous = class;
     }
     Ok(out)
+}
+
+/// The first class with the highest probability.
+fn best_class(row: &[f32]) -> Result<(usize, f32), Error> {
+    // A recognizer has thousands of classes: fixed-size blocks let the
+    // compiler use vector instructions.
+    let mut max = [f32::MIN; 16];
+    let mut finite = [true; 16];
+    let (blocks, rest) = row.as_chunks::<16>();
+    for block in blocks {
+        for i in 0..16 {
+            max[i] = if block[i] > max[i] { block[i] } else { max[i] };
+            finite[i] &= block[i].is_finite();
+        }
+    }
+    let mut high = max.into_iter().fold(f32::MIN, f32::max);
+    let mut all_finite = finite.into_iter().all(|f| f);
+    for &p in rest {
+        high = high.max(p);
+        all_finite &= p.is_finite();
+    }
+    if !all_finite {
+        return Err(Error::Inference("non-finite recognizer output".into()));
+    }
+    let class = row.iter().position(|&p| p == high).unwrap_or(0);
+    Ok((class, high))
 }
 
 /// Smallest probability at which a Japanese form replaces a Chinese one.
@@ -144,6 +162,20 @@ mod tests {
         let text: String = labels.iter().map(|l| l.text).collect();
         assert_eq!(text, "ーー 🇯🇵\u{3000}");
         assert_eq!(labels[1].step, 4);
+    }
+
+    #[test]
+    fn the_first_of_equal_classes_wins_and_nan_is_rejected() {
+        for n in [5, 16, 37] {
+            let mut row = vec![0.1; n];
+            row[n - 2] = 0.9;
+            row[n - 1] = 0.9;
+            assert_eq!(super::best_class(&row).unwrap(), (n - 2, 0.9));
+            row[0] = f32::INFINITY;
+            assert!(super::best_class(&row).is_err());
+            row[0] = f32::NAN;
+            assert!(super::best_class(&row).is_err());
+        }
     }
 
     #[test]

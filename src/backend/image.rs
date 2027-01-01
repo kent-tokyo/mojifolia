@@ -3,6 +3,29 @@ use rten_tensor::NdTensor;
 use crate::models::ChannelOrder;
 use crate::Quad;
 
+/// Smallest output for which an upright crop precomputes its positions.
+const LARGE_CROP: usize = 250_000;
+
+/// The two pixels around a position on one axis and the weight of the second.
+#[derive(Clone, Copy)]
+struct Axis {
+    low: usize,
+    high: usize,
+    part: f32,
+}
+
+impl Axis {
+    fn new(position: f64, size: usize) -> Self {
+        let p = (position - 0.5).clamp(0.0, (size - 1) as f64);
+        let low = p as usize;
+        Self {
+            low,
+            high: (low + 1).min(size - 1),
+            part: (p - low as f64) as f32,
+        }
+    }
+}
+
 /// Borrowed 8-bit RGB pixels, row major.
 #[derive(Clone, Copy)]
 pub(crate) struct RgbImage<'a> {
@@ -14,16 +37,16 @@ pub(crate) struct RgbImage<'a> {
 impl RgbImage<'_> {
     /// Bilinear sample at pixel-center coordinates, clamped to the image.
     fn sample(&self, x: f64, y: f64) -> [f32; 3] {
-        let x = (x - 0.5).clamp(0.0, (self.width - 1) as f64);
-        let y = (y - 0.5).clamp(0.0, (self.height - 1) as f64);
-        let (x0, y0) = (x as usize, y as usize);
-        let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
-        let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
+        self.blend(Axis::new(x, self.width), Axis::new(y, self.height))
+    }
+
+    #[inline]
+    fn blend(&self, x: Axis, y: Axis) -> [f32; 3] {
         let px = |x: usize, y: usize, c: usize| f32::from(self.data[(y * self.width + x) * 3 + c]);
         std::array::from_fn(|c| {
-            let top = px(x0, y0, c) * (1.0 - fx) + px(x1, y0, c) * fx;
-            let bottom = px(x0, y1, c) * (1.0 - fx) + px(x1, y1, c) * fx;
-            top * (1.0 - fy) + bottom * fy
+            let top = px(x.low, y.low, c) * (1.0 - x.part) + px(x.high, y.low, c) * x.part;
+            let bottom = px(x.low, y.high, c) * (1.0 - x.part) + px(x.high, y.high, c) * x.part;
+            top * (1.0 - y.part) + bottom * y.part
         })
     }
 
@@ -109,19 +132,41 @@ impl RgbImage<'_> {
         mean: [f32; 3],
         std: [f32; 3],
     ) -> NdTensor<f32, 4> {
+        let u = |x: usize| (x as f64 + 0.5) / width as f64;
+        let v = |y: usize| (y as f64 + 0.5) / height as f64;
+        let [tl, tr, br, bl] = quad.0;
+        let upright = tl.y == tr.y && bl.y == br.y && tl.x == bl.x && tr.x == br.x;
+        // An upright rectangle has one x per column and one y per row, so a
+        // whole page works out its columns once. They are allocated before the
+        // output to keep the heap from fragmenting.
+        let columns: Vec<Axis> = if upright && width * height >= LARGE_CROP {
+            (0..width)
+                .map(|x| Axis::new(quad.at(u(x), 0.0).x, self.width))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut out = NdTensor::zeros([1, 3, height, padded_width]);
-        for y in 0..height {
-            for x in 0..width {
-                let p = quad.at(
-                    (x as f64 + 0.5) / width as f64,
-                    (y as f64 + 0.5) / height as f64,
-                );
-                let mut rgb = self.sample(p.x, p.y);
-                if matches!(order, ChannelOrder::Bgr) {
-                    rgb.reverse();
+        let mut put = |x: usize, y: usize, mut rgb: [f32; 3]| {
+            if matches!(order, ChannelOrder::Bgr) {
+                rgb.reverse();
+            }
+            for c in 0..3 {
+                out[[0, c, y, x]] = (rgb[c] / 255.0 - mean[c]) / std[c];
+            }
+        };
+        if !columns.is_empty() {
+            for y in 0..height {
+                let row = Axis::new(quad.at(0.0, v(y)).y, self.height);
+                for (x, &column) in columns.iter().enumerate() {
+                    put(x, y, self.blend(column, row));
                 }
-                for c in 0..3 {
-                    out[[0, c, y, x]] = (rgb[c] / 255.0 - mean[c]) / std[c];
+            }
+        } else {
+            for y in 0..height {
+                for x in 0..width {
+                    let p = quad.at(u(x), v(y));
+                    put(x, y, self.sample(p.x, p.y));
                 }
             }
         }
@@ -132,6 +177,7 @@ impl RgbImage<'_> {
 #[cfg(test)]
 mod tests {
     use super::RgbImage;
+    use crate::models::ChannelOrder;
     use crate::Quad;
 
     /// A white 60x40 image with black rectangles (x, y, width, height).
@@ -148,6 +194,35 @@ mod tests {
             height: 40,
         };
         image.is_flat_stroke(&Quad::from_rect(5.0, 5.0, 50.0, 30.0))
+    }
+
+    /// The shortcut for a whole page must give the same pixels as sampling
+    /// every position on its own.
+    #[test]
+    fn a_large_upright_crop_matches_point_sampling() {
+        let data: Vec<u8> = (0..97 * 61 * 3).map(|i| (i * 31 % 251) as u8).collect();
+        let image = RgbImage {
+            data: &data,
+            width: 97,
+            height: 61,
+        };
+        let quad = Quad::from_rect(0.0, 0.0, 97.0, 61.0);
+        let (width, height) = (640, 416);
+        let (mean, std) = ([0.4, 0.5, 0.6], [0.2, 0.3, 0.4]);
+        let out = image.crop(&quad, width, height, width, ChannelOrder::Bgr, mean, std);
+        for y in 0..height {
+            for x in 0..width {
+                let p = quad.at(
+                    (x as f64 + 0.5) / width as f64,
+                    (y as f64 + 0.5) / height as f64,
+                );
+                let mut rgb = image.sample(p.x, p.y);
+                rgb.reverse();
+                for c in 0..3 {
+                    assert_eq!(out[[0, c, y, x]], (rgb[c] / 255.0 - mean[c]) / std[c]);
+                }
+            }
+        }
     }
 
     #[test]

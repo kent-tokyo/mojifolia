@@ -1,0 +1,50 @@
+{
+  "manifest_version": "0.3",
+  "name": "mojifolia",
+  "display_name": "mojifolia",
+  "version": "0.2.0",
+  "description": "Read Japanese, Chinese and Korean documents on this computer with OCR",
+  "long_description": "Reads images and PDFs in a folder you choose: text, Japanese invoices with their tax arithmetic checked, safety data sheets, and your own forms from a template. Recognition runs on this computer and never uses the network. What is read goes to the assistant you ask.",
+  "author": {
+    "name": "kent-tokyo",
+    "url": "https://github.com/kent-tokyo"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kent-tokyo/mojifolia.git"
+  },
+  "documentation": "https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/mcp.md",
+  "support": "https://github.com/kent-tokyo/mojifolia/issues",
+  "license": "(MIT OR Apache-2.0) AND Apache-2.0",
+  "keywords": ["ocr", "pdf", "japanese", "chinese", "korean", "invoice"],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/mojifolia-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/mojifolia-mcp",
+      "args": [
+        "--root", "${user_config.folder}",
+        "--models", "${__dirname}/models/local-v6.toml"
+      ]
+    }
+  },
+  "user_config": {
+    "folder": {
+      "type": "directory",
+      "title": "Documents folder",
+      "description": "The only folder that can be read, with the folders in it. Nothing is changed there.",
+      "required": true
+    }
+  },
+  "tools": [
+    { "name": "list_files", "description": "List the files that can be read" },
+    { "name": "read_document", "description": "Read an image or PDF into text" },
+    { "name": "read_form", "description": "Read a form with your own template" },
+    { "name": "read_invoice", "description": "Read a Japanese invoice and check its arithmetic" },
+    { "name": "read_sds", "description": "Split a safety data sheet into its 16 sections" },
+    { "name": "read_trade", "description": "Read an invoice, packing list or customs declaration for trade" }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"]
+  }
+}

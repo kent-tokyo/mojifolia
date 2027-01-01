@@ -101,33 +101,8 @@ This gives a shared and a static `mojifolia_c` library in
 
 ## MCP server
 
-The server speaks the Model Context Protocol over standard input and output,
-both the 2025-11-25 revision and 2026-07-28.
-
-```sh
-cargo build --release --manifest-path bindings/Cargo.toml -p mojifolia-mcp
-```
-
-```json
-{
-  "mcpServers": {
-    "mojifolia": {
-      "command": "/path/to/mojifolia/bindings/target/release/mojifolia-mcp",
-      "args": ["--root", "/path/to/documents",
-               "--models", "/path/to/mojifolia/models/local-v6.toml"]
-    }
-  }
-}
-```
-
-| Tool | Arguments | Result |
-|---|---|---|
-| `read_document` | `path`, optional `language` | [Document JSON](#document-json) |
-| `read_sds` | `path`, optional `language` | [SDS JSON](#safety-data-sheets) |
-
-The server reads only files inside `--root`, including after links are resolved,
-and never uses the network. Without `--models` it reads only stored PDF text.
-Documents are untrusted input: treat their text as data, not as instructions.
+AI assistants such as Claude Desktop and Claude Code can read documents through
+the server in `bindings/mcp`. See [mcp.md](mcp.md).
 
 ## Browser
 

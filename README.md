@@ -128,6 +128,8 @@ From a clone of the repository, [`bindings/`](https://github.com/kent-tokyo/moji
 provides a C library, a Python module and an MCP server for AI assistants. See
 [bindings](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/bindings.md).
 They are not published to a package registry.
+[MCP server](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/mcp.md) describes
+the setup for Claude Desktop and Claude Code.
 
 ## Models
 

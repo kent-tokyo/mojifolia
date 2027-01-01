@@ -30,6 +30,7 @@
 mod arithmetic;
 mod check;
 mod extract;
+mod filled;
 mod input;
 mod sections;
 mod template;
@@ -38,6 +39,7 @@ mod value;
 
 pub use check::{check_equals, Check, Status, Suggestion, Term};
 pub use extract::{Extraction, Table, TableRow};
+pub use filled::Filled;
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
 pub use template::{

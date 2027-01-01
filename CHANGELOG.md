@@ -12,6 +12,9 @@ version may contain breaking changes.
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
 - `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
+- MCP server: `list_files`, `read_invoice`, `read_trade` and `read_form`, and
+  `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
+- `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
 - `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
   Japanese export (C-5010) and import (C-5020, header only) declarations.
@@ -24,6 +27,8 @@ version may contain breaking changes.
 
 ### Changed
 
+- The MCP tool `read_document` returns positions only with `positions`. They made
+  a page too long for most assistants.
 - The two pages of an opened book set vertically are read one after the other,
   right page first.
 - On dense vertical pages such as newspapers, reading continues with the

@@ -38,6 +38,15 @@ checked by the `bindings` workflow:
 cd bindings && cargo test --release && c/tests/run.sh
 ```
 
+The `mcpb` workflow builds the bundles of the MCP server for macOS, Windows and
+Linux, when the packaging changes or when started by hand. It publishes nothing.
+For a release, start it on the tag and attach its files to the GitHub release.
+To repeat it on your system:
+
+```sh
+scripts/build-mcpb.py && bindings/mcp/tests/bundle.py out/*.mcpb
+```
+
 The `coverage` workflow measures test coverage after a merge and sends it to
 Codecov. It does not run on ordinary pull requests.
 

@@ -126,6 +126,61 @@ fn a_frame_or_plain_paragraphs_are_not_tables() {
     assert!(page.tables.is_empty());
 }
 
+/// A 400x300 mask with the given rules: (position, from, to).
+fn mask(horizontal: &[(usize, usize, usize)], vertical: &[(usize, usize, usize)]) -> Rules {
+    let (w, h) = (400, 300);
+    let mut dark = vec![false; w * h];
+    for &(y, from, to) in horizontal {
+        (from..=to).for_each(|x| dark[y * w + x] = true);
+    }
+    for &(x, from, to) in vertical {
+        (from..=to).for_each(|y| dark[y * w + x] = true);
+    }
+    find_rules(&dark, w, h)
+}
+
+fn csv(rules: &Rules, boxes: &[(f64, f64, &str)]) -> String {
+    let lines = boxes.iter().map(|&(x, y, t)| line(x, y, 60.0, 16.0, t));
+    let mut page = build_page(400, 300, lines.collect());
+    add_tables(&mut page, rules);
+    page.tables[0].to_csv()
+}
+
+#[test]
+fn a_table_without_side_borders_keeps_its_outer_columns() {
+    let rules = mask(
+        &[(20, 20, 380), (60, 20, 380), (100, 20, 380)],
+        &[(140, 20, 100), (260, 20, 100)],
+    );
+    let boxes = [
+        (40.0, 30.0, "name"),
+        (170.0, 30.0, "amount"),
+        (290.0, 30.0, "CAS"),
+        (40.0, 70.0, "rosin"),
+        (170.0, 70.0, "12.5"),
+        (290.0, 70.0, "8050-09-7"),
+    ];
+    assert_eq!(
+        csv(&rules, &boxes),
+        "name,amount,CAS\r\nrosin,12.5,8050-09-7\r\n"
+    );
+}
+
+#[test]
+fn a_table_without_a_bottom_rule_keeps_its_body() {
+    let rules = mask(
+        &[(20, 20, 380), (60, 20, 380)],
+        &[(20, 20, 280), (200, 20, 280), (380, 20, 280)],
+    );
+    let boxes = [
+        (40.0, 30.0, "CAS"),
+        (220.0, 30.0, "%"),
+        (40.0, 70.0, "111-76-2"),
+        (220.0, 70.0, "<1"),
+    ];
+    assert_eq!(csv(&rules, &boxes), "CAS,%\r\n111-76-2,<1\r\n");
+}
+
 #[test]
 fn review_flags_without_changing_text() {
     let mut page = build_page(200, 50, vec![line(0.0, 0.0, 100.0, 20.0, "入ロ AB-012")]);

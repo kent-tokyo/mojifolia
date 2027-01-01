@@ -18,16 +18,19 @@ pub struct Flag {
 const LOW_SCORE: f32 = 0.8;
 
 impl Page {
-    /// Add flags for unsure characters and, for Japanese lines, candidates for
-    /// look-alike characters. `text` is never modified.
+    /// Add flags for unsure characters, candidates for a litre unit read as a
+    /// digit or bar and, for Japanese lines, candidates for look-alike
+    /// characters. `text` is never modified.
     pub fn review(&mut self) {
         for line in &mut self.lines {
             line.flags = low_score_flags(line);
+            line.candidates
+                .retain(|c| c.reason != LOOKALIKE && c.reason != LITRE);
             if line.language == Language::Ja {
-                let found = japanese_lookalikes(&line.text);
-                line.candidates.retain(|c| c.reason != LOOKALIKE);
-                line.candidates.extend(found);
+                line.candidates.extend(japanese_lookalikes(&line.text));
             }
+            line.candidates
+                .extend(litre_units(&line.text, line.language));
         }
     }
 
@@ -69,6 +72,31 @@ fn low_score_flags(line: &Line) -> Vec<Flag> {
 }
 
 const LOOKALIKE: &str = "look-alike character for this context";
+
+const LITRE: &str = "litre unit read as a similar sign";
+
+/// "mg/1", "g/|" and the like are almost always a misread "mg/l". It is only
+/// suggested: a unit is never rewritten.
+fn litre_units(text: &str, language: Language) -> Vec<Candidate> {
+    text.match_indices("g/")
+        .filter_map(|(at, unit)| {
+            let start = at + unit.len();
+            let mut rest = text[start..].chars();
+            let read = rest.next().filter(|c| matches!(c, '1' | '|' | 'I'))?;
+            // "g/100 mL" and "g/Im" are something else.
+            if rest.next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+                return None;
+            }
+            Some(Candidate {
+                text: "l".into(),
+                range: Some((start, start + read.len_utf8())),
+                language,
+                reason: LITRE.into(),
+                score: None,
+            })
+        })
+        .collect()
+}
 
 /// Pairs that print almost the same: (katakana or mark, kanji or symbol).
 const PAIRS: [(char, char); 7] = [
@@ -128,7 +156,8 @@ fn japanese_lookalikes(text: &str) -> Vec<Candidate> {
 
 #[cfg(test)]
 mod tests {
-    use super::japanese_lookalikes;
+    use super::{japanese_lookalikes, litre_units};
+    use crate::Language;
 
     fn suggested(text: &str) -> Vec<(String, String)> {
         japanese_lookalikes(text)
@@ -146,6 +175,16 @@ mod tests {
         assert_eq!(suggested("コンピュータ一の"), [("一".into(), "ー".into())]);
         assert_eq!(suggested("入ロ"), [("ロ".into(), "口".into())]);
         assert_eq!(suggested("協カ"), [("カ".into(), "力".into())]);
+    }
+
+    #[test]
+    fn suggests_a_litre_for_a_unit_that_cannot_be_right() {
+        let found = |t| litre_units(t, Language::ZhHans).len();
+        assert_eq!(found("32.5 mg/1"), 1);
+        assert_eq!(found("2 mg/|, 3 µg/I"), 2);
+        for text in ["5 g/100 mL", "5 mg/l", "5 mg/L", "g/Im", "1/1"] {
+            assert_eq!(found(text), 0, "{text}");
+        }
     }
 
     #[test]

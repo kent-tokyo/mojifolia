@@ -63,6 +63,18 @@ const RUBY_SIZE: f64 = 0.75;
 const PADDED_RUBY_SIZE: f64 = 0.9;
 const RUBY_PITCH: f64 = 0.75;
 
+/// An opened book is at least this much wider than high, with a gutter of this
+/// many line thicknesses near the middle.
+const SPREAD_ASPECT: f64 = 1.2;
+const SPREAD_GUTTER: f64 = 2.0;
+
+/// A rule this long against the set cuts it, leaving this many lines a side.
+const RULE_SPAN: f64 = 0.7;
+const MIN_CUT_LINES: usize = 10;
+
+/// A long line of a tier is at least this many times higher than wide.
+const LONG_LINE: f64 = 4.0;
+
 /// Vertical pages with this many lines are ordered by paragraph.
 const DENSE_LINES: usize = 80;
 
@@ -150,7 +162,8 @@ fn is_number(text: &str) -> bool {
     text.trim() == "-" || (digits > 0 && digits >= letters)
 }
 
-pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
+/// `size` is the width and height of the page in the layout frame.
+pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout {
     let rects: Vec<Rect> = items
         .iter()
         .map(|i| {
@@ -182,10 +195,13 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
         directions.push(Direction::Horizontal);
     }
     units.extend(body.into_iter().filter(|&i| !inside[i]));
-    let page = Page {
+    let mut page = Page {
         rects: &all,
         directions,
         tables: items.len(),
+        rules,
+        vertical: false,
+        tiered: false,
         texts: items
             .iter()
             .map(|i| i.text)
@@ -199,7 +215,18 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
     };
     let mut main = Vec::new();
     let mut notes = Vec::new();
-    page.order(units, &mut main, &mut notes);
+    match page.spread(&units, size) {
+        // Both pages are set vertically, even where single characters,
+        // whose boxes look horizontal, are the majority.
+        Some(pages) => {
+            page.vertical = true;
+            for part in pages {
+                page.tiered = page.is_tiered(&part);
+                page.order(part, &mut main, &mut notes);
+            }
+        }
+        None => page.order(units, &mut main, &mut notes),
+    }
     let expand = |units: Vec<usize>| -> Vec<usize> {
         units
             .into_iter()
@@ -306,6 +333,7 @@ fn attach_ruby(items: &[Item], rects: &[Rect], roles: &mut [Role]) -> Vec<Option
 }
 
 struct Page<'a> {
+    rules: &'a Rules,
     texts: Vec<&'a str>,
     rects: &'a [Rect],
     directions: Vec<Direction>,
@@ -313,6 +341,10 @@ struct Page<'a> {
     numbers: Vec<bool>,
     /// Indices from here on are whole tables.
     tables: usize,
+    /// The page is known to be set vertically.
+    vertical: bool,
+    /// The page of a spread is set in tiers, one column above another.
+    tiered: bool,
 }
 
 impl Page<'_> {
@@ -323,12 +355,13 @@ impl Page<'_> {
             out.extend(set);
             return;
         }
-        let vertical = set
-            .iter()
-            .filter(|&&i| self.directions[i] == Direction::Vertical)
-            .count()
-            * 2
-            > set.len();
+        let vertical = self.vertical
+            || set
+                .iter()
+                .filter(|&&i| self.directions[i] == Direction::Vertical)
+                .count()
+                * 2
+                > set.len();
         if vertical {
             self.order_vertical(set, out, notes);
         } else {
@@ -336,8 +369,103 @@ impl Page<'_> {
         }
     }
 
+    /// The two pages of an opened book, right one first. Only for vertical
+    /// text: on a horizontal page a wide gap in the middle is usually a form.
+    fn spread(&self, set: &[usize], (width, height): (f64, f64)) -> Option<[Vec<usize>; 2]> {
+        let vertical = set
+            .iter()
+            .filter(|&&i| self.directions[i] == Direction::Vertical)
+            .count();
+        if width < SPREAD_ASPECT * height || vertical * 2 <= set.len() {
+            return None;
+        }
+        let thickness = self.median(set, Rect::w);
+        let parts = self.split(set, SPREAD_GUTTER * thickness, |r| (r.l, r.r));
+        // The gutter is the gap over the middle of the page.
+        let k = (1..parts.len()).find(|&k| {
+            let left = parts[k - 1].iter().map(|&i| self.rects[i].r);
+            let right = parts[k].iter().map(|&i| self.rects[i].l);
+            left.fold(f64::MIN, f64::max) <= width / 2.0
+                && right.fold(f64::MAX, f64::min) >= width / 2.0
+        })?;
+        let left: Vec<usize> = parts[..k].concat();
+        let right: Vec<usize> = parts[k..].concat();
+        (left.len() >= MIN_COLUMN_LINES && right.len() >= MIN_COLUMN_LINES).then_some([right, left])
+    }
+
+    /// A drawn rule across most of a dense set separates articles.
+    fn cut_at_rule(&self, set: &[usize]) -> Option<[Vec<usize>; 2]> {
+        let (mut l, mut t, mut r, mut b) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &i in set {
+            let q = self.rects[i];
+            (l, t, r, b) = (l.min(q.l), t.min(q.t), r.max(q.r), b.max(q.b));
+        }
+        for (rules, across, from, to) in [
+            (&self.rules.vertical, false, t, b),
+            (&self.rules.horizontal, true, l, r),
+        ] {
+            for rule in rules {
+                if rule.to.min(to) - rule.from.max(from) < RULE_SPAN * (to - from) {
+                    continue;
+                }
+                // Rows running through a rule make it a table's, not a
+                // boundary between articles.
+                let margin = self.median(set, Rect::h);
+                let crossed = self
+                    .rules
+                    .horizontal
+                    .iter()
+                    .filter(|h| h.from < rule.at - margin && h.to > rule.at + margin)
+                    .filter(|h| (t..=b).contains(&h.at))
+                    .count();
+                let figures = set.iter().filter(|&&i| self.numbers[i]).count();
+                if !across && (crossed >= MIN_COLUMN_LINES || figures * 5 > set.len() * 3) {
+                    continue;
+                }
+                let (first, second): (Vec<usize>, Vec<usize>) = set.iter().partition(|&&i| {
+                    let q = self.rects[i];
+                    if across {
+                        q.t + q.b < 2.0 * rule.at
+                    } else {
+                        q.l + q.r < 2.0 * rule.at
+                    }
+                });
+                if first.len() >= MIN_CUT_LINES && second.len() >= MIN_CUT_LINES {
+                    return Some([first, second]);
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether many long lines stand above another one, as in two tiers. Rows
+    /// would then alternate between the tiers.
+    fn is_tiered(&self, set: &[usize]) -> bool {
+        let long: Vec<Rect> = set
+            .iter()
+            .map(|&i| self.rects[i])
+            .filter(|r| r.h() >= LONG_LINE * r.w())
+            .collect();
+        let stacked = long
+            .iter()
+            .filter(|a| {
+                long.iter()
+                    .any(|b| b.t >= a.b - a.w() && a.r.min(b.r) - a.l.max(b.l) > a.w() / 2.0)
+            })
+            .count();
+        stacked >= MIN_COLUMN_LINES && stacked * 4 >= long.len()
+    }
+
     fn order_horizontal(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
         let height = self.median(&set, Rect::h);
+        if set.len() >= DENSE_LINES {
+            if let Some(parts) = self.cut_at_rule(&set) {
+                for part in parts {
+                    self.order(part, out, notes);
+                }
+                return;
+            }
+        }
         let columns = self.split(&set, COLUMN_GAP * height, |r| (r.l, r.r));
         if columns.len() > 1 {
             let widths: Vec<f64> = columns.iter().map(|c| self.extent(c)).collect();
@@ -496,7 +624,13 @@ impl Page<'_> {
         // Tiers (dan) are read top to bottom.
         let thickness = self.median(&set, Rect::w);
         let tiers = self.split(&set, thickness, |r| (r.t, r.b));
-        if tiers.len() > 1 {
+        // Gaps between the large single characters of a title are no tiers.
+        let tall = |t: &Vec<usize>| {
+            !self.vertical
+                || t.iter()
+                    .any(|&i| self.texts[i].chars().filter(|c| !c.is_whitespace()).count() > 1)
+        };
+        if tiers.len() > 1 && tiers.iter().all(tall) {
             for tier in tiers {
                 self.order(tier, out, notes);
             }
@@ -504,7 +638,7 @@ impl Page<'_> {
         }
         // A dense page set in columns, as a newspaper: tiers of different
         // articles do not line up, so order the paragraphs instead.
-        if set.len() >= DENSE_LINES {
+        if self.tiered || set.len() >= DENSE_LINES {
             out.extend(self.blocks_vertical(&set, thickness));
             return;
         }
@@ -589,16 +723,35 @@ impl Page<'_> {
         }
         let mut done = vec![false; n];
         let mut out = Vec::new();
+        let mut last: Option<usize> = None;
         for _ in 0..n {
             let key = |k: usize| (blocks[k].0.t - blocks[k].0.r, k);
-            let pick = (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
-                degree[a]
-                    .min(1)
-                    .cmp(&degree[b].min(1))
-                    .then(key(a).0.total_cmp(&key(b).0))
-                    .then(a.cmp(&b))
+            // Text goes on in the paragraph just to the left, if nothing
+            // has to be read before it.
+            let next = last.and_then(|l| {
+                let a = &blocks[l].0;
+                (0..n)
+                    .filter(|&k| !done[k] && degree[k] == 0)
+                    .filter(|&k| {
+                        let b = &blocks[k].0;
+                        let shared = a.b.min(b.b) - a.t.max(b.t);
+                        a.l - b.r <= 1.5 * thickness
+                            && center(b).0 < a.l
+                            && shared >= 0.7 * a.h().min(b.h())
+                    })
+                    .max_by(|&x, &y| blocks[x].0.r.total_cmp(&blocks[y].0.r))
+            });
+            let pick = next.or_else(|| {
+                (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
+                    degree[a]
+                        .min(1)
+                        .cmp(&degree[b].min(1))
+                        .then(key(a).0.total_cmp(&key(b).0))
+                        .then(a.cmp(&b))
+                })
             });
             let Some(k) = pick else { break };
+            last = Some(k);
             done[k] = true;
             for &j in &before[k] {
                 degree[j] = degree[j].saturating_sub(1);

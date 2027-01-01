@@ -22,6 +22,7 @@ pub mod cjk;
 mod document;
 mod error;
 mod export;
+mod form_input;
 pub mod geometry;
 mod language;
 mod layout;
@@ -40,6 +41,12 @@ mod models;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod sds;
+
+/// Template-driven extraction of fields, tables and sections.
+pub use mojifolia_forms as forms;
+/// Japanese qualified invoices.
+#[cfg(feature = "invoice")]
+pub use mojifolia_invoice as invoice;
 
 pub use document::{
     Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,

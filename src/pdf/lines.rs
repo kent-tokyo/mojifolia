@@ -2,7 +2,8 @@
 //! glyph or word at a time, which the plain extraction splits apart.
 
 use lopdf::content::Content;
-use lopdf::{Document, Object, ObjectId};
+use lopdf::{Dictionary, Document, Object, ObjectId};
+use mojifolia_forms::{Piece, Rect};
 
 /// 2x3 matrix `[a, b, c, d, e, f]` of PDF content streams.
 type Matrix = [f64; 6];
@@ -55,13 +56,64 @@ impl Lines {
     }
 }
 
-/// `None` if the page cannot be decoded.
-pub(super) fn page_lines(doc: &Document, page: ObjectId) -> Option<String> {
-    let encodings: std::collections::BTreeMap<Vec<u8>, lopdf::Encoding> = doc
+/// Runs on one baseline that are close enough to be one piece of text. `top`
+/// is the height of the page, so that y points downwards.
+fn pieces(runs: &[(f64, f64, f64, String)], page: u32, top: f64) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    // Baseline and size of the last piece.
+    let mut last = (0.0, 0.0);
+    for (y, x, size, run) in runs {
+        let right = x + ems(run) * size;
+        let rect = Rect::new(*x, top - y - 0.85 * size, right, top - y + 0.15 * size);
+        match out.last_mut() {
+            Some(piece)
+                if (y - last.0).abs() <= 0.5 * f64::min(*size, last.1)
+                    && *x - piece.rect.right < 0.8 * size
+                    && *x > piece.rect.right - 2.0 * size =>
+            {
+                if *x - piece.rect.right > 0.3 * size {
+                    piece.text.push(' ');
+                }
+                piece.text.push_str(run);
+                piece.rect.right = piece.rect.right.max(right);
+            }
+            _ => out.push(Piece::new(page, rect, run.clone())),
+        }
+        last = (*y, *size);
+    }
+    out
+}
+
+/// The text of a page as lines, and as runs with positions. `None` if the page
+/// cannot be decoded.
+pub(super) fn page_lines(
+    doc: &Document,
+    page: ObjectId,
+    number: u32,
+    height: f64,
+) -> Option<(String, Vec<Piece>)> {
+    // The glyph names of a Type 3 font, as browsers write for bold text they
+    // make themselves, say nothing: only `ToUnicode` does. The PDF library
+    // reads the encoding first, so it is taken away.
+    let fonts: std::collections::BTreeMap<Vec<u8>, Dictionary> = doc
         .get_page_fonts(page)
         .ok()?
         .into_iter()
-        .filter_map(|(name, font)| Some((name, font.get_font_encoding(doc).ok()?)))
+        .map(|(name, font)| {
+            let mut font = font.clone();
+            let type3 = font
+                .get(b"Subtype")
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name == b"Type3");
+            if type3 && font.has(b"ToUnicode") {
+                font.remove(b"Encoding");
+            }
+            (name, font)
+        })
+        .collect();
+    let encodings: std::collections::BTreeMap<&[u8], lopdf::Encoding> = fonts
+        .iter()
+        .filter_map(|(name, font)| Some((name.as_slice(), font.get_font_encoding(doc).ok()?)))
         .collect();
     let content = Content::decode(&doc.get_page_content(page).ok()?).ok()?;
     let mut out = Lines::default();
@@ -131,6 +183,7 @@ pub(super) fn page_lines(doc: &Document, page: ObjectId) -> Option<String> {
     }
     runs.sort_by(|a, b| b.0.total_cmp(&a.0));
     // Runs on one baseline, within half a size, are read left to right.
+    let mut ordered = Vec::with_capacity(runs.len());
     let mut i = 0;
     while i < runs.len() {
         let mut j = i + 1;
@@ -140,6 +193,7 @@ pub(super) fn page_lines(doc: &Document, page: ObjectId) -> Option<String> {
         runs[i..j].sort_by(|a, b| a.1.total_cmp(&b.1));
         for (y, x, size, run) in &runs[i..j] {
             out.add(run, *x, *y, *size);
+            ordered.push((*y, *x, *size, run.clone()));
         }
         i = j;
     }
@@ -149,5 +203,5 @@ pub(super) fn page_lines(doc: &Document, page: ObjectId) -> Option<String> {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    Some(lines.join("\n"))
+    Some((lines.join("\n"), pieces(&ordered, number, height)))
 }

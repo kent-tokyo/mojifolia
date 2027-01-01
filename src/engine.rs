@@ -5,8 +5,8 @@ use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana};
 use crate::models::{Manifest, RecognizerSpec};
 use crate::{
-    build_page_in, Candidate, Direction, Error, Language, LineStatus, ModelRef, Page, Point, Quad,
-    RecognizedLine, Score, Transform, Warning,
+    add_tables, build_page_in, find_rules, Candidate, Direction, Error, Language, LineStatus,
+    ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
 };
 
 /// Bounds on the work a single input can cause.
@@ -41,6 +41,10 @@ pub struct Options {
     pub orientation: bool,
     /// Order lines along the estimated text angle of a skewed page.
     pub deskew: bool,
+    /// Find tables (experimental).
+    pub tables: bool,
+    /// Flag unsure characters and suggest look-alikes. Text is not changed.
+    pub review: bool,
     pub limits: Limits,
 }
 
@@ -57,6 +61,16 @@ impl Options {
 
     pub fn with_deskew(mut self, on: bool) -> Self {
         self.deskew = on;
+        self
+    }
+
+    pub fn with_tables(mut self, on: bool) -> Self {
+        self.tables = on;
+        self
+    }
+
+    pub fn with_review(mut self, on: bool) -> Self {
+        self.review = on;
         self
     }
 
@@ -102,6 +116,16 @@ fn turn_pixels(image: RgbImage, quarters: u8) -> (Vec<u8>, usize, usize) {
         }
     }
     (out, out_w, out_h)
+}
+
+/// Rules are looked for among pixels clearly darker than paper.
+fn dark_rules(image: RgbImage) -> Rules {
+    let dark: Vec<bool> = image
+        .data
+        .chunks(3)
+        .map(|p| p.iter().map(|&v| u32::from(v)).sum::<u32>() < 3 * 160)
+        .collect();
+    find_rules(&dark, image.width, image.height)
 }
 
 struct Slot {
@@ -389,6 +413,20 @@ impl Engine {
             }))
             .collect();
         page.transforms = transforms;
+        if options.tables {
+            if quarters == 0 {
+                add_tables(&mut page, &dark_rules(image));
+            } else {
+                page.warnings.push(Warning {
+                    code: "tables_skipped".into(),
+                    message: "tables are not analyzed on turned pages".into(),
+                    line_id: None,
+                });
+            }
+        }
+        if options.review {
+            page.review();
+        }
         let det = self.detector.spec();
         let orienter = self.orienter.as_ref().filter(|_| options.orientation);
         page.models = orienter

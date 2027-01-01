@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Direction, Error, Language, Quad, Role, Transform};
+use crate::{Direction, Error, Flag, Language, Quad, Role, Table, Transform};
 
 /// Version of the JSON produced by [`Page::to_json`].
-pub const SCHEMA_VERSION: &str = "1.1";
+pub const SCHEMA_VERSION: &str = "1.2";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Page {
@@ -19,6 +19,8 @@ pub struct Page {
     /// coordinates are always given in the original image.
     pub transforms: Vec<Transform>,
     pub lines: Vec<Line>,
+    /// Filled only when table analysis is requested.
+    pub tables: Vec<Table>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,8 @@ pub struct Line {
     pub chars: Vec<CharSpan>,
     /// Other readings. These never replace `text`.
     pub candidates: Vec<Candidate>,
+    /// Places to check, filled by [`Page::review`].
+    pub flags: Vec<Flag>,
 }
 
 /// The base text an annotation belongs to.
@@ -198,6 +202,7 @@ impl Page {
                     .candidates
                     .iter()
                     .all(|c| c.range.is_none_or(|(s, e)| in_text(s, e)))
+                || !line.flags.iter().all(|f| in_text(f.start, f.end))
             {
                 return invalid(format!("byte range outside the text of {id}"));
             }
@@ -206,6 +211,12 @@ impl Page {
                 if !base.is_some_and(|b| p.start <= p.end && b.text.get(p.start..p.end).is_some()) {
                     return invalid(format!("invalid parent of {id}"));
                 }
+            }
+        }
+        for table in &self.tables {
+            let cell_ids = table.cells.iter().flat_map(|c| &c.line_ids);
+            if !cell_ids.chain(&table.unassigned).all(|id| ids.contains(id)) {
+                return invalid(format!("unknown line in table {}", table.id));
             }
         }
         Ok(())

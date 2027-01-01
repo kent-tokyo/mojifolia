@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::layout::{analyze, Item};
+use crate::table::{self, Rules};
 use crate::{
     Attachment, Candidate, CharSpan, Direction, Error, Language, Line, LineStatus, Page,
     PageStatus, Point, Quad, Score, Transform, SCHEMA_VERSION,
@@ -100,6 +101,7 @@ pub fn build_page_in(
             score: l.score,
             chars: l.chars,
             candidates: l.candidates,
+            flags: Vec::new(),
         })
         .collect();
 
@@ -123,6 +125,7 @@ pub fn build_page_in(
         warnings: Vec::new(),
         transforms: Vec::new(),
         lines,
+        tables: Vec::new(),
     }
 }
 
@@ -194,4 +197,27 @@ pub fn from_ocrs_cjk_json(json: &str) -> Result<Page, Error> {
         })
         .collect();
     Ok(build_page(legacy.image_width, legacy.image_height, lines))
+}
+
+/// Find tables and add them to the page. `rules` come from [`find_rules`]; with
+/// none, tables are inferred from the alignment of the boxes.
+pub fn add_tables(page: &mut Page, rules: &Rules) {
+    let mut ordered: Vec<&Line> = page.lines.iter().filter(|l| l.parent.is_none()).collect();
+    ordered.sort_by_key(|l| l.reading_order);
+    let sources: Vec<table::Source> = ordered
+        .iter()
+        .map(|l| table::Source {
+            id: &l.id,
+            quad: l.quad,
+            text: &l.text,
+        })
+        .collect();
+    let mut tables = table::ruled(rules, &sources);
+    if tables.is_empty() {
+        tables = table::aligned(&sources);
+    }
+    for (i, t) in tables.iter_mut().enumerate() {
+        t.id = format!("p1-t{:02}", i + 1);
+    }
+    page.tables = tables;
 }

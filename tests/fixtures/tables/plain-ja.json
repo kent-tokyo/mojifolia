@@ -1,0 +1,90 @@
+{
+ "rows": 4,
+ "cols": 3,
+ "cells": [
+  {
+   "row": 0,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "品名と仕様"
+  },
+  {
+   "row": 0,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "数量"
+  },
+  {
+   "row": 0,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "保管条件"
+  },
+  {
+   "row": 1,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "型番 AB-012"
+  },
+  {
+   "row": 1,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "25"
+  },
+  {
+   "row": 1,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "冷暗所"
+  },
+  {
+   "row": 2,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "試薬ロット"
+  },
+  {
+   "row": 2,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "3"
+  },
+  {
+   "row": 2,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "直射日光を避ける"
+  },
+  {
+   "row": 3,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "温度 −20 °C"
+  },
+  {
+   "row": 3,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "12"
+  },
+  {
+   "row": 3,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "0.05 %"
+  }
+ ]
+}

@@ -52,6 +52,25 @@ fn turned_pages_read_like_upright_ones() {
     }
 }
 
+#[test]
+#[ignore = "needs model files"]
+fn ruled_tables_keep_merged_and_empty_cells() {
+    let engine = engine();
+    for lang in LANGS {
+        let options = Options::default()
+            .with_language(lang.parse().unwrap())
+            .with_tables(true);
+        let path = format!("tests/fixtures/tables/ruled-{lang}.png");
+        let page = engine
+            .recognize_bytes(&std::fs::read(path).unwrap(), &options)
+            .unwrap();
+        assert_eq!(page.tables.len(), 1, "{lang}");
+        let table = &page.tables[0];
+        assert_eq!((table.rows, table.cols, table.cells.len()), (4, 3, 10));
+        assert!(table.unassigned.is_empty(), "{lang}");
+    }
+}
+
 /// Recognizer alone, on crops made from the ground-truth boxes.
 #[test]
 #[ignore = "needs model files"]

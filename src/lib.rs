@@ -24,7 +24,9 @@ mod error;
 pub mod geometry;
 mod language;
 mod layout;
+mod review;
 mod source;
+mod table;
 
 #[cfg(feature = "inference")]
 mod backend;
@@ -41,7 +43,9 @@ pub use error::Error;
 pub use geometry::{Point, Quad, Transform};
 pub use language::Language;
 pub use layout::{Direction, Role};
-pub use source::{build_page, build_page_in, from_ocrs_cjk_json, RecognizedLine};
+pub use review::Flag;
+pub use source::{add_tables, build_page, build_page_in, from_ocrs_cjk_json, RecognizedLine};
+pub use table::{find_rules, Cell, Rule, Rules, Table};
 
 #[cfg(feature = "inference")]
 pub use engine::{Engine, Limits, Options};

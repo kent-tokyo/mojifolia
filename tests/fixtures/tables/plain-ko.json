@@ -1,0 +1,90 @@
+{
+ "rows": 4,
+ "cols": 3,
+ "cells": [
+  {
+   "row": 0,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "품명과 사양"
+  },
+  {
+   "row": 0,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "수량"
+  },
+  {
+   "row": 0,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "보관 조건"
+  },
+  {
+   "row": 1,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "모델 AB-012"
+  },
+  {
+   "row": 1,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "25"
+  },
+  {
+   "row": 1,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "냉암소"
+  },
+  {
+   "row": 2,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "시약 번호"
+  },
+  {
+   "row": 2,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "3"
+  },
+  {
+   "row": 2,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "직사광선 차단"
+  },
+  {
+   "row": 3,
+   "col": 0,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "온도 −20 °C"
+  },
+  {
+   "row": 3,
+   "col": 1,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "12"
+  },
+  {
+   "row": 3,
+   "col": 2,
+   "row_span": 1,
+   "col_span": 1,
+   "text": "0.05 %"
+  }
+ ]
+}

@@ -52,7 +52,17 @@ Japanese reading.
 - Ruby is attached to its base line. `--text body` drops ruby and margin notes,
   `--text annotated` writes `base《ruby》`, `--text all` (default) keeps every line.
 
-Not supported yet: PDF, tables, handwriting. Vertical text produces a warning
+## Tables and review (experimental, off by default)
+
+- `--tables` reads ruled tables including merged, empty and multi-line cells,
+  and simple tables without rules (no merged cells there). `--format csv` writes
+  them as CSV. Values are written as recognized, so treat a CSV from an untrusted
+  page with care in spreadsheet software.
+- `--review` flags unsure characters and suggests look-alikes for Japanese
+  (ロ/口, カ/力 and so on). The recognized text is never changed; words with
+  digits or Latin letters are never given suggestions.
+
+Not supported yet: PDF, handwriting. Vertical text produces a warning
 because it is checked only on small synthetic samples. Bopomofo cannot be
 recognized by any of the models.
 

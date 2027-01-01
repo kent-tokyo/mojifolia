@@ -4,17 +4,26 @@ use std::process::ExitCode;
 use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
-[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json] [--text all|body|annotated] \
-[--orient] [--deskew]";
+[--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv] [--text all|body|annotated] \
+[--orient] [--deskew] [--tables] [--review]";
 
 struct Args {
     image: String,
     models: String,
     language: Language,
-    json: bool,
+    format: Format,
     text: Text,
+    tables: bool,
+    review: bool,
     orientation: bool,
     deskew: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Text,
+    Json,
+    Csv,
 }
 
 #[derive(Clone, Copy)]
@@ -29,7 +38,8 @@ fn parse() -> Result<Option<Args>, String> {
     let mut parser = lexopt::Parser::from_env();
     let (mut command, mut image, mut models) = (None, None, None);
     let mut language = Language::Auto;
-    let mut json = false;
+    let mut format = Format::Text;
+    let (mut tables, mut review) = (false, false);
     let mut text_mode = Text::All;
     let (mut orientation, mut deskew) = (false, false);
     let text = |p: &mut lexopt::Parser| -> Result<String, String> {
@@ -52,11 +62,14 @@ fn parse() -> Result<Option<Args>, String> {
                     _ => return Err("--text is all, body or annotated".into()),
                 }
             }
+            Long("tables") => tables = true,
+            Long("review") => review = true,
             Long("format") => {
-                json = match text(&mut parser)?.as_str() {
-                    "json" => true,
-                    "text" => false,
-                    _ => return Err("--format is text or json".into()),
+                format = match text(&mut parser)?.as_str() {
+                    "json" => Format::Json,
+                    "text" => Format::Text,
+                    "csv" => Format::Csv,
+                    _ => return Err("--format is text, json or csv".into()),
                 }
             }
             Value(v) => {
@@ -79,8 +92,11 @@ fn parse() -> Result<Option<Args>, String> {
         image: image.ok_or("missing image path")?,
         models: models.ok_or("missing --models")?,
         language,
-        json,
+        format,
         text: text_mode,
+        // CSV output is made of tables.
+        tables: tables || format == Format::Csv,
+        review,
         orientation,
         deskew,
     }))
@@ -99,7 +115,9 @@ fn run(args: &Args) -> Result<(), Error> {
     let options = Options::default()
         .with_language(args.language)
         .with_orientation(args.orientation)
-        .with_deskew(args.deskew);
+        .with_deskew(args.deskew)
+        .with_tables(args.tables)
+        .with_review(args.review);
     let page = engine.recognize_bytes(&bytes, &options)?;
     for w in &page.warnings {
         eprintln!(
@@ -110,14 +128,20 @@ fn run(args: &Args) -> Result<(), Error> {
         );
     }
     eprintln!("status: {:?}, lines: {}", page.status, page.lines.len());
-    let output = if args.json {
-        page.to_json()?
-    } else {
-        match args.text {
+    let output = match args.format {
+        Format::Json => page.to_json()?,
+        // Tables are separated by an empty line.
+        Format::Csv => page
+            .tables
+            .iter()
+            .map(|t| t.to_csv())
+            .collect::<Vec<_>>()
+            .join("\r\n"),
+        Format::Text => match args.text {
             Text::All => page.plain_text(),
             Text::Body => page.body_text(),
             Text::Annotated => page.annotated_text(),
-        }
+        },
     };
     writeln!(std::io::stdout(), "{output}").map_err(|source| Error::Io {
         path: "<stdout>".into(),

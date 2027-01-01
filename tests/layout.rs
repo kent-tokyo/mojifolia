@@ -101,6 +101,28 @@ fn ruby_above_a_horizontal_line_is_attached_to_the_characters_under_it() {
 }
 
 #[test]
+fn ruby_of_two_words_in_one_box_is_split_and_attached_to_the_kanji() {
+    let spans = |text: &str, xs: &[f64], y: f64| -> Vec<mojifolia::CharSpan> {
+        text.char_indices()
+            .zip(xs)
+            .map(|((start, c), &x)| mojifolia::CharSpan {
+                start,
+                end: start + c.len_utf8(),
+                quad: mojifolia::Quad::from_rect(x, y, 10.0, 20.0),
+                estimated: true,
+                score: None,
+            })
+            .collect()
+    };
+    let mut base = line(100.0, 100.0, 200.0, 40.0, "秋が来た");
+    base.chars = spans(&base.text, &[120.0, 170.0, 220.0, 270.0], 100.0);
+    let mut ruby = line(110.0, 82.0, 140.0, 18.0, "あきく");
+    ruby.chars = spans(&ruby.text, &[115.0, 129.0, 225.0], 82.0);
+    let p = build_page(400, 200, vec![base, ruby]);
+    assert_eq!(p.annotated_text(), "秋《あき》が来《く》た");
+}
+
+#[test]
 fn ruby_right_of_a_vertical_line_and_zhuyin_are_separate_roles() {
     let p = page(&[
         (100.0, 100.0, 40.0, 300.0, "漢字"),

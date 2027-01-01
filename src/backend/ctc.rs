@@ -5,6 +5,7 @@
 //! spaces between words. With a space threshold, such a space is restored
 //! next to Latin text and numbers.
 
+use crate::cjk::{is_han, is_old_form};
 use crate::Error;
 
 #[derive(Debug, PartialEq)]
@@ -16,6 +17,8 @@ pub(crate) struct Label<'a> {
     /// A space taken from the blank steps; its score is not a confidence in
     /// the reading and is left out of line scores.
     pub restored: bool,
+    /// The old form that was read where the Japanese one replaced it.
+    pub old: Option<&'a str>,
 }
 
 /// `probs` holds `steps * classes` probabilities, row per time step.
@@ -40,6 +43,7 @@ pub(crate) fn decode<'a>(
     for (step, row) in probs.chunks_exact(classes).enumerate() {
         let best = best_class(row)?;
         let (mut class, mut score) = best;
+        let mut old = None;
         if japanese && !in_japanese(dictionary, class) {
             // The general model also reads Chinese. In Japanese text, prefer
             // the Japanese form when the model considered it too.
@@ -47,9 +51,15 @@ pub(crate) fn decode<'a>(
                 .iter()
                 .enumerate()
                 .skip(1)
-                .filter(|&(c, &p)| p > JAPANESE_FORM && in_japanese(dictionary, c))
+                .filter(|&(c, &p)| {
+                    p > JAPANESE_FORM
+                        && in_japanese(dictionary, c)
+                        && same_kind(label_of(dictionary, class), label_of(dictionary, c))
+                })
                 .max_by(|a, b| a.1.total_cmp(b.1));
             if let Some((c, &p)) = form {
+                let read = label_of(dictionary, class);
+                old = single(read).filter(|&c| is_old_form(c)).map(|_| read);
                 (class, score) = (c, p);
             }
         }
@@ -63,6 +73,7 @@ pub(crate) fn decode<'a>(
                         step: at,
                         score: p,
                         restored: true,
+                        old: None,
                     });
                 }
             }
@@ -71,6 +82,7 @@ pub(crate) fn decode<'a>(
                 step,
                 score,
                 restored: false,
+                old,
             });
         } else if class == 0 && append_space {
             let space = row[classes - 1];
@@ -107,6 +119,26 @@ fn best_class(row: &[f32]) -> Result<(usize, f32), Error> {
     }
     let class = row.iter().position(|&p| p == high).unwrap_or(0);
     Ok((class, high))
+}
+
+fn label_of(dictionary: &[String], class: usize) -> &str {
+    class
+        .checked_sub(1)
+        .and_then(|c| dictionary.get(c))
+        .map_or(" ", String::as_str)
+}
+
+fn single(label: &str) -> Option<char> {
+    let mut chars = label.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// Only another form of the same character may replace a reading: a Han
+/// character another Han character, and the Chinese middle dot the Japanese
+/// one. Signs such as "²" or "—" are never rewritten.
+fn same_kind(read: &str, other: &str) -> bool {
+    let han = |x| single(x).is_some_and(is_han);
+    (han(read) && han(other)) || (read == "·" && other == "・")
 }
 
 /// Smallest probability at which a Japanese form replaces a Chinese one.
@@ -226,5 +258,14 @@ mod tests {
         assert_eq!(read(0.01, true), "剤");
         assert_eq!(read(0.01, false), "剂");
         assert_eq!(read(0.001, true), "剂");
+    }
+
+    #[test]
+    fn keeps_signs_and_remembers_a_replaced_old_form() {
+        let dict = ["²", "2", "稅", "税"].map(String::from).to_vec();
+        let probs = [0.0, 0.8, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 0.2];
+        let labels = decode(&probs, 5, &dict, false, None, true).unwrap();
+        assert_eq!(labels[0].text, "²");
+        assert_eq!((labels[1].text, labels[1].old), ("税", Some("稅")));
     }
 }

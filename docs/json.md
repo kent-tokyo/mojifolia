@@ -52,8 +52,10 @@ Warning codes:
 
 Lines that could not be read stay in the output with an empty `text`.
 
-`text` is what the recognizer read, with two exceptions, both applied during
-recognition: lost spaces may be restored next to Latin letters and digits, and a
+`text` is what the recognizer read. With `--lang ja` a Japanese character form
+may be preferred (see [models.md](models.md#character-forms)), and a line that
+mixes scripts may be put together from two readings. In addition, two exceptions
+are applied during recognition: lost spaces may be restored next to Latin letters and digits, and a
 line that is a single flat stroke is written as `-`. In the second case the first
 reading is kept in `candidates`.
 

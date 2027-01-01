@@ -26,15 +26,27 @@ needs slightly less memory. See [benchmarks.md](benchmarks.md).
 ## What the models cannot read
 
 - The Korean model has no Han characters and no kana. The general models have
-  almost no Hangul. A line that mixes Hangul and Han is never read completely.
+  almost no Hangul. Lines that mix them are read by both and put together by
+  position with `--lang auto` and `ko`. This is only as good as both readings:
+  characters can still be lost or a space dropped.
 - No model has Bopomofo (zhuyin).
 - Two characters common in Japanese documents, U+FA11 (a variant of *saki*, used
   in names) and U+338E (the square `mg` sign), are in no dictionary.
 - Handwriting is read poorly by the default manifests. See [Handwriting](#handwriting).
 
-With `--lang auto`, every line is read by the general model, and lines without
-kana also by the Korean model. The script of the result decides which is kept.
-Scores are not compared. A line with only Han characters is reported as `und`.
+With `--lang auto`, every line is read by the general model. Lines without kana,
+and lines the general model leaves partly unread, are also read by the Korean
+model. With `--lang ko`, a line that the Korean model leaves partly unread is
+also read by the general model. A line with only Han characters is reported as
+`und` with `auto`.
+
+## Character forms
+
+With `--lang ja`, where the general model reads a Chinese form but also considers
+the Japanese one, the Japanese form is taken. This applies to Han characters and
+the middle dot only. On a page that has more old forms (kyujitai) than new ones,
+old forms are kept as read. Names written with unusual variants on a modern page
+can still come out in the common form.
 
 ## Handwriting
 

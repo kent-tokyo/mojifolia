@@ -3,6 +3,8 @@
 mod ctc;
 mod detect;
 mod image;
+mod merge;
+pub(crate) use merge::{incomplete, merge};
 mod orient;
 mod recognize;
 mod stroke;
@@ -10,7 +12,7 @@ mod stroke;
 pub(crate) use detect::Detector;
 pub(crate) use image::RgbImage;
 pub(crate) use orient::Orienter;
-pub(crate) use recognize::Recognizer;
+pub(crate) use recognize::{Reading, Recognizer};
 
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, Tensor};

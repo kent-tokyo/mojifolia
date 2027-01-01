@@ -417,6 +417,7 @@ dependencies = [
  "image",
  "lexopt",
  "lopdf",
+ "rayon",
  "rten",
  "rten-imageproc",
  "rten-tensor",

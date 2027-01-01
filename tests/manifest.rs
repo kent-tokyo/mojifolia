@@ -41,6 +41,23 @@ fn missing_and_altered_models_are_reported() {
 }
 
 #[test]
+fn a_missing_recognizer_fails_at_start() {
+    let path = write("no-recognizer", SHA, Some(b"not a model"));
+    let mut toml = std::fs::read_to_string(&path).unwrap();
+    toml.push_str(
+        "[recognizers.general]\nid = \"r\"\npath = \"rec.onnx\"\nsha256 = \"0\"\n\
+         license = \"x\"\nsource = \"x\"\nrevision = \"x\"\nchannel_order = \"bgr\"\n\
+         dict_path = \"dict.txt\"\ndict_sha256 = \"0\"\nheight = 48\nmin_width = 320\n\
+         append_space = true\nlanguages = [\"ja\"]\n",
+    );
+    std::fs::write(&path, toml.replace("[recognizers]\n", "")).unwrap();
+    assert!(matches!(
+        Engine::from_manifest(path),
+        Err(Error::ModelMissing(_))
+    ));
+}
+
+#[test]
 fn cli_exit_codes_and_streams() {
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_mojifolia"))

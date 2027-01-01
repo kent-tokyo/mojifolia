@@ -2,9 +2,11 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use rayon::prelude::*;
+
 use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana};
-use crate::models::{Manifest, RecognizerSpec};
+use crate::models::{Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
     add_tables, build_page_in, find_rules, Candidate, Direction, Error, Language, LineStatus,
     ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
@@ -133,6 +135,29 @@ fn dark_rules(image: RgbImage) -> Rules {
     find_rules(&dark, image.width, image.height)
 }
 
+struct OrientationSlot {
+    spec: OrientationSpec,
+    loaded: OnceLock<Orienter>,
+}
+
+impl OrientationSlot {
+    fn get(&self) -> Result<&Orienter, Error> {
+        if let Some(o) = self.loaded.get() {
+            return Ok(o);
+        }
+        let o = Orienter::load(self.spec.clone())?;
+        Ok(self.loaded.get_or_init(|| o))
+    }
+}
+
+/// What reading one detected line produces.
+struct LineOutput {
+    line: RecognizedLine,
+    warnings: Vec<(Quad, &'static str, &'static str)>,
+    /// Extra recognizers that looked at the line.
+    used: Vec<String>,
+}
+
 struct Slot {
     spec: RecognizerSpec,
     loaded: OnceLock<Recognizer>,
@@ -216,18 +241,22 @@ fn since(start: Option<std::time::Instant>) -> Duration {
 /// ```
 pub struct Engine {
     detector: Detector,
-    orienter: Option<Orienter>,
+    orienter: Option<OrientationSlot>,
     recognizers: Vec<Slot>,
 }
 
 impl Engine {
-    /// Load a TOML model manifest. Every listed file is checked against its
-    /// SHA-256 here; recognizers are loaded on first use.
+    /// Load a TOML model manifest. Every listed file must exist. The detector
+    /// is loaded here, the other models on first use, and each file is checked
+    /// against its SHA-256 before it is loaded.
     pub fn from_manifest(path: impl AsRef<Path>) -> Result<Self, Error> {
         let manifest = Manifest::load(path.as_ref())?;
-        manifest.verify()?;
+        manifest.check_files()?;
         Ok(Self {
-            orienter: manifest.orientation.map(Orienter::load).transpose()?,
+            orienter: manifest.orientation.map(|spec| OrientationSlot {
+                spec,
+                loaded: OnceLock::new(),
+            }),
             detector: Detector::load(manifest.detection)?,
             recognizers: manifest
                 .recognizers
@@ -313,10 +342,17 @@ impl Engine {
         timings.detection = since(start);
         let start = clock();
 
-        let mut warnings = Vec::new();
-        let mut used = vec![primary.spec.id.clone()];
-        let mut lines = Vec::new();
-        for quad in detection.quads {
+        // Load before the lines run in parallel, so no model is loaded twice.
+        // A load error is reported by the line that needs the model.
+        if !detection.quads.is_empty() {
+            let _ = primary.get();
+            if let (true, Some(slot)) = (auto, korean) {
+                let _ = slot.get();
+            }
+        }
+        let read_line = |quad: Quad| -> Result<LineOutput, Error> {
+            let mut warnings = Vec::new();
+            let mut used = Vec::new();
             let max_width = options.limits.max_line_width;
             let direction = Direction::of(&quad);
             // Vertical lines are turned a quarter turn counter-clockwise.
@@ -342,9 +378,7 @@ impl Engine {
                             language = Language::Ja;
                         } else if let Some(slot) = korean {
                             let (other, other_model) = read(slot)?;
-                            if !used.contains(&other_model) {
-                                used.push(other_model.clone());
-                            }
+                            used.push(other_model.clone());
                             let hangul = other.text.chars().filter(|&c| is_hangul(c)).count();
                             if hangul > 0 {
                                 // Decide by script only: scores of two models are
@@ -408,7 +442,27 @@ impl Engine {
                     "vertical text is not validated",
                 ));
             }
-            lines.push(line);
+            Ok(LineOutput {
+                line,
+                warnings,
+                used,
+            })
+        };
+        // One line per task on the inference thread pool; order is kept.
+        let outputs: Vec<_> =
+            rten::thread_pool().run(|| detection.quads.into_par_iter().map(read_line).collect());
+        let mut warnings = Vec::new();
+        let mut used = vec![primary.spec.id.clone()];
+        let mut lines = Vec::new();
+        for output in outputs {
+            let output = output?;
+            warnings.extend(output.warnings);
+            for model in output.used {
+                if !used.contains(&model) {
+                    used.push(model);
+                }
+            }
+            lines.push(output.line);
         }
 
         timings.recognition = since(start);
@@ -484,8 +538,8 @@ impl Engine {
         page.models = orienter
             .map(|o| ModelRef {
                 role: "orientation".into(),
-                id: o.spec().id.clone(),
-                sha256: o.spec().sha256.clone(),
+                id: o.spec.id.clone(),
+                sha256: o.spec.sha256.clone(),
             })
             .into_iter()
             .chain([ModelRef {
@@ -518,7 +572,7 @@ impl Engine {
         let orienter = self.orienter.as_ref().ok_or_else(|| {
             Error::Manifest("orientation was requested but the manifest has no model".into())
         })?;
-        let (class, probability) = orienter.classify(image)?;
+        let (class, probability) = orienter.get()?.classify(image)?;
         if probability < MIN_ORIENTATION_PROBABILITY {
             warnings.push((
                 "orientation_uncertain",

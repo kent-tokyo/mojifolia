@@ -11,17 +11,12 @@ const CROP: f64 = 224.0;
 
 pub(crate) struct Orienter {
     model: rten::Model,
-    spec: OrientationSpec,
 }
 
 impl Orienter {
     pub fn load(spec: OrientationSpec) -> Result<Self, Error> {
         let model = load(spec.model_bytes()?)?;
-        Ok(Self { model, spec })
-    }
-
-    pub fn spec(&self) -> &OrientationSpec {
-        &self.spec
+        Ok(Self { model })
     }
 
     /// Class index (0 to 3, for 0, 90, 180, 270 degrees) and its probability.

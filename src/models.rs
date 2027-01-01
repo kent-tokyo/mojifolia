@@ -175,15 +175,22 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// Check that every file exists and matches its checksum.
-    pub fn verify(&self) -> Result<(), Error> {
-        self.detection.model_bytes()?;
-        if let Some(o) = &self.orientation {
-            o.model_bytes()?;
-        }
-        for r in self.recognizers.values() {
-            r.model_bytes()?;
-            r.dictionary()?;
+    /// Check that every listed file exists, so a broken install fails at start.
+    /// Checksums are verified when a file is loaded.
+    pub fn check_files(&self) -> Result<(), Error> {
+        let orientation = self.orientation.iter().map(|o| &o.path);
+        let recognizers = self
+            .recognizers
+            .values()
+            .flat_map(|r| [&r.path, &r.dict_path]);
+        for path in [&self.detection.path]
+            .into_iter()
+            .chain(orientation)
+            .chain(recognizers)
+        {
+            if !path.is_file() {
+                return Err(Error::ModelMissing(path.clone()));
+            }
         }
         Ok(())
     }

@@ -7,6 +7,10 @@ version may contain breaking changes.
 
 ### Added
 
+- hOCR, ALTO, TSV and PAGE XML output: `--format hocr|alto|tsv|page` and
+  `Page::to_hocr`, `to_alto`, `to_tsv`, `to_page_xml`.
+- A comparison with Tesseract `fast` and `best` models in `scripts/evaluate.py`,
+  and a guide for moving from Tesseract.
 - `build_page_with_rules`, which also takes the drawn rules of the page.
 - Experimental handwriting support: `models/local-handwriting.toml`,
   `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
@@ -18,7 +22,6 @@ version may contain breaking changes.
   paragraph. Recognized text is unchanged.
 - Forms with a column of names and a column of values are read in rows again
   (columns are read one after another from a wider line on).
-
 - The documentation now recommends `models/local-v6.toml`, which reads real
   documents better in all four languages.
 

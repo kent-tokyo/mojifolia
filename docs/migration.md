@@ -13,7 +13,7 @@ not a drop-in replacement: the API, options and JSON are different.
 | `detect_ruby` | Always on. Ruby points to a range of its base line; see `--text` |
 | Japanese post-correction, which overwrites the text | `--review`, which only suggests |
 | JSON | [New format](json.md) with reading order, status and schema version |
-| TSV, hOCR, ALTO | Not available |
+| TSV, hOCR, ALTO | `--format tsv`, `hocr`, `alto` or `page`; see [formats.md](formats.md) |
 | Searchable PDF | `mojifolia pdf` |
 
 `mojifolia::from_ocrs_cjk_json` converts old JSON files to a `Page`. They hold

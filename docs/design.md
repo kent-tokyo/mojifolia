@@ -12,7 +12,7 @@
 5. **Order.** Columns, headings, margin notes, vertical text and ruby are worked
    out from box geometry alone. With `--deskew` this is done along the text angle.
 6. **Tables and review**, only on request.
-7. **Write** text, JSON, CSV or PDF from the same `Page`.
+7. **Write** text, JSON, CSV, hOCR, ALTO, TSV, PAGE XML or PDF from the same `Page`.
 
 ## Source layout
 
@@ -23,6 +23,7 @@
 | `src/layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
 | `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
 | `src/engine.rs` | Runs the steps above |
+| `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
 | `src/pdf.rs` | Text layer, scanned PDF input, stored text |
 | `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
 

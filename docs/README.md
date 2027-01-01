@@ -6,6 +6,8 @@ Start with the [README](../README.md) ([Japanese](../README.ja.md)).
 |---|---|
 | [cli.md](cli.md) | look up commands, options and exit codes |
 | [json.md](json.md) | read the JSON output |
+| [formats.md](formats.md) | use hOCR, ALTO, TSV or PAGE XML |
+| [tesseract.md](tesseract.md) | move from Tesseract |
 | [models.md](models.md) | get models, write a manifest, install offline |
 | [benchmarks.md](benchmarks.md) | see measured accuracy, speed and memory, and repeat them |
 | [design.md](design.md) | understand how a page is processed and why |

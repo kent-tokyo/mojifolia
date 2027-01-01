@@ -1,0 +1,18 @@
+# Documentation
+
+Start with the [README](../README.md) ([Japanese](../README.ja.md)).
+
+| Document | Read it to |
+|---|---|
+| [cli.md](cli.md) | look up commands, options and exit codes |
+| [json.md](json.md) | read the JSON output |
+| [models.md](models.md) | get models, write a manifest, install offline |
+| [benchmarks.md](benchmarks.md) | see measured accuracy, speed and memory, and repeat them |
+| [design.md](design.md) | understand how a page is processed and why |
+| [migration.md](migration.md) | move from `ocrs-cjk` |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | build, test and change the code |
+| [../CHANGELOG.md](../CHANGELOG.md) | see what changed between versions |
+
+English is the reference language; only the README has a Japanese version.
+[history/](history/README.md) holds dated development notes in Japanese, which
+are no longer updated.

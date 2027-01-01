@@ -1,74 +1,112 @@
-# 性能と精度の測定（2027-01-01）
+# Benchmarks
 
-4 コア Linux コンテナ、Rust 1.100.1、RTen 0.28.0、release ビルド。
+Measured on 2027-01-01 on a 4-core Linux container with Rust 1.100.1, RTen 0.28.0
+and a release build. "v5" is `models/local.toml`, "v6" is `models/local-v6.toml`.
+"Predecessor" is `ocrs-cjk` at `bf18a1d` with the same v5 models.
 
-## 再現
+CER is the character error rate: lower is better, and spaces count unless noted.
 
-```sh
-python3 scripts/make-eval.py out/eval                     # 合成 200 ページ（Noto CJK が必要）
-python3 scripts/evaluate.py out/eval/test --manifest models/local.toml
-cargo run --release --example bench -- models/local.toml ja=tests/fixtures/pages/ja.png
-```
+## Real documents
 
-調整は `dev`、報告は `test` で行う。
+Public scans of books, newspapers, forms and similar, in a private test set. The
+set is not in the repository because many sources do not allow redistribution.
+Settings were chosen on other pages.
 
-## 合成の評価用 100 ページ（各言語 25、CER、空白込み）
+Share of characters found, ignoring order (higher is better):
 
-| | ja | zh-Hans | zh-Hant | ko | 平均 |
-|---|---|---|---|---|---|
-| 旧版 ocrs-cjk | 8.58% | 9.03% | 8.09% | 7.59% | 8.32% |
-| RapidOCR（同じ v5 モデル） | 9.12% | 8.24% | 7.41% | 7.11% | 7.97% |
-| v5 | 6.66% | 4.21% | 3.30% | 2.03% | 4.05% |
-| v6 small | 3.66% | 3.46% | 3.30% | 2.06% | 3.12% |
-
-旧版と RapidOCR は同じ 100 ページで測定。
-
-## 実資料の評価用ページ（v5、順序を問わない文字の再現率）
-
-| | ja (69) | zh-Hans (83) | zh-Hant (23) | ko (41) |
+| | ja (69 pages) | zh-Hans (83) | zh-Hant (23) | ko (41) |
 |---|---|---|---|---|
-| 旧版 ocrs-cjk | 38.3% | 85.5% | 81.3% | 85.3% |
-| 入力 960px | 77.2% | 78.2% | 91.6% | 90.9% |
-| 入力 1600px（現在） | 78.2% | 87.7% | 91.7% | 97.3% |
-| 読み順込みの CER（空白除く、1600px） | 53.5% | 41.6% | 19.8% | 37.6% |
+| Predecessor | 38.3% | 85.5% | 81.3% | 85.3% |
+| v5 | 78.2% | 87.7% | 91.7% | 97.3% |
 
-- 960px の行は、空白と文字形の修正前に測った。
-- 公開されている書籍、新聞、帳票などのスキャン。出典と利用条件は評価資料側で管理し、リポジトリには入れない。
-- 正解は段落単位が多く、表と新聞は読み順の違いで CER が大きくなる。
-- 1600px は調整用ページで選んだ。2048px は韓国語などがさらに良くなるが、最大メモリが約 500MB になる。
-  800px 以下は速いが、読み落としが激増する。
+CER including reading order, without spaces (lower is better):
 
-## 定常処理（900×620 の 4 ページを 3 周）
+| | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| v5 | 52.6% | 37.5% | 18.5% | 29.8% |
 
-| 構成 | スレッド | p50 / p95 | 検出 p50 | 認識 p50 | 最大 RSS |
+The second table is much worse because tables and newspapers are often read in
+another order than the reference, which is mostly written by paragraph.
+
+Japanese print from the 1870s to the 1940s (21 tuning pages, old character forms
+counted as equal to the new ones): CER 41.0% with v5, 24.5% with v6. These pages
+were used for tuning, so expect worse results elsewhere.
+
+`pdf-text` on 199 pages of Japanese safety data sheets returned 99.1% of the
+characters, with a warning on 5 pages.
+
+## Synthetic pages
+
+100 generated test pages, 25 per language:
+
+| | ja | zh-Hans | zh-Hant | ko | Mean |
 |---|---|---|---|---|---|
-| v5 | 1 | 745 / 876 ms | 363 ms | 382 ms | 135 MB |
-| v5 | 4 | 266 / 301 ms | 155 ms | 111 ms | 191 MB |
-| v6 small | 1 | 769 / 845 ms | 489 ms | 277 ms | 149 MB |
-| v6 small | 4 | 277 / 293 ms | 185 ms | 91 ms | 211 MB |
+| Predecessor | 8.58% | 9.03% | 8.09% | 7.59% | 8.32% |
+| RapidOCR, same v5 models | 9.12% | 8.24% | 7.41% | 7.11% | 7.97% |
+| v5 | 6.66% | 4.21% | 3.30% | 2.03% | 4.05% |
+| v6 | 3.66% | 3.46% | 3.30% | 2.06% | 3.12% |
 
-目標の p50 220ms と最大 RSS 160MB は、4 スレッドでは未達。行は 1 行ずつ並列に認識し、バッチ化はしていない。
+## Fixed sample pages
 
-## 起動から出力まで（秒、5 回の中央値）
+One small page per row, from `tests/fixtures`. This is a regression check, not
+evidence of accuracy.
 
-| ページ | 旧版 | v5 | v6 small |
-|---|---|---|---|
-| ja | 0.35 | 0.35 | 0.35 |
-| zh-Hans | 0.29 | 0.33 | 0.34 |
-| zh-Hant | 0.29 | 0.32 | 0.34 |
-| ko | 0.28 | 0.31 | 0.35 |
-| 混在 | 0.33 | 0.48 | 0.49 |
-
-混在は認識モデルを 2 つ使う。大きな実資料では 1 ページ約 2.3 秒（旧版 1.4 秒）。
-
-## 固定ページの CER
-
-| ページ | 旧版 | v5 | v6 small |
+| Page | Predecessor | v5 | v6 |
 |---|---|---|---|
 | ja | 15.12% | 9.30% | 6.98% |
 | zh-Hans | 9.76% | 3.66% | 3.66% |
 | zh-Hant | 5.06% | 5.06% | 3.80% |
 | ko | 9.41% | 8.24% | 9.41% |
-| 混在 | 21.28% | 3.19% | 3.19% |
+| mixed (`--lang auto`) | 21.28% | 3.19% | 3.19% |
 
-JPEG 圧縮の影響は [phase5-report.md](phase5-report.md)（空白の復元と入力サイズ変更の前の値）。
+The predecessor reads the mixed page with its general model, which has no Hangul.
+
+The same pages after JPEG compression:
+
+| Quality | Models | ja | zh-Hans | zh-Hant | ko | Mean |
+|---|---|---|---|---|---|---|
+| 75 | v5 | 13.95% | 10.98% | 5.06% | 8.24% | 9.56% |
+| 75 | v6 | 8.14% | 3.66% | 3.80% | 10.59% | 6.55% |
+| 50 | v5 | 16.28% | 9.76% | 6.33% | 9.41% | 10.44% |
+| 50 | v6 | 8.14% | 4.88% | 3.80% | 9.41% | 6.56% |
+
+## Time and memory
+
+Models loaded, four 900x620 pages, three rounds:
+
+| Models | Threads | p50 / p95 | Detection p50 | Recognition p50 | Peak memory |
+|---|---|---|---|---|---|
+| v5 | 1 | 745 / 876 ms | 363 ms | 382 ms | 135 MB |
+| v5 | 4 | 266 / 301 ms | 155 ms | 111 ms | 191 MB |
+| v6 | 1 | 769 / 845 ms | 489 ms | 277 ms | 149 MB |
+| v6 | 4 | 277 / 293 ms | 185 ms | 91 ms | 211 MB |
+
+From start to output, including model loading, median of five runs in seconds:
+
+| Page | Predecessor | v5 | v6 |
+|---|---|---|---|
+| ja | 0.35 | 0.35 | 0.35 |
+| zh-Hans | 0.29 | 0.33 | 0.34 |
+| zh-Hant | 0.29 | 0.32 | 0.34 |
+| ko | 0.28 | 0.31 | 0.35 |
+| mixed | 0.33 | 0.48 | 0.49 |
+
+Large real scans take about 2.3 s per page (predecessor: 1.4 s). The detector
+input is limited to 1600 px. On tuning pages, 2048 px found more text but needed
+about 500 MB, and 800 px or less lost much more text.
+
+## Repeat the measurements
+
+Generated pages need Pillow and the Noto CJK fonts.
+
+```sh
+scripts/fetch-models.sh
+cargo build --release
+python3 scripts/make-eval.py out/eval
+python3 scripts/evaluate.py out/eval/test --manifest models/local.toml
+cargo run --release --example bench -- models/local.toml ja=tests/fixtures/pages/ja.png
+```
+
+Choose settings on `out/eval/dev` and report on `out/eval/test`. `evaluate.py`
+also scores your own pages, prints only totals, and can run the predecessor or
+RapidOCR with `--engine`.

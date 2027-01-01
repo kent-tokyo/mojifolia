@@ -1,0 +1,85 @@
+# Command line
+
+Results go to stdout, warnings and status to stderr. No command uses the network.
+
+## `mojifolia recognize`
+
+Read one PNG, JPEG or WebP image.
+
+```sh
+mojifolia recognize page.png --models models/local.toml --lang ja
+```
+
+| Option | Values | Default | Effect |
+|---|---|---|---|
+| `--models` | path | required | [Model manifest](models.md) |
+| `--lang` | `ja`, `zh-Hans`, `zh-Hant`, `ko`, `auto` | `auto` | Language of the page. Name it if you know it |
+| `--format` | `text`, `json`, `csv` | `text` | `json` is described in [json.md](json.md). `csv` writes only tables and turns on `--tables` |
+| `--text` | `all`, `body`, `annotated` | `all` | For `--format text`: every line; without ruby and margin notes; or with ruby in double angle brackets after its base text |
+| `--orient` | | off | Turn pages that are rotated by 90, 180 or 270 degrees |
+| `--deskew` | | off | Order the lines of a tilted page along the text angle |
+| `--tables` | | off | Find tables (experimental) |
+| `--review` | | off | Flag unsure characters and suggest look-alikes. Visible in JSON only |
+
+Several tables in one CSV output are separated by an empty line. Cell text is
+written as recognized. A spreadsheet may run a value that starts with `=`, `+`,
+`-` or `@` as a formula, so be careful with pages you do not trust.
+
+## `mojifolia pdf`
+
+Make a searchable PDF (experimental) from images, or add text to a scanned PDF.
+
+```sh
+mojifolia pdf scan1.png scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
+mojifolia pdf scanned.pdf --models models/local-v6.toml --lang ja --output out.pdf
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `--output` | required | New file. An existing file is never overwritten |
+| `--dpi` | `150` | Resolution of the input images, which sets the page size. Not used for PDF input |
+
+`--models`, `--lang`, `--orient` and `--deskew` work as above. Pass either images
+or one PDF, not both.
+
+In a PDF, only pages that consist of a single upright image get text. The image
+must be JPEG, Flate or uncompressed, in RGB or grey. Pages that already have text
+are kept as they are. Other pages, including CCITT and JBIG2 scans, are kept and
+reported as `unsupported` on stderr. That does not change the exit code.
+
+## `mojifolia pdf-text`
+
+Print the text already stored in a PDF. It needs no model.
+
+```sh
+mojifolia pdf-text document.pdf
+```
+
+- Pages are separated by a form feed (U+000C).
+- Text comes in the order in which the PDF draws it, which is not always the
+  reading order. Line breaks depend on how the PDF was made: a PDF written by
+  `mojifolia pdf` comes out as one line per page.
+- A warning on stderr names pages with no text, and pages whose characters
+  cannot be mapped reliably. Use `recognize` or `pdf` on those.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. This includes blank pages and pages where some or all lines failed: check the `status` line on stderr or `status` in the JSON |
+| 2 | Wrong usage |
+| 3 | Input cannot be read or decoded, is over a limit, or is an unsupported PDF; or a file cannot be written |
+| 4 | Problem with the manifest, a model, a dictionary, or a language without a model |
+| 5 | Inference failed, or a PDF is damaged |
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Input file | 50 MiB |
+| Image side | 10,000 px |
+| Image area | 40 million px |
+| Lines per page | 2,000 |
+| Pages per PDF | 500 |
+
+Library users can change all but the page count with `Options::with_limits`.

@@ -28,7 +28,7 @@ python3 scripts/make-eval.py out/eval && python3 scripts/evaluate.py out/eval/te
 | ko | 25 | 7.59% | 2.03% | 41 | 85.3% | 97.3% |
 | 混在（固定 1 ページ、CER） | 1 | 21.28% | 3.19% | – | – | – |
 
-速度は [benchmarks.md](benchmarks.md)。未対応: 注音、韓国語中の漢字、手書き、文字入り PDF からの本文取り出し。
+速度は [benchmarks.md](../benchmarks.md)。未対応: 注音、韓国語中の漢字、手書き、文字入り PDF からの本文取り出し。
 
 ## 4. 最も悪いもの
 

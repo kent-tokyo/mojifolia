@@ -1,0 +1,57 @@
+# Design
+
+## How a page is processed
+
+1. **Decode.** The size is checked before memory is allocated. Transparency is
+   placed on white.
+2. **Orient** (`--orient`). A classifier picks a quarter turn. When it is unsure
+   the page is kept.
+3. **Detect.** A text detector gives one box per line.
+4. **Recognize.** Lines are read in parallel. Vertical lines are turned first.
+   Spaces may be restored, and Japanese character forms are preferred for `ja`.
+5. **Order.** Columns, headings, margin notes, vertical text and ruby are worked
+   out from box geometry alone. With `--deskew` this is done along the text angle.
+6. **Tables and review**, only on request.
+7. **Write** text, JSON, CSV or PDF from the same `Page`.
+
+## Source layout
+
+| File | Responsibility |
+|---|---|
+| `src/document.rs`, `geometry.rs`, `error.rs`, `language.rs` | Public data types, coordinates, errors |
+| `src/source.rs` | Builds a `Page` from recognized lines, without any model |
+| `src/layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
+| `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
+| `src/engine.rs` | Runs the steps above |
+| `src/pdf.rs` | Text layer, scanned PDF input, stored text |
+| `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
+
+## Decisions
+
+- **Nothing is dropped silently.** A detected line stays in the output even if it
+  was not recognized. A blank page and a failed page are different states.
+- **Recognized text is not corrected.** Suggestions go to `candidates` and
+  `flags`. Numbers and units are never rewritten. The exceptions are listed in
+  [json.md](json.md#line).
+- **Estimates are marked.** Character positions come from the time axis of the
+  recognizer, so they carry `estimated: true`.
+- **Coordinates refer to the input image**, whatever was done to the page.
+- **Output is deterministic.** Ties in the reading order are broken by position.
+- **No hidden fallback.** A language without a model is an error.
+- **No recognized text in errors**, so that logs stay free of document content.
+- **No engine types in the public API.** RTen can be replaced without breaking
+  users.
+
+## Why not upstream ocrs
+
+[ocrs](https://github.com/robertknight/ocrs) was checked first, at commit
+`8ac950d` (0.14.0). Its public API cannot run PaddleOCR models:
+
+- detection and recognition expect one grey channel, the models need three
+- detection expects a fixed input size
+- the alphabet is a string with one `char` per label, while PaddleOCR
+  dictionaries have labels of several code points
+- box post-processing is made for words and has no DB unclip step
+
+`tools/compare` reproduces this. mojifolia therefore connects to RTen directly.
+The box extraction follows the approach of ocrs, see [NOTICE](../NOTICE).

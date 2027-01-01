@@ -1,0 +1,73 @@
+# Models
+
+Models are not part of the crate or the repository. `scripts/fetch-models.sh`
+downloads PaddleOCR models (Apache-2.0) from fixed revisions of the official
+[PaddlePaddle repositories](https://huggingface.co/PaddlePaddle) on Hugging Face
+and checks their SHA-256. It needs `curl` and `python3`.
+
+```sh
+scripts/fetch-models.sh            # into models/
+scripts/fetch-models.sh some/dir   # elsewhere; put the manifest there too
+```
+
+## Which manifest
+
+| | `models/local.toml` | `models/local-v6.toml` |
+|---|---|---|
+| Detection | PP-OCRv5_mobile_det | PP-OCRv6_small_det |
+| `ja`, `zh-Hans`, `zh-Hant` | PP-OCRv5_mobile_rec | PP-OCRv6_small_rec |
+| `ko` | korean_PP-OCRv5_mobile_rec | korean_PP-OCRv5_mobile_rec |
+| `--orient` | PP-LCNet_x1_0_doc_ori | PP-LCNet_x1_0_doc_ori |
+
+Use `local-v6.toml` for JPEG scans and for old Japanese print. `local.toml` has
+been measured on more real documents. See [benchmarks.md](benchmarks.md).
+
+## What the models cannot read
+
+- The Korean model has no Han characters and no kana. The general models have
+  almost no Hangul. A line that mixes Hangul and Han is never read completely.
+- No model has Bopomofo (zhuyin).
+- Two characters common in Japanese documents, U+FA11 (a variant of *saki*, used
+  in names) and U+338E (the square `mg` sign), are in no dictionary.
+- Handwriting is not supported.
+
+With `--lang auto`, every line is read by the general model, and lines without
+kana also by the Korean model. The script of the result decides which is kept.
+Scores are not compared. A line with only Han characters is reported as `und`.
+
+## Manifest
+
+A manifest is a TOML file with `schema_version = 1`. Paths are relative to the
+manifest. Every file must exist, and its SHA-256 is checked when it is loaded.
+Unknown keys are errors. Take `models/local.toml` as a template.
+
+| Section | Keys |
+|---|---|
+| all | `id`, `path`, `sha256`, `license`, `source`, `revision` |
+| `[detection]` | `channel_order` (`bgr` or `rgb`), `mean`, `std`, `max_side`, `threshold`, `box_threshold`, `unclip_ratio` |
+| `[orientation]` | optional, only needed for `--orient` |
+| `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `languages` |
+
+- `max_side` is the longest image side in pixels given to the detector. A larger
+  value finds more small text and needs more time and memory.
+- `space_threshold` restores a space when the model gives it at least this
+  probability. Without the key nothing is restored.
+- Each language may be listed by one recognizer only. A language without a
+  recognizer is an error. There is no silent fallback to another one.
+- The dictionary has one label per line. Its length must match the model output,
+  so a wrong dictionary is rejected.
+
+## Offline install
+
+On a machine with network access, in a clone of the repository:
+
+```sh
+scripts/fetch-models.sh
+mkdir -p .cargo && cargo vendor vendor > .cargo/config.toml
+```
+
+Copy the directory to the offline machine, which needs Rust 1.94 or later:
+
+```sh
+cargo build --release --offline
+```

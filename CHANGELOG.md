@@ -11,6 +11,8 @@ version may contain breaking changes.
   without a file system.
 - `web/` and `scripts/build-web.sh` build an npm package for browsers and Node
   with the WebAssembly module and the PP-OCRv6 small models.
+- Experimental handwriting support: `models/local-handwriting.toml`,
+  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
 
 ### Changed
 

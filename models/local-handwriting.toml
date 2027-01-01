@@ -1,0 +1,59 @@
+# Experimental, for handwriting. Get the models with
+# scripts/fetch-models.sh --handwriting
+schema_version = 1
+
+[detection]
+id = "PP-OCRv6_small_det"
+path = "PP-OCRv6_small_det_onnx/inference.onnx"
+sha256 = "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx"
+revision = "28fe5895c24fd108c19eb3e8479f4ab385fbfc62"
+channel_order = "bgr"
+mean = [0.485, 0.456, 0.406]
+std = [0.229, 0.224, 0.225]
+max_side = 1600
+threshold = 0.2
+box_threshold = 0.45
+unclip_ratio = 1.4
+
+[orientation]
+id = "PP-LCNet_x1_0_doc_ori"
+path = "PP-LCNet_x1_0_doc_ori_onnx/inference.onnx"
+sha256 = "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx"
+revision = "7330ab7039123e46af2dc03154b9969aa412c61d"
+
+[recognizers.general]
+id = "PP-OCRv6_medium_rec"
+path = "PP-OCRv6_medium_rec_onnx/inference.onnx"
+sha256 = "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx"
+revision = "50c7eacafc52fa7bcf4194e8cd08e46f8558504b"
+channel_order = "bgr"
+dict_path = "PP-OCRv6_medium_rec_onnx/dict.txt"
+dict_sha256 = "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+height = 48
+min_width = 320
+append_space = true
+space_threshold = 0.005
+thicken_below = 5.0
+languages = ["ja", "zh-Hans", "zh-Hant"]
+
+[recognizers.korean]
+id = "korean-handwriting-rec"
+path = "korean_handwriting_rec/inference.onnx"
+sha256 = "30b50029ba534c22ee34b4a250f7cd79b6a74ff1439e6487835520710fbb314b"
+license = "Apache-2.0"
+source = "https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec"
+revision = "5daa70e3889a5bc4a6294ca47c584d387d00b654"
+channel_order = "bgr"
+dict_path = "korean_handwriting_rec/dict.txt"
+dict_sha256 = "94fc752de57272187764adaee70f02370ab6567feb9ea8ca0a03270835c707b1"
+height = 48
+min_width = 320
+append_space = true
+space_threshold = 0.005
+languages = ["ko"]

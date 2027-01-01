@@ -94,6 +94,9 @@ pub(crate) struct RecognizerSpec {
     /// Restore a space where blank wins but the space class is above this
     /// probability. Off when absent.
     pub space_threshold: Option<f32>,
+    /// Thicken a line whose strokes are thinner than this many pixels at twice
+    /// the input height. For handwriting. Off when absent.
+    pub thicken_below: Option<f32>,
     pub languages: Vec<Language>,
 }
 

@@ -36,6 +36,7 @@ dict_sha256 = "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b"
 height = 48
 min_width = 320
 append_space = true
+space_threshold = 0.005
 languages = ["ja", "zh-Hans", "zh-Hant"]
 
 [recognizers.korean]
@@ -51,4 +52,5 @@ dict_sha256 = "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7"
 height = 48
 min_width = 320
 append_space = true
+space_threshold = 0.005
 languages = ["ko"]

@@ -1,5 +1,11 @@
 //! Greedy CTC decoding. Class 0 is blank.
+//!
+//! The PaddleOCR recognizers often give a space a small but clear probability
+//! while blank still wins the time step, so plain greedy decoding drops most
+//! spaces between words. With a space threshold, such a space is restored
+//! where written text can have one.
 
+use crate::cjk::is_hangul;
 use crate::Error;
 
 #[derive(Debug, PartialEq)]
@@ -8,6 +14,9 @@ pub(crate) struct Label<'a> {
     /// First time step of the label.
     pub step: usize,
     pub score: f32,
+    /// A space taken from the blank steps; its score is not a confidence in
+    /// the reading and is left out of line scores.
+    pub restored: bool,
 }
 
 /// `probs` holds `steps * classes` probabilities, row per time step.
@@ -16,6 +25,7 @@ pub(crate) fn decode<'a>(
     classes: usize,
     dictionary: &'a [String],
     append_space: bool,
+    space_threshold: Option<f32>,
 ) -> Result<Vec<Label<'a>>, Error> {
     if classes != dictionary.len() + 1 + usize::from(append_space) {
         return Err(Error::DictionaryMismatch {
@@ -25,6 +35,8 @@ pub(crate) fn decode<'a>(
     }
     let mut out = Vec::new();
     let mut previous = 0;
+    // First blank step since the last label where a space was likely enough.
+    let mut weak: Option<(usize, f32)> = None;
     for (step, row) in probs.chunks_exact(classes).enumerate() {
         let mut best = (0, f32::MIN);
         for (class, &p) in row.iter().enumerate() {
@@ -38,11 +50,45 @@ pub(crate) fn decode<'a>(
         let (class, score) = best;
         if class != 0 && class != previous {
             let text = dictionary.get(class - 1).map_or(" ", String::as_str);
-            out.push(Label { text, step, score });
+            let last = out.last().map(|l: &Label| l.text);
+            if let (Some((at, p)), Some(last)) = (weak.take(), last) {
+                if may_space(last, text) {
+                    out.push(Label {
+                        text: " ",
+                        step: at,
+                        score: p,
+                        restored: true,
+                    });
+                }
+            }
+            out.push(Label {
+                text,
+                step,
+                score,
+                restored: false,
+            });
+        } else if class == 0 && append_space && weak.is_none() {
+            let space = row[classes - 1];
+            if space_threshold.is_some_and(|t| space > t) {
+                weak = Some((step, space));
+            }
         }
         previous = class;
     }
     Ok(out)
+}
+
+/// Chinese and Japanese put no spaces between their own characters, so a
+/// space is only restored next to Latin letters and digits, or between Hangul.
+fn may_space(before: &str, after: &str) -> bool {
+    let latin = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '%');
+    let hangul = |s: &str| s.chars().all(is_hangul);
+    // Signs, ranges and codes ("-20", "AB-012") are written closed up.
+    let joins = |s: &str| matches!(s, "-" | "−" | "/");
+    if before == " " || after == " " || joins(before) || joins(after) {
+        return false;
+    }
+    latin(before) || latin(after) || (hangul(before) && hangul(after))
 }
 
 #[cfg(test)]
@@ -64,7 +110,7 @@ mod tests {
     fn collapses_repeats_and_keeps_doubles_separated_by_blank() {
         let dict = dict();
         let probs = one_hot(&[0, 1, 1, 0, 1, 4, 4, 2, 3, 0], 5);
-        let labels = decode(&probs, 5, &dict, true).unwrap();
+        let labels = decode(&probs, 5, &dict, true, None).unwrap();
         let text: String = labels.iter().map(|l| l.text).collect();
         assert_eq!(text, "ーー 🇯🇵\u{3000}");
         assert_eq!(labels[1].step, 4);
@@ -73,7 +119,25 @@ mod tests {
     #[test]
     fn rejects_wrong_dictionary_size_and_nan() {
         let dict = dict();
-        assert!(decode(&[0.0; 5], 5, &dict, false).is_err());
-        assert!(decode(&[f32::NAN; 5], 5, &dict, true).is_err());
+        assert!(decode(&[0.0; 5], 5, &dict, false, None).is_err());
+        assert!(decode(&[f32::NAN; 5], 5, &dict, true, None).is_err());
+    }
+
+    #[test]
+    fn restores_a_likely_space_only_where_text_can_have_one() {
+        let dict = ["A", "の", "값"].map(String::from).to_vec();
+        // Blank wins the middle step, with some probability of a space.
+        let read = |a: usize, b: usize, threshold| {
+            let mut probs = one_hot(&[a, 0, b], 5);
+            probs[5] = 0.99;
+            probs[9] = 0.01;
+            let labels = decode(&probs, 5, &dict, true, threshold).unwrap();
+            labels.iter().map(|l| l.text).collect::<String>()
+        };
+        assert_eq!(read(1, 2, Some(0.005)), "A の");
+        assert_eq!(read(2, 2, Some(0.005)), "のの");
+        assert_eq!(read(3, 3, Some(0.005)), "값 값");
+        assert_eq!(read(1, 2, Some(0.05)), "Aの");
+        assert_eq!(read(1, 2, None), "Aの");
     }
 }

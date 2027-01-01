@@ -54,7 +54,13 @@ impl Recognizer {
             ));
         };
         let probs = output.to_vec();
-        let labels = ctc::decode(&probs, classes, &self.dictionary, self.spec.append_space)?;
+        let labels = ctc::decode(
+            &probs,
+            classes,
+            &self.dictionary,
+            self.spec.append_space,
+            self.spec.space_threshold,
+        )?;
 
         // Character positions are estimated from CTC time steps.
         let x_of =
@@ -76,11 +82,15 @@ impl Recognizer {
                     quad.at(left, 1.0),
                 ]),
                 estimated: true,
-                score: Some(label.score),
+                score: (!label.restored).then_some(label.score),
             });
         }
-        let score = (!labels.is_empty())
-            .then(|| labels.iter().map(|l| l.score).sum::<f32>() / labels.len() as f32);
+        let read: Vec<f32> = labels
+            .iter()
+            .filter(|l| !l.restored)
+            .map(|l| l.score)
+            .collect();
+        let score = (!read.is_empty()).then(|| read.iter().sum::<f32>() / read.len() as f32);
         Ok(Reading {
             text,
             chars,

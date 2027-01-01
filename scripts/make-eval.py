@@ -12,6 +12,7 @@ import json
 import math
 import pathlib
 import random
+import re
 import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -71,10 +72,16 @@ def page(lang, split, n):
     image = Image.new("RGB", (1000, 120 + gap * count), "white")
     draw = ImageDraw.Draw(image)
     ink = rng.randint(0, 60)
+    tight = lang != "ko" and n % 2 == 1
     lines = []
     for i, template in enumerate(rng.sample(pool, count)):
         code = f"{rng.choice('ABKXZ')}{rng.choice('BCDFT')}-{rng.randint(10, 999)}"
         text = template.format(n=rng.randint(2, 28), m=rng.randint(1, 9), c=code)
+        # Japanese and Chinese are often set without spaces around Latin text
+        # and numbers. Every other page does that, so that restoring spaces
+        # is also checked for inserting ones that are not there.
+        if tight:
+            text = re.sub(r"(?<=[^\x00-\x7f]) (?=[\x21-\x7e])|(?<=[\x21-\x7e]) (?=[^\x00-\x7f])", "", text)
         origin = (rng.randint(50, 90), 60 + i * gap)
         draw.text(origin, text, font=font, fill=(ink, ink, ink))
         lines.append((text, draw.textbbox(origin, text, font=font)))
@@ -102,7 +109,7 @@ def page(lang, split, n):
         buffer = io.BytesIO()
         image.save(buffer, "JPEG", quality=rng.randint(50, 80))
         image = Image.open(buffer).convert("RGB")
-    truth = {"language": lang, "degradation": kind,
+    truth = {"language": lang, "degradation": kind, "tight": tight,
              "lines": [{"text": t, "box": list(b)} for t, b in lines]}
     return image, truth
 

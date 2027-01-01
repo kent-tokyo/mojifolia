@@ -91,6 +91,9 @@ pub(crate) struct RecognizerSpec {
     pub height: usize,
     pub min_width: usize,
     pub append_space: bool,
+    /// Restore a space where blank wins but the space class is above this
+    /// probability. Off when absent.
+    pub space_threshold: Option<f32>,
     pub languages: Vec<Language>,
 }
 

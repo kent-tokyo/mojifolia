@@ -1,6 +1,6 @@
 use rten_tensor::prelude::*;
 
-use super::{ctc, load, run, RgbImage};
+use super::{ctc, load, run, stroke, RgbImage};
 use crate::models::RecognizerSpec;
 use crate::{CharSpan, Error, Quad};
 
@@ -45,15 +45,26 @@ impl Recognizer {
         let natural = (height as f64 * quad.width() / quad.height().max(1.0)).ceil() as usize;
         let width = natural.clamp(1, max_width);
         let padded = width.max(self.spec.min_width.min(max_width));
-        let input = image.crop(
-            quad,
-            width,
-            height,
-            padded,
-            self.spec.channel_order,
-            [0.5; 3],
-            [0.5; 3],
-        );
+        let crop = |scale: usize| {
+            image.crop(
+                quad,
+                width * scale,
+                height * scale,
+                padded * scale,
+                self.spec.channel_order,
+                [0.5; 3],
+                [0.5; 3],
+            )
+        };
+        let input = self
+            .spec
+            .thicken_below
+            .and_then(|limit| {
+                let large = crop(2);
+                stroke::is_thin(&large, width * 2, limit)
+                    .then(|| stroke::thicken_and_halve(&large, width * 2))
+            })
+            .unwrap_or_else(|| crop(1));
         let output = run(&self.model, input)?;
         let &[1, steps, classes] = output.shape() else {
             return Err(Error::UnsupportedModel(

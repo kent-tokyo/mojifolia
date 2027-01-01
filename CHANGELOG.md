@@ -8,6 +8,8 @@ version may contain breaking changes.
 ### Added
 
 - `build_page_with_rules`, which also takes the drawn rules of the page.
+- Experimental handwriting support: `models/local-handwriting.toml`,
+  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
 
 ### Changed
 

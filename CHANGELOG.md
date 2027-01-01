@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
-## Unreleased
+## 0.2.0 - 2027-01-01
 
 ### Added
 
@@ -52,6 +52,11 @@ version may contain breaking changes.
 - The manifests pad short Japanese and Chinese lines less (`min_width = 48`),
   which saves about 6% more time on real pages. The text of some lines differs
   from before, with about the same accuracy.
+
+### Known limits
+
+- Handwriting support is experimental. Bopomofo is not read.
+- Tables, newspapers and old Japanese print are still weak.
 
 ## 0.1.0 - 2027-01-01
 

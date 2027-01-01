@@ -29,7 +29,7 @@ cargo install mojifolia
 `curl` と `python3` が必要です。ネットワークを使うのはこの手順だけです。
 
 ```sh
-base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.1.0
+base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.2.0
 mkdir -p models
 curl -fL -o fetch-models.sh "$base/scripts/fetch-models.sh"
 curl -fL -o models/local.toml "$base/models/local.toml"

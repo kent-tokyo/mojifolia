@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "image",
@@ -630,14 +630,14 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-capi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mojifolia",
 ]
 
 [[package]]
 name = "mojifolia-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mojifolia",
  "rmcp",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mojifolia",
  "pyo3",

@@ -83,6 +83,9 @@ impl Options {
     }
 }
 
+/// Largest page for which the recognizers load during detection.
+const LOAD_BESIDE_PIXELS: u64 = 2_000_000;
+
 /// Readings that a dash is mistaken for.
 const DASH_LOOKALIKES: [&str; 10] = ["一", "1", "I", "l", "|", "ー", "—", "–", "−", "－"];
 
@@ -192,18 +195,22 @@ pub(crate) fn decode_rgb(bytes: &[u8], limits: Limits) -> Result<(u32, u32, Vec<
         .into_dimensions()
         .map_err(|e| Error::ImageDecode(e.to_string()))?;
     check_size(width, height, limits)?;
-    let rgba = reader()?
+    let decoded = reader()?
         .decode()
-        .map_err(|e| Error::ImageDecode(e.to_string()))?
-        .into_rgba8();
-    // Composite transparency over white paper.
-    let rgb = rgba
-        .pixels()
-        .flat_map(|p| {
-            let a = u32::from(p[3]);
-            [0, 1, 2].map(|c| ((u32::from(p[c]) * a + 255 * (255 - a)) / 255) as u8)
-        })
-        .collect();
+        .map_err(|e| Error::ImageDecode(e.to_string()))?;
+    let rgb = if decoded.color().has_alpha() {
+        // Composite transparency over white paper.
+        decoded
+            .into_rgba8()
+            .pixels()
+            .flat_map(|p| {
+                let a = u32::from(p[3]);
+                [0, 1, 2].map(|c| ((u32::from(p[c]) * a + 255 * (255 - a)) / 255) as u8)
+            })
+            .collect()
+    } else {
+        decoded.into_rgb8().into_raw()
+    };
     Ok((width, height, rgb))
 }
 
@@ -341,18 +348,31 @@ impl Engine {
             width: *w,
             height: *h,
         });
-        let detection = self.detector.detect(image, options.limits.max_lines)?;
-        timings.detection = since(start);
-        let start = clock();
-
-        // Load before the lines run in parallel, so no model is loaded twice.
-        // A load error is reported by the line that needs the model.
-        if !detection.quads.is_empty() {
+        // Load the recognizers before the lines run in parallel, so no model
+        // is loaded twice. A load error is reported by the line that needs the
+        // model.
+        let load = || {
             let _ = primary.get();
             if let (true, Some(slot)) = (auto, korean) {
                 let _ = slot.get();
             }
-        }
+        };
+        // On a small page, loading takes a visible share of the time, so it
+        // runs beside the detector. A large page keeps them apart, which keeps
+        // the peak memory down.
+        let detect = || self.detector.detect(image, options.limits.max_lines);
+        let detection = if u64::from(width) * u64::from(height) <= LOAD_BESIDE_PIXELS {
+            rten::thread_pool().run(|| rayon::join(detect, load)).0?
+        } else {
+            let detection = detect()?;
+            if !detection.quads.is_empty() {
+                load();
+            }
+            detection
+        };
+        timings.detection = since(start);
+        let start = clock();
+
         let read_line = |quad: Quad| -> Result<LineOutput, Error> {
             let mut warnings = Vec::new();
             let mut used = Vec::new();

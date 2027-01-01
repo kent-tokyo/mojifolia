@@ -1,5 +1,6 @@
 //! DB text detection: one box per text line.
 
+use rayon::prelude::*;
 use rten_imageproc::{find_contours, min_area_rect, simplify_polygon, RetrievalMode};
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
@@ -87,26 +88,31 @@ impl Detector {
 /// distance `area * ratio / perimeter`.
 fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<Quad> {
     let mask = probs.map(|p| *p > spec.threshold);
-    find_contours(mask.view(), RetrievalMode::External)
+    let contours: Vec<_> = find_contours(mask.view(), RetrievalMode::External)
         .iter()
-        .filter_map(|poly| {
-            let points: Vec<_> = poly.iter().map(|p| p.to_f32()).collect();
-            if mean_inside(probs, &points) < spec.box_threshold {
-                return None;
-            }
-            let mut rect = min_area_rect(&simplify_polygon(&points, 1.0))?;
-            let (w, h) = (rect.width(), rect.height());
-            if f64::from(w.min(h)) < MIN_BOX_SIDE {
-                return None;
-            }
-            let grow = w * h * spec.unclip_ratio / (2.0 * (w + h));
-            rect.resize(w + 2.0 * grow, h + 2.0 * grow);
-            Some(upright(rect.corners().map(|p| Point {
-                x: f64::from(p.x),
-                y: f64::from(p.y),
-            })))
-        })
-        .collect()
+        .map(|poly| poly.iter().map(|p| p.to_f32()).collect::<Vec<_>>())
+        .collect();
+    rten::thread_pool().run(|| {
+        contours
+            .par_iter()
+            .filter_map(|points| {
+                if mean_inside(probs, points) < spec.box_threshold {
+                    return None;
+                }
+                let mut rect = min_area_rect(&simplify_polygon(points, 1.0))?;
+                let (w, h) = (rect.width(), rect.height());
+                if f64::from(w.min(h)) < MIN_BOX_SIDE {
+                    return None;
+                }
+                let grow = w * h * spec.unclip_ratio / (2.0 * (w + h));
+                rect.resize(w + 2.0 * grow, h + 2.0 * grow);
+                Some(upright(rect.corners().map(|p| Point {
+                    x: f64::from(p.x),
+                    y: f64::from(p.y),
+                })))
+            })
+            .collect()
+    })
 }
 
 /// Mean probability over the pixels inside the polygon (even-odd rule).

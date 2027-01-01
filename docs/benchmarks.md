@@ -18,12 +18,14 @@ Share of characters found, ignoring order (higher is better):
 |---|---|---|---|---|
 | Predecessor | 38.3% | 85.5% | 81.3% | 85.3% |
 | v5 | 78.2% | 87.7% | 91.7% | 97.3% |
+| v6 | 88.4% | 90.5% | 94.9% | 97.9% |
 
 CER including reading order, without spaces (lower is better):
 
 | | ja | zh-Hans | zh-Hant | ko |
 |---|---|---|---|---|
 | v5 | 52.6% | 37.5% | 18.5% | 29.8% |
+| v6 | 41.4% | 31.6% | 15.4% | 29.2% |
 
 The second table is much worse because tables and newspapers are often read in
 another order than the reference, which is mostly written by paragraph.
@@ -91,9 +93,10 @@ From start to output, including model loading, median of five runs in seconds:
 | ko | 0.28 | 0.31 | 0.35 |
 | mixed | 0.33 | 0.48 | 0.49 |
 
-Large real scans take about 2.3 s per page (predecessor: 1.4 s). The detector
-input is limited to 1600 px. On tuning pages, 2048 px found more text but needed
-about 500 MB, and 800 px or less lost much more text.
+The median time per page of the real documents is 2.32 s with v5 and 2.0 s with
+v6. The predecessor takes about 1.4 s on large scans. The detector input is
+limited to 1600 px. On tuning pages, 2048 px found more text but needed about
+500 MB, and 800 px or less lost much more text.
 
 ## Repeat the measurements
 

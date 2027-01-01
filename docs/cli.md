@@ -7,7 +7,7 @@ Results go to stdout, warnings and status to stderr. No command uses the network
 Read one PNG, JPEG or WebP image.
 
 ```sh
-mojifolia recognize page.png --models models/local.toml --lang ja
+mojifolia recognize page.png --models models/local-v6.toml --lang ja
 ```
 
 | Option | Values | Default | Effect |

@@ -47,13 +47,13 @@ without network access, see
 
 ```sh
 # Text
-mojifolia recognize page.png --models models/local.toml --lang ja
+mojifolia recognize page.png --models models/local-v6.toml --lang ja
 
 # JSON with positions, reading order, status and scores
-mojifolia recognize page.png --models models/local.toml --lang ja --format json
+mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json
 
 # Tables as CSV (experimental)
-mojifolia recognize form.png --models models/local.toml --lang ko --format csv
+mojifolia recognize form.png --models models/local-v6.toml --lang ko --format csv
 
 # Searchable PDF from images or a scanned PDF (experimental)
 mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
@@ -81,7 +81,7 @@ use mojifolia::{Engine, Language, Options};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Load once and reuse: the engine keeps its models.
-    let engine = Engine::from_manifest("models/local.toml")?;
+    let engine = Engine::from_manifest("models/local-v6.toml")?;
     let options = Options::default().with_language(Language::Ja);
     let page = engine.recognize_bytes(&std::fs::read("page.png")?, &options)?;
     println!("{}", page.plain_text());
@@ -103,8 +103,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | Manifest | Use it for |
 |---|---|
-| `models/local.toml` | PP-OCRv5 mobile. Measured on more real documents |
-| `models/local-v6.toml` | PP-OCRv6 small. Better on JPEG scans and old Japanese print |
+| `models/local-v6.toml` | Recommended. PP-OCRv6 small, more accurate on real documents |
+| `models/local.toml` | PP-OCRv5 mobile. Slightly less memory |
 
 Both use the same PP-OCRv5 model for Korean. Files are checked against the
 SHA-256 in the manifest before loading. More in the
@@ -112,16 +112,16 @@ SHA-256 in the manifest before loading. More in the
 
 ## Accuracy
 
-Real scans of books, newspapers, forms and similar, with `local.toml`:
+Real scans of books, newspapers, forms and similar, with `local-v6.toml`:
 
 | | ja (69 pages) | zh-Hans (83) | zh-Hant (23) | ko (41) |
 |---|---|---|---|---|
-| Characters found, any order (higher is better) | 78.2% | 87.7% | 91.7% | 97.3% |
-| Character errors, including reading order (lower is better) | 52.6% | 37.5% | 18.5% | 29.8% |
+| Characters found, any order (higher is better) | 88.4% | 90.5% | 94.9% | 97.9% |
+| Character errors, including reading order (lower is better) | 41.4% | 31.6% | 15.4% | 29.2% |
 
 On 100 clean synthetic pages the average character error rate is 4.05% with
 `local.toml` and 3.12% with `local-v6.toml`. A small page takes about 0.3 s on
-four cores, a large scan about 2.3 s. Methods, comparisons and memory use are in
+four cores, a real scan about 2 s. Methods, comparisons and memory use are in
 the
 [benchmarks](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/benchmarks.md).
 

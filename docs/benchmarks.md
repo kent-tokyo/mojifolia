@@ -30,6 +30,13 @@ CER including reading order, without spaces (lower is better):
 The second table is much worse because tables and newspapers are often read in
 another order than the reference, which is mostly written by paragraph.
 
+After 0.1.0 the reading order changed. On the same pages, with the same v6
+recognition output and only the layout rebuilt, CER without spaces went from
+41.4% to 40.6% (ja), 31.6% to 30.4% (zh-Hans), 15.4% to 13.0% (zh-Hant) and
+28.8% to 25.7% (ko). Of the 216 pages, 30 got better, 14 worse and 172 stayed
+the same. This was scored with a newer script, so the last figure can differ a
+little from the table above.
+
 Japanese print from the 1870s to the 1940s (21 tuning pages, old character forms
 counted as equal to the new ones): CER 41.0% with v5, 24.5% with v6. These pages
 were used for tuning, so expect worse results elsewhere.
@@ -81,6 +88,8 @@ mojifolia, and its peak memory is 42 to 136 MB against 135 to 165 MB.
 Real documents (216 test pages). Tesseract's settings were `--psm 3` with the
 vertical model for `ja` and `zh-Hant`, `--psm 3` for `zh-Hans` and `--psm 6` for
 `ko`, chosen on 114 tuning pages.
+The v5 and v6 rows are from 0.1.0, before the reading order change noted under
+[Real documents](#real-documents).
 
 | Characters found, any order | ja | zh-Hans | zh-Hant | ko |
 |---|---|---|---|---|

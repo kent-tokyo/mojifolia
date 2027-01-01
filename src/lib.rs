@@ -47,7 +47,10 @@ pub use geometry::{Point, Quad, Transform};
 pub use language::Language;
 pub use layout::{Direction, Role};
 pub use review::Flag;
-pub use source::{add_tables, build_page, build_page_in, from_ocrs_cjk_json, RecognizedLine};
+pub use source::{
+    add_tables, build_page, build_page_in, build_page_with_rules, from_ocrs_cjk_json,
+    RecognizedLine,
+};
 pub use table::{find_rules, Cell, Rule, Rules, Table};
 
 #[cfg(feature = "inference")]

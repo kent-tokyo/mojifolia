@@ -142,3 +142,51 @@ fn skewed_page_keeps_rows_when_deskewed() {
     assert_eq!(p.plain_text(), "a\nb\nc");
     assert_eq!(p.lines[0].quad, lines[0].quad);
 }
+
+#[test]
+fn two_tables_side_by_side_are_read_one_after_the_other() {
+    let mut boxes = Vec::new();
+    let names: Vec<String> = (0..16)
+        .map(|i| format!("name{}", "x".repeat(i + 1)))
+        .collect();
+    for row in 0..8 {
+        let y = 100.0 + 40.0 * row as f64;
+        for (side, x) in [(0, 50.0), (1, 520.0)] {
+            boxes.push((x, y, 150.0, 30.0, names[side * 8 + row].as_str()));
+            boxes.push((x + 190.0, y, 80.0, 30.0, "12.5"));
+            boxes.push((x + 300.0, y, 80.0, 30.0, "7%"));
+        }
+    }
+    let text = page(&boxes).plain_text();
+    let first_of_right = text.find(&names[8]).unwrap();
+    assert!(text.find(&names[7]).unwrap() < first_of_right);
+    assert!(text.starts_with(&format!("{}\n12.5\n7%\n{}", names[0], names[1])));
+}
+
+#[test]
+fn a_ruled_table_is_read_cell_by_cell() {
+    use mojifolia::{build_page_with_rules, Rule, Rules, Transform};
+
+    // Two rows, two columns; the first cell of each row wraps.
+    let rule = |at, from, to| Rule { at, from, to };
+    let rules = Rules {
+        horizontal: [100.0, 200.0, 300.0]
+            .map(|y| rule(y, 100.0, 700.0))
+            .to_vec(),
+        vertical: [100.0, 400.0, 700.0]
+            .map(|x| rule(x, 100.0, 300.0))
+            .to_vec(),
+    };
+    let lines = [
+        (110.0, 110.0, "a1"),
+        (410.0, 120.0, "b"),
+        (110.0, 150.0, "a2"),
+        (110.0, 210.0, "c"),
+        (410.0, 220.0, "d"),
+    ]
+    .iter()
+    .map(|&(x, y, t)| line(x, y, 100.0, 30.0, t))
+    .collect();
+    let p = build_page_with_rules(1000, 1000, lines, Transform::IDENTITY, &rules);
+    assert_eq!(p.plain_text(), "a1\na2\nb\nc\nd");
+}

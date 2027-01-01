@@ -11,6 +11,8 @@ version may contain breaking changes.
   `Page::to_hocr`, `to_alto`, `to_tsv`, `to_page_xml`.
 - A comparison with Tesseract `fast` and `best` models in `scripts/evaluate.py`,
   and a guide for moving from Tesseract.
+- Experimental handwriting support: `models/local-handwriting.toml`,
+  `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
 
 ### Changed
 

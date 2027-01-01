@@ -30,11 +30,47 @@ needs slightly less memory. See [benchmarks.md](benchmarks.md).
 - No model has Bopomofo (zhuyin).
 - Two characters common in Japanese documents, U+FA11 (a variant of *saki*, used
   in names) and U+338E (the square `mg` sign), are in no dictionary.
-- Handwriting is not supported.
+- Handwriting is read poorly by the default manifests. See [Handwriting](#handwriting).
 
 With `--lang auto`, every line is read by the general model, and lines without
 kana also by the Korean model. The script of the result decides which is kept.
 Scores are not compared. A line with only Han characters is reported as `und`.
+
+## Handwriting
+
+Handwriting support is experimental. Use `models/local-handwriting.toml`:
+
+```sh
+scripts/fetch-models.sh --handwriting   # about 90 MB more
+mojifolia recognize memo.jpg --models models/local-handwriting.toml --lang ja
+```
+
+It keeps the detector of `local-v6.toml` and changes two recognizers:
+PP-OCRv6_medium_rec, and a Korean model further trained on handwriting,
+[korean-handwriting-rec](https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec).
+Both are marked Apache-2.0. The Korean model is a personal project trained on
+AI Hub data, which has its own terms, so check them before you use it. Thin pen
+strokes in Japanese and Chinese lines are thickened (`thicken_below`).
+
+Character error rate on pages that were not used to choose the settings, spaces
+ignored, lower is better:
+
+| Pages | `local-v6` | `local-handwriting` |
+|---|---|---|
+| Japanese, real: one short memo by 28 writers | 33.5% | 20.3% |
+| Korean, real: lines drawn from the pen strokes of one writer | 37.7% | 20.8% |
+| Simplified Chinese, real: CASIA-HWDB lines stacked into pages | 23.3% | 23.6% |
+
+The Chinese rate includes reading order errors from the uneven stacked lines.
+Ignoring order, 94.4% of the characters were found with `local-v6` and 95.9%
+with `local-handwriting`. Traditional Chinese was not measured on real
+handwriting. Free notes, tables and cursive writing were not measured enough to
+say anything. The test sets are small and narrow.
+
+Use the default manifests for print: on pages in handwriting-like fonts, the
+Korean handwriting model reads slightly worse than the printed one.
+`scripts/make-handwriting.py` makes such pages to notice regressions. Fonts are
+far easier than real handwriting.
 
 ## Manifest
 
@@ -47,10 +83,12 @@ Unknown keys are errors. Take `models/local.toml` as a template.
 | all | `id`, `path`, `sha256`, `license`, `source`, `revision` |
 | `[detection]` | `channel_order` (`bgr` or `rgb`), `mean`, `std`, `max_side`, `threshold`, `box_threshold`, `unclip_ratio` |
 | `[orientation]` | optional, only needed for `--orient` |
-| `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `languages` |
+| `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `thicken_below` (optional), `languages` |
 
 - `max_side` is the longest image side in pixels given to the detector. A larger
   value finds more small text and needs more time and memory.
+- `thicken_below` thickens a line whose strokes are thinner than this many
+  pixels at twice the input height. Without the key nothing is changed.
 - `space_threshold` restores a space when the model gives it at least this
   probability. Without the key nothing is restored.
 - Each language may be listed by one recognizer only. A language without a

@@ -134,7 +134,8 @@ the
 
 ## Known limits
 
-- Handwriting and Bopomofo are not supported.
+- Bopomofo is not supported. Handwriting is experimental and needs
+  `models/local-handwriting.toml`, see [handwriting](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/models.md#handwriting).
 - The Korean model cannot output Han characters.
 - Spaces between CJK and Latin text are not always restored.
 - Vertical text is tested only on small synthetic samples and gives a warning.

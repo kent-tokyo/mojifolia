@@ -54,6 +54,9 @@ const MIN_COLUMN_LINES: usize = 3;
 /// Detection boxes of half-size ruby measure up to about 0.7 of the base.
 const RUBY_SIZE: f64 = 0.75;
 
+/// Vertical pages with this many lines are ordered by paragraph.
+const DENSE_LINES: usize = 80;
+
 pub(crate) struct Item<'a> {
     pub quad: Quad,
     pub direction: Direction,
@@ -459,7 +462,110 @@ impl Page<'_> {
             }
             return;
         }
+        // A dense page set in columns, as a newspaper: tiers of different
+        // articles do not line up, so order the paragraphs instead.
+        if set.len() >= DENSE_LINES {
+            out.extend(self.blocks_vertical(&set, thickness));
+            return;
+        }
         out.extend(self.rows(&set, |r| (-r.r, -r.l, r.t)));
+    }
+
+    /// Group vertical lines into paragraphs and read a paragraph before those
+    /// below it and those to its left.
+    fn blocks_vertical(&self, set: &[usize], thickness: f64) -> Vec<usize> {
+        // Columns of one paragraph are close and start at about one height.
+        let (gap, top) = (0.8 * thickness, 1.5 * thickness);
+        let mut root: Vec<usize> = (0..set.len()).collect();
+        fn find(root: &mut [usize], mut i: usize) -> usize {
+            while root[i] != i {
+                root[i] = root[root[i]];
+                i = root[i];
+            }
+            i
+        }
+        for (i, &first) in set.iter().enumerate() {
+            let a = self.rects[first];
+            for (j, &second) in set.iter().enumerate().skip(i + 1) {
+                let b = self.rects[second];
+                let overlap = a.b.min(b.b) - a.t.max(b.t);
+                let dx = a.l.max(b.l) - a.r.min(b.r);
+                if dx <= gap && (a.t - b.t).abs() <= top && overlap >= 0.5 * a.h().min(b.h()) {
+                    let (x, y) = (find(&mut root, i), find(&mut root, j));
+                    root[x] = y;
+                }
+            }
+        }
+        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for (i, &line) in set.iter().enumerate() {
+            groups.entry(find(&mut root, i)).or_default().push(line);
+        }
+        let blocks: Vec<(Rect, Vec<usize>)> = groups
+            .into_values()
+            .map(|g| {
+                let mut r = self.rects[g[0]];
+                for &i in &g {
+                    let q = self.rects[i];
+                    r = Rect {
+                        l: r.l.min(q.l),
+                        t: r.t.min(q.t),
+                        r: r.r.max(q.r),
+                        b: r.b.max(q.b),
+                    };
+                }
+                (r, g)
+            })
+            .collect();
+        let n = blocks.len();
+        let x_overlap = |a: &Rect, b: &Rect| a.r.min(b.r) - a.l.max(b.l) > 0.3 * thickness;
+        let y_overlap = |a: &Rect, b: &Rect| a.b.min(b.b) - a.t.max(b.t) > 0.3 * thickness;
+        let center = |r: &Rect| ((r.l + r.r) / 2.0, (r.t + r.b) / 2.0);
+        let mut before = vec![Vec::new(); n];
+        let mut degree = vec![0usize; n];
+        for i in 0..n {
+            for j in 0..n {
+                if i == j {
+                    continue;
+                }
+                let (a, b) = (&blocks[i].0, &blocks[j].0);
+                let first = if x_overlap(a, b) {
+                    !y_overlap(a, b) && center(a).1 < center(b).1
+                } else if center(a).0 > center(b).0 {
+                    // Right of it, unless something below the other spans both.
+                    !blocks.iter().any(|(c, _)| {
+                        x_overlap(c, a)
+                            && x_overlap(c, b)
+                            && center(c).1 < center(a).1
+                            && center(c).1 > center(b).1
+                    }) && (y_overlap(a, b) || center(a).1 < center(b).1)
+                } else {
+                    false
+                };
+                if first {
+                    before[i].push(j);
+                    degree[j] += 1;
+                }
+            }
+        }
+        let mut done = vec![false; n];
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let key = |k: usize| (blocks[k].0.t - blocks[k].0.r, k);
+            let pick = (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
+                degree[a]
+                    .min(1)
+                    .cmp(&degree[b].min(1))
+                    .then(key(a).0.total_cmp(&key(b).0))
+                    .then(a.cmp(&b))
+            });
+            let Some(k) = pick else { break };
+            done[k] = true;
+            for &j in &before[k] {
+                degree[j] = degree[j].saturating_sub(1);
+            }
+            out.extend(self.rows(&blocks[k].1, |r| (-r.r, -r.l, r.t)));
+        }
+        out
     }
 
     /// The few lines that cross an otherwise clear vertical band with text

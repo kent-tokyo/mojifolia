@@ -87,6 +87,8 @@ const MIN_RULE: usize = 40;
 const MAX_THICKNESS: usize = 6;
 /// Ends closer than this are treated as touching.
 const SLACK: f64 = 6.0;
+/// Rules running this far past the last crossing rule leave that side open.
+const OPEN: f64 = 3.0 * SLACK;
 
 /// Find long thin dark runs in a `width` x `height` mask of dark pixels.
 pub fn find_rules(dark: &[bool], width: usize, height: usize) -> Rules {
@@ -196,9 +198,30 @@ pub(crate) fn ruled(rules: &Rules, lines: &[Source]) -> Vec<Table> {
     tables
 }
 
+/// Add the missing edge of a table that has no rule on one side (no left and
+/// right borders, or a body with no bottom line). Two rules have to run past
+/// the outermost position, so one long underline does not widen a table.
+fn close(positions: &mut Vec<f64>, across: &[Rule]) {
+    let (Some(&first), Some(&last)) = (positions.first(), positions.last()) else {
+        return;
+    };
+    let mut from: Vec<f64> = across.iter().map(|r| r.from).collect();
+    let mut to: Vec<f64> = across.iter().map(|r| r.to).collect();
+    from.sort_by(f64::total_cmp);
+    to.sort_by(|a, b| b.total_cmp(a));
+    if let Some(&edge) = from.get(1).filter(|&&e| e < first - OPEN) {
+        positions.insert(0, edge);
+    }
+    if let Some(&edge) = to.get(1).filter(|&&e| e > last + OPEN) {
+        positions.push(edge);
+    }
+}
+
 fn grid(h: &[Rule], v: &[Rule], lines: &[Source]) -> Option<Table> {
-    let ys = positions(h.iter().map(|r| r.at).collect());
-    let xs = positions(v.iter().map(|r| r.at).collect());
+    let mut ys = positions(h.iter().map(|r| r.at).collect());
+    let mut xs = positions(v.iter().map(|r| r.at).collect());
+    close(&mut xs, h);
+    close(&mut ys, v);
     // A single box is a frame, not a table.
     if ys.len() < 2 || xs.len() < 2 || (ys.len() - 1) * (xs.len() - 1) < 2 {
         return None;

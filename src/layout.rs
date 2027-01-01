@@ -68,6 +68,9 @@ const RUBY_PITCH: f64 = 0.75;
 const SPREAD_ASPECT: f64 = 1.2;
 const SPREAD_GUTTER: f64 = 2.0;
 
+/// A long line of a tier is at least this many times higher than wide.
+const LONG_LINE: f64 = 4.0;
+
 /// Vertical pages with this many lines are ordered by paragraph.
 const DENSE_LINES: usize = 80;
 
@@ -193,6 +196,7 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout
         directions,
         tables: items.len(),
         vertical: false,
+        tiered: false,
         texts: items
             .iter()
             .map(|i| i.text)
@@ -212,6 +216,7 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout
         Some(pages) => {
             page.vertical = true;
             for part in pages {
+                page.tiered = page.is_tiered(&part);
                 page.order(part, &mut main, &mut notes);
             }
         }
@@ -332,6 +337,8 @@ struct Page<'a> {
     tables: usize,
     /// The page is known to be set vertically.
     vertical: bool,
+    /// The page of a spread is set in tiers, one column above another.
+    tiered: bool,
 }
 
 impl Page<'_> {
@@ -378,6 +385,24 @@ impl Page<'_> {
         let left: Vec<usize> = parts[..k].concat();
         let right: Vec<usize> = parts[k..].concat();
         (left.len() >= MIN_COLUMN_LINES && right.len() >= MIN_COLUMN_LINES).then_some([right, left])
+    }
+
+    /// Whether many long lines stand above another one, as in two tiers. Rows
+    /// would then alternate between the tiers.
+    fn is_tiered(&self, set: &[usize]) -> bool {
+        let long: Vec<Rect> = set
+            .iter()
+            .map(|&i| self.rects[i])
+            .filter(|r| r.h() >= LONG_LINE * r.w())
+            .collect();
+        let stacked = long
+            .iter()
+            .filter(|a| {
+                long.iter()
+                    .any(|b| b.t >= a.b - a.w() && a.r.min(b.r) - a.l.max(b.l) > a.w() / 2.0)
+            })
+            .count();
+        stacked >= MIN_COLUMN_LINES && stacked * 4 >= long.len()
     }
 
     fn order_horizontal(&self, set: Vec<usize>, out: &mut Vec<usize>, notes: &mut Vec<usize>) {
@@ -544,7 +569,7 @@ impl Page<'_> {
         let tall = |t: &Vec<usize>| {
             !self.vertical
                 || t.iter()
-                    .any(|&i| self.rects[i].h() >= 2.0 * self.rects[i].w())
+                    .any(|&i| self.texts[i].chars().filter(|c| !c.is_whitespace()).count() > 1)
         };
         if tiers.len() > 1 && tiers.iter().all(tall) {
             for tier in tiers {
@@ -554,7 +579,7 @@ impl Page<'_> {
         }
         // A dense page set in columns, as a newspaper: tiers of different
         // articles do not line up, so order the paragraphs instead.
-        if set.len() >= DENSE_LINES {
+        if self.tiered || set.len() >= DENSE_LINES {
             out.extend(self.blocks_vertical(&set, thickness));
             return;
         }

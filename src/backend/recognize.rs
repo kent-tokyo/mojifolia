@@ -1,7 +1,7 @@
 use rten_tensor::prelude::*;
 
 use super::{ctc, load, run, stroke, RgbImage};
-use crate::models::RecognizerSpec;
+use crate::models::{Files, RecognizerSpec};
 use crate::{CharSpan, Error, Quad};
 
 pub(crate) struct Recognizer {
@@ -22,10 +22,10 @@ pub(crate) struct Reading {
 }
 
 impl Recognizer {
-    pub fn load(spec: &RecognizerSpec) -> Result<Self, Error> {
+    pub fn load(spec: &RecognizerSpec, files: &mut Files) -> Result<Self, Error> {
         Ok(Self {
-            model: load(spec.model_bytes()?)?,
-            dictionary: spec.dictionary()?,
+            model: load(spec.model_bytes(files)?)?,
+            dictionary: spec.dictionary(files)?,
             spec: spec.clone(),
         })
     }

@@ -58,6 +58,21 @@ fn a_missing_recognizer_fails_at_start() {
 }
 
 #[test]
+fn files_in_memory_are_checked_like_files_on_disk() {
+    let text = std::fs::read_to_string(write("memory", SHA, None)).unwrap();
+    let load = |files: &[(&str, &[u8])]| {
+        let files = files.iter().map(|(p, b)| (p.into(), b.to_vec()));
+        Engine::from_files(&text, files.collect()).err().unwrap()
+    };
+    assert!(matches!(load(&[]), Error::ModelMissing(_)));
+    let altered = load(&[("det.onnx", b"altered")]);
+    assert!(matches!(altered, Error::ChecksumMismatch(_)));
+    // The right bytes get as far as the model loader.
+    let whole = load(&[("det.onnx", b"not a model")]);
+    assert!(matches!(whole, Error::UnsupportedModel(_)));
+}
+
+#[test]
 fn cli_exit_codes_and_streams() {
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_mojifolia"))

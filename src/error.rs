@@ -14,6 +14,8 @@ pub enum Error {
         limit: u64,
         actual: u64,
     },
+    #[error("invalid options: {0}")]
+    InvalidOptions(String),
     #[error("invalid model manifest: {0}")]
     Manifest(String),
     #[error("model file not found: {0}")]

@@ -65,8 +65,8 @@ pub(crate) struct OrientationSpec {
 }
 
 impl OrientationSpec {
-    pub fn model_bytes(&self) -> Result<Vec<u8>, Error> {
-        verified(&self.path, &self.sha256, MAX_MODEL_BYTES)
+    pub fn model_bytes(&self, files: &mut Files) -> Result<Vec<u8>, Error> {
+        verified(files, &self.path, &self.sha256, MAX_MODEL_BYTES)
     }
 }
 
@@ -128,8 +128,26 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>, Error> {
     Ok(data)
 }
 
-fn verified(path: &Path, sha256: &str, limit: u64) -> Result<Vec<u8>, Error> {
-    let data = read_limited(path, limit)?;
+/// Where the files named in a manifest come from.
+pub(crate) enum Files {
+    Disk,
+    /// Bytes by the path written in the manifest, each handed out once.
+    Memory(BTreeMap<PathBuf, Vec<u8>>),
+}
+
+impl Files {
+    fn read(&mut self, path: &Path, limit: u64) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Disk => read_limited(path, limit),
+            Self::Memory(files) => files
+                .remove(path)
+                .ok_or_else(|| Error::ModelMissing(path.to_path_buf())),
+        }
+    }
+}
+
+fn verified(files: &mut Files, path: &Path, sha256: &str, limit: u64) -> Result<Vec<u8>, Error> {
+    let data = files.read(path, limit)?;
     let actual: String = Sha256::digest(&data)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -155,11 +173,7 @@ impl Manifest {
     pub fn load(path: &Path) -> Result<Self, Error> {
         let text = String::from_utf8(read_limited(path, MAX_MANIFEST_BYTES)?)
             .map_err(|_| Error::Manifest("not UTF-8".into()))?;
-        let mut manifest: Self =
-            toml::from_str(&text).map_err(|e| Error::Manifest(e.to_string()))?;
-        if manifest.schema_version != 1 {
-            return Err(Error::Manifest("unsupported schema_version".into()));
-        }
+        let mut manifest = Self::parse(&text)?;
         let base = path.parent().unwrap_or(Path::new("."));
         manifest.detection.path = base.join(&manifest.detection.path);
         if let Some(o) = &mut manifest.orientation {
@@ -168,6 +182,15 @@ impl Manifest {
         for r in manifest.recognizers.values_mut() {
             r.path = base.join(&r.path);
             r.dict_path = base.join(&r.dict_path);
+        }
+        Ok(manifest)
+    }
+
+    /// Parse a manifest and leave its paths as written.
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let manifest: Self = toml::from_str(text).map_err(|e| Error::Manifest(e.to_string()))?;
+        if manifest.schema_version != 1 {
+            return Err(Error::Manifest("unsupported schema_version".into()));
         }
         let mut seen = Vec::new();
         for lang in manifest.recognizers.values().flat_map(|r| &r.languages) {
@@ -203,18 +226,18 @@ impl Manifest {
 }
 
 impl DetectionSpec {
-    pub fn model_bytes(&self) -> Result<Vec<u8>, Error> {
-        verified(&self.path, &self.sha256, MAX_MODEL_BYTES)
+    pub fn model_bytes(&self, files: &mut Files) -> Result<Vec<u8>, Error> {
+        verified(files, &self.path, &self.sha256, MAX_MODEL_BYTES)
     }
 }
 
 impl RecognizerSpec {
-    pub fn model_bytes(&self) -> Result<Vec<u8>, Error> {
-        verified(&self.path, &self.sha256, MAX_MODEL_BYTES)
+    pub fn model_bytes(&self, files: &mut Files) -> Result<Vec<u8>, Error> {
+        verified(files, &self.path, &self.sha256, MAX_MODEL_BYTES)
     }
 
-    pub fn dictionary(&self) -> Result<Vec<String>, Error> {
-        let data = verified(&self.dict_path, &self.dict_sha256, MAX_DICT_BYTES)?;
+    pub fn dictionary(&self, files: &mut Files) -> Result<Vec<String>, Error> {
+        let data = verified(files, &self.dict_path, &self.dict_sha256, MAX_DICT_BYTES)?;
         let text =
             String::from_utf8(data).map_err(|_| Error::Manifest("dictionary not UTF-8".into()))?;
         let labels = parse_dictionary(&text);

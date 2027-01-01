@@ -6,7 +6,7 @@ use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
 
 use super::{load, run, RgbImage};
-use crate::models::DetectionSpec;
+use crate::models::{DetectionSpec, Files};
 use crate::{Error, Point, Quad, Transform};
 
 /// Input sides must be a multiple of the network stride.
@@ -25,8 +25,8 @@ pub(crate) struct Detection {
 }
 
 impl Detector {
-    pub fn load(spec: DetectionSpec) -> Result<Self, Error> {
-        let model = load(spec.model_bytes()?)?;
+    pub fn load(spec: DetectionSpec, files: &mut Files) -> Result<Self, Error> {
+        let model = load(spec.model_bytes(files)?)?;
         Ok(Self { model, spec })
     }
 

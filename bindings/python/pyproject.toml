@@ -1,0 +1,11 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "mojifolia"
+version = "0.1.0"
+description = "Local OCR for printed Japanese, Chinese and Korean documents"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.9"
+classifiers = ["Programming Language :: Rust"]

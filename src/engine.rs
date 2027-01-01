@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -6,7 +7,7 @@ use rayon::prelude::*;
 
 use crate::backend::{incomplete, merge, Detector, Orienter, Reading, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
-use crate::models::{Manifest, OrientationSpec, RecognizerSpec};
+use crate::models::{Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
     add_tables, build_page_with_rules, find_rules, Candidate, Direction, Error, Language,
     LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
@@ -52,6 +53,32 @@ pub struct Options {
 }
 
 impl Options {
+    /// Options from a JSON object with the optional keys `language`,
+    /// `orient`, `deskew`, `tables` and `review`. An empty string means the
+    /// defaults. The language bindings use this.
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default, deny_unknown_fields)]
+        struct Keys {
+            language: Option<Language>,
+            orient: bool,
+            deskew: bool,
+            tables: bool,
+            review: bool,
+        }
+        let keys: Keys = if json.trim().is_empty() {
+            Keys::default()
+        } else {
+            serde_json::from_str(json).map_err(|e| Error::InvalidOptions(e.to_string()))?
+        };
+        Ok(Self::default()
+            .with_language(keys.language.unwrap_or_default())
+            .with_orientation(keys.orient)
+            .with_deskew(keys.deskew)
+            .with_tables(keys.tables)
+            .with_review(keys.review))
+    }
+
     pub fn with_language(mut self, language: Language) -> Self {
         self.language = language;
         self
@@ -151,7 +178,7 @@ impl OrientationSlot {
         if let Some(o) = self.loaded.get() {
             return Ok(o);
         }
-        let o = Orienter::load(self.spec.clone())?;
+        let o = Orienter::load(self.spec.clone(), &mut Files::Disk)?;
         Ok(self.loaded.get_or_init(|| o))
     }
 }
@@ -210,7 +237,7 @@ impl Slot {
         if let Some(r) = self.loaded.get() {
             return Ok(r);
         }
-        let r = Recognizer::load(&self.spec)?;
+        let r = Recognizer::load(&self.spec, &mut Files::Disk)?;
         Ok(self.loaded.get_or_init(|| r))
     }
 }
@@ -303,7 +330,7 @@ impl Engine {
                 spec,
                 loaded: OnceLock::new(),
             }),
-            detector: Detector::load(manifest.detection)?,
+            detector: Detector::load(manifest.detection, &mut Files::Disk)?,
             recognizers: manifest
                 .recognizers
                 .into_values()
@@ -313,6 +340,41 @@ impl Engine {
                     loading: Mutex::new(()),
                 })
                 .collect(),
+        })
+    }
+
+    /// Like [`Engine::from_manifest`] for places without a file system, such as
+    /// a browser. `files` holds every file that the text of the manifest names,
+    /// by the path written there. All models are loaded here, and the bytes are
+    /// checked against their SHA-256 first.
+    ///
+    /// Leave recognizers and the orientation model that you do not need out of
+    /// the manifest, so that their files are not needed either.
+    pub fn from_files(manifest: &str, files: BTreeMap<PathBuf, Vec<u8>>) -> Result<Self, Error> {
+        let manifest = Manifest::parse(manifest)?;
+        let mut files = Files::Memory(files);
+        Ok(Self {
+            detector: Detector::load(manifest.detection, &mut files)?,
+            orienter: manifest
+                .orientation
+                .map(|spec| {
+                    let loaded = Orienter::load(spec.clone(), &mut files)?.into();
+                    Ok::<_, Error>(OrientationSlot { spec, loaded })
+                })
+                .transpose()?,
+            recognizers: manifest
+                .recognizers
+                .into_values()
+                .map(|spec| {
+                    let loaded = Recognizer::load(&spec, &mut files)?.into();
+                    let loading = Mutex::new(());
+                    Ok(Slot {
+                        spec,
+                        loaded,
+                        loading,
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
         })
     }
 

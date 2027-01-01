@@ -1,0 +1,255 @@
+//! One entry point for a whole document: an image or a PDF. Stored PDF text
+//! is used where it can be trusted, and the other pages are recognized.
+
+use serde::Serialize;
+
+use crate::pdf::{extract_text, page_images, stored_lines, TextStatus};
+use crate::{Engine, Error, Options, Page};
+
+/// Version of [`Intake::to_json`] and [`Intake::to_jsonl`].
+pub const INTAKE_VERSION: &str = "1.0";
+
+/// Where the text of a page came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSource {
+    /// Text stored in the PDF.
+    Stored,
+    /// Recognized by a model.
+    Ocr,
+    /// The page could not be read. See [`IntakePage::warning`].
+    None,
+}
+
+/// One page of a document.
+#[derive(Clone, Debug, Serialize)]
+pub struct IntakePage {
+    pub page_number: u32,
+    pub source: TextSource,
+    pub text: String,
+    /// Why the text is missing or should be checked.
+    pub warning: Option<String>,
+    /// Lines and positions, for recognized pages only.
+    pub page: Option<Page>,
+}
+
+/// Every page of a document, including those that could not be read.
+#[derive(Clone, Debug, Serialize)]
+pub struct Intake {
+    pub version: &'static str,
+    pub pages: Vec<IntakePage>,
+}
+
+impl Intake {
+    pub fn to_json(&self) -> Result<String, Error> {
+        serde_json::to_string(self).map_err(|e| Error::InvalidDocument(e.to_string()))
+    }
+
+    /// One JSON object per page and line, each with the `version`.
+    pub fn to_jsonl(&self) -> Result<String, Error> {
+        #[derive(Serialize)]
+        struct Row<'a> {
+            version: &'static str,
+            #[serde(flatten)]
+            page: &'a IntakePage,
+        }
+        let mut out = String::new();
+        for page in &self.pages {
+            let row = Row {
+                version: self.version,
+                page,
+            };
+            out +=
+                &serde_json::to_string(&row).map_err(|e| Error::InvalidDocument(e.to_string()))?;
+            out.push('\n');
+        }
+        Ok(out)
+    }
+
+    /// Page texts separated by a form feed.
+    pub fn plain_text(&self) -> String {
+        let pages: Vec<&str> = self.pages.iter().map(|p| p.text.as_str()).collect();
+        pages.join("\n\u{c}\n")
+    }
+
+    /// Split the text into the sections of a safety data sheet.
+    pub fn sds(&self) -> crate::sds::Sds {
+        crate::sds::Sds::from_pages(self.pages.iter().map(|p| (p.page_number, p.text.as_str())))
+    }
+}
+
+fn ocr_page(number: u32, mut page: Page) -> IntakePage {
+    page.page_number = number;
+    IntakePage {
+        page_number: number,
+        source: TextSource::Ocr,
+        text: page.plain_text(),
+        warning: (page.status != crate::PageStatus::Ok && page.status != crate::PageStatus::Blank)
+            .then(|| "some lines were not recognized".into()),
+        page: Some(page),
+    }
+}
+
+const NO_ENGINE: &str = "needs recognition, but no model was given";
+
+/// Read a PNG, JPEG, WebP or PDF document. `engine` may be `None` to read
+/// only the stored text of a PDF.
+///
+/// In a PDF, a page with reliable stored text is not recognized. A page
+/// without it is recognized if it consists of one image. A page that cannot be
+/// recognized stays in the result with a warning, keeping any stored text.
+///
+/// ```no_run
+/// use mojifolia::{read_document, Options};
+///
+/// let document = read_document(None, &std::fs::read("sds.pdf")?, &Options::default())?;
+/// println!("{}", document.sds().to_json()?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn read_document(
+    engine: Option<&Engine>,
+    bytes: &[u8],
+    options: &Options,
+) -> Result<Intake, Error> {
+    let pages = if bytes.starts_with(b"%PDF") {
+        read_pdf(engine, bytes, options)?
+    } else {
+        let engine = engine
+            .ok_or_else(|| Error::InvalidOptions("an image needs recognition models".into()))?;
+        vec![ocr_page(1, engine.recognize_bytes(bytes, options)?)]
+    };
+    Ok(Intake {
+        version: INTAKE_VERSION,
+        pages,
+    })
+}
+
+fn read_pdf(
+    engine: Option<&Engine>,
+    pdf: &[u8],
+    options: &Options,
+) -> Result<Vec<IntakePage>, Error> {
+    let mut pages = Vec::new();
+    let mut wanted = Vec::new();
+    let mut lines = stored_lines(pdf, options.limits)?;
+    for stored in extract_text(pdf, options.limits)? {
+        let text = lines
+            .remove(&stored.page_number)
+            .flatten()
+            .filter(|t| !t.is_empty())
+            .unwrap_or(stored.text);
+        let warning = match stored.status {
+            TextStatus::Text => None,
+            TextStatus::Empty => Some("the page stores no text".into()),
+            TextStatus::Unreliable => Some("the stored text may be wrong".into()),
+        };
+        if warning.is_some() {
+            wanted.push(stored.page_number);
+        }
+        pages.push(IntakePage {
+            page_number: stored.page_number,
+            source: if text.is_empty() {
+                TextSource::None
+            } else {
+                TextSource::Stored
+            },
+            text,
+            warning,
+            page: None,
+        });
+    }
+    if wanted.is_empty() {
+        return Ok(pages);
+    }
+    page_images(pdf, options, &wanted, |number, image| {
+        let Some(slot) = pages.iter_mut().find(|p| p.page_number == number) else {
+            return Ok(());
+        };
+        let why = match (image, engine) {
+            (Ok((width, height, rgb)), Some(engine)) => {
+                *slot = ocr_page(number, engine.recognize_rgb(width, height, rgb, options)?);
+                return Ok(());
+            }
+            (Ok(_), None) => NO_ENGINE,
+            (Err(why), _) => why,
+        };
+        let note = slot.warning.take().unwrap_or_default();
+        slot.warning = Some(format!("{note}; {why}"));
+        Ok(())
+    })?;
+    Ok(pages)
+}
+
+#[cfg(test)]
+mod tests {
+    use lopdf::{dictionary, Document, Object, Stream};
+
+    use super::{read_document, TextSource};
+    use crate::Options;
+
+    /// A page that stores text, then a scanned page.
+    fn mixed() -> Vec<u8> {
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            "Encoding" => "WinAnsiEncoding",
+        });
+        let image = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => 2, "Height" => 1,
+                "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8,
+            },
+            vec![0, 255],
+        ));
+        let kids: Vec<Object> = [
+            &b"BT /F1 12 Tf 10 50 Td (1. Identification) Tj ET"[..],
+            b"q 200 0 0 100 0 0 cm /Im0 Do Q",
+        ]
+        .iter()
+        .map(|content| {
+            let content = doc.add_object(Stream::new(dictionary! {}, content.to_vec()));
+            doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+                "Contents" => content,
+                "Resources" => dictionary! {
+                    "Font" => dictionary! { "F1" => font },
+                    "XObject" => dictionary! { "Im0" => image },
+                },
+            })
+            .into()
+        })
+        .collect();
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! { "Type" => "Pages", "Count" => 2, "Kids" => kids }),
+        );
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn without_models_stored_text_is_read_and_scans_are_reported() {
+        let read = read_document(None, &mixed(), &Options::default()).unwrap();
+        assert_eq!(read.pages.len(), 2);
+        assert_eq!(read.pages[0].source, TextSource::Stored);
+        assert_eq!(read.pages[0].text, "1. Identification");
+        assert_eq!(read.pages[1].source, TextSource::None);
+        assert!(read.pages[1]
+            .warning
+            .as_deref()
+            .unwrap()
+            .contains("no model"));
+        assert_eq!(read.to_jsonl().unwrap().lines().count(), 2);
+        assert_eq!(read.sds().sections.len(), 1);
+    }
+
+    #[test]
+    fn an_image_needs_models() {
+        assert!(read_document(None, b"\x89PNG", &Options::default()).is_err());
+    }
+}

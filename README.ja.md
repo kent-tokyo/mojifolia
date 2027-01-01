@@ -60,6 +60,12 @@ mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --outp
 
 # PDFに保存済みの文字を取り出す(モデル不要)
 mojifolia pdf-text document.pdf
+
+# 画像やPDFをページごとに読む(必要なページだけOCR)
+mojifolia read document.pdf --models models/local-v6.toml --lang ja --format json
+
+# 安全データシート(SDS)の項目とCAS番号
+mojifolia read sds.pdf --models models/local-v6.toml --sds
 ```
 
 `--lang` には `ja`、`zh-Hans`、`zh-Hant`、`ko`、`auto`(既定)を指定します。入力画像はPNG、JPEG、WebPです。
@@ -104,6 +110,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `pdf` | 検索可能PDFと、保存済みの文字の取り出し。`inference` を含む |
 | `cli`(既定) | `mojifolia` コマンド。`pdf` を含む |
 
+## 他の言語やツールから使う
+
+リポジトリをcloneすると、[`bindings/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/bindings)にCライブラリ、Pythonモジュール、AIアシスタント向けのMCPサーバーがあります。使い方は[bindings.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/bindings.md)(英語)を参照してください。パッケージレジストリには公開していません。
+
 ## モデル
 
 | マニフェスト | 用途 |
@@ -143,7 +153,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|---|
 | `wasm32-wasip1` | なし | 文書、レイアウト、表のテストをNodeで実行 |
 | `wasm32-wasip1` | `inference` | サンプル1ページをNodeで実行。結果はネイティブと同じで、約4.6秒 |
-| `wasm32-unknown-unknown` | なし、`inference` | コンパイルのみ。ブラウザ向けの接続部分はなし |
+| `wasm32-unknown-unknown` | なし | コンパイルのみ |
+| `wasm32-unknown-unknown` | `inference` | ChromiumとNodeでページを読み取り |
+
+`Engine::from_files`はモデルをメモリから読み込みます。JavaScriptから使う場合は、
+[`web/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/web)で本体とモデルを含むnpmパッケージを作れます。
 
 ## 開発への参加
 

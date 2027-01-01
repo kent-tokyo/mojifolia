@@ -26,8 +26,11 @@
 | `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
 | `src/engine.rs` | Runs the steps above |
 | `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
-| `src/pdf.rs` | Text layer, scanned PDF input, stored text |
+| `src/pdf.rs`, `src/pdf/` | Text layer, scanned PDF input, stored text |
+| `src/intake.rs`, `sds.rs` | One entry point for images and PDFs; safety data sheet sections |
+| `bindings/` | C, Python and MCP interfaces, in a workspace of their own |
 | `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
+| `web/` | JavaScript interface and npm package, a crate of its own |
 
 ## Decisions
 

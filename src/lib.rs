@@ -33,10 +33,13 @@ mod table;
 mod backend;
 #[cfg(feature = "inference")]
 mod engine;
+#[cfg(feature = "pdf")]
+mod intake;
 #[cfg(feature = "inference")]
 mod models;
 #[cfg(feature = "pdf")]
 pub mod pdf;
+pub mod sds;
 
 pub use document::{
     Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
@@ -55,3 +58,5 @@ pub use table::{find_rules, Cell, Rule, Rules, Table};
 
 #[cfg(feature = "inference")]
 pub use engine::{Engine, Limits, Options, Timings};
+#[cfg(feature = "pdf")]
+pub use intake::{read_document, Intake, IntakePage, TextSource, INTAKE_VERSION};

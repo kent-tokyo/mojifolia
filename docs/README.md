@@ -6,6 +6,7 @@ Start with the [README](../README.md) ([Japanese](../README.ja.md)).
 |---|---|
 | [cli.md](cli.md) | look up commands, options and exit codes |
 | [json.md](json.md) | read the JSON output |
+| [bindings.md](bindings.md) | call mojifolia from Python, C, an MCP client or a browser, and read SDS files |
 | [formats.md](formats.md) | use hOCR, ALTO, TSV or PAGE XML |
 | [tesseract.md](tesseract.md) | move from Tesseract |
 | [models.md](models.md) | get models, write a manifest, install offline |

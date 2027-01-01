@@ -1,0 +1,339 @@
+//! Typed values. A value that cannot be read is reported as such, not guessed.
+
+use serde::Serialize;
+
+use crate::{narrow, Piece, Rect, ValueType};
+
+/// What a value means, next to the text it was read from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Parsed {
+    Text(String),
+    /// Whole currency units, negative for △, ▲, parentheses or a minus sign.
+    Amount(i64),
+    /// `digits / 10^scale`.
+    Decimal {
+        digits: i64,
+        scale: u32,
+    },
+    /// `YYYY-MM-DD`.
+    Date(String),
+    /// A dash in place of a number. This is not zero.
+    Blank,
+    /// The text does not have the form of the expected type.
+    Unreadable,
+}
+
+/// One value with the place it came from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Value {
+    /// As written.
+    pub raw: String,
+    pub parsed: Parsed,
+    pub page: u32,
+    pub rect: Rect,
+    pub line_id: Option<String>,
+    /// Other readings of the source line.
+    pub alternatives: Vec<String>,
+}
+
+impl Value {
+    pub fn from_piece(piece: &Piece, raw: &str, kind: ValueType) -> Self {
+        Self {
+            raw: raw.trim().to_owned(),
+            parsed: parse_value(raw, kind),
+            page: piece.page,
+            rect: piece.rect,
+            line_id: piece.line_id.clone(),
+            alternatives: piece.alternatives.clone(),
+        }
+    }
+
+    pub fn amount(&self) -> Option<i64> {
+        match self.parsed {
+            Parsed::Amount(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+pub fn parse_value(raw: &str, kind: ValueType) -> Parsed {
+    let raw = raw.trim();
+    match kind {
+        ValueType::Text => Parsed::Text(raw.to_owned()),
+        ValueType::Amount => parse_amount(raw),
+        ValueType::Decimal => parse_decimal(raw),
+        ValueType::Date => parse_date(raw).map_or(Parsed::Unreadable, Parsed::Date),
+    }
+}
+
+fn compact(raw: &str) -> String {
+    raw.chars()
+        .map(narrow)
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+/// Digits, with commas only between groups of three.
+fn grouped(s: &str) -> Option<i64> {
+    let mut parts = s.split(',');
+    let head = parts.next()?;
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if !digits(head) {
+        return None;
+    }
+    let mut all = head.to_owned();
+    let mut grouped = false;
+    for part in parts {
+        if part.len() != 3 || !digits(part) {
+            return None;
+        }
+        grouped = true;
+        all.push_str(part);
+    }
+    if grouped && head.len() > 3 {
+        return None;
+    }
+    all.parse().ok()
+}
+
+/// A whole amount such as `¥1,000`, `△1,000円`, `(1,000)` or `1,000-`. A dot
+/// is not accepted: it is often a misread comma.
+pub fn parse_amount(raw: &str) -> Parsed {
+    let mut s = compact(raw);
+    if s == "-" {
+        return Parsed::Blank;
+    }
+    let mut negative = false;
+    if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+        (negative, s) = (true, inner.to_owned());
+    }
+    let mut rest = s.as_str();
+    // The sign may stand on either side of the currency sign.
+    for _ in 0..2 {
+        if let Some(r) = rest.strip_prefix(['△', '▲', '-']) {
+            (negative, rest) = (true, r);
+        }
+        rest = rest.strip_prefix('¥').unwrap_or(rest);
+    }
+    // "¥1,000-" closes an amount so that nothing can be added.
+    if s.contains('¥') {
+        rest = rest.strip_suffix('-').unwrap_or(rest);
+    }
+    rest = rest.strip_suffix('円').unwrap_or(rest);
+    match grouped(rest) {
+        Some(v) => Parsed::Amount(if negative { -v } else { v }),
+        None => Parsed::Unreadable,
+    }
+}
+
+fn parse_decimal(raw: &str) -> Parsed {
+    let s = compact(raw);
+    if s == "-" {
+        return Parsed::Blank;
+    }
+    let (negative, rest) = match s.strip_prefix(['△', '▲', '-']) {
+        Some(r) => (true, r),
+        None => (false, s.as_str()),
+    };
+    // A unit may follow: "3個", "1.5kg".
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+        .unwrap_or(rest.len());
+    let (number, unit) = rest.split_at(end);
+    if unit.chars().count() > 3 || unit.contains(|c: char| c.is_ascii_digit()) {
+        return Parsed::Unreadable;
+    }
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let Some(whole) = grouped(whole) else {
+        return Parsed::Unreadable;
+    };
+    if fraction.len() > 6 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return Parsed::Unreadable;
+    }
+    let scale = fraction.len() as u32;
+    let digits = whole
+        .checked_mul(10_i64.pow(scale))
+        .and_then(|w| w.checked_add(fraction.parse().unwrap_or(0)));
+    match digits {
+        Some(d) => Parsed::Decimal {
+            digits: if negative { -d } else { d },
+            scale,
+        },
+        None => Parsed::Unreadable,
+    }
+}
+
+/// The first date in the text as `YYYY-MM-DD`: `2027年4月1日`, `2027/4/1`,
+/// `2027-04-01`, `2027.4.1`, `令和9年4月1日` or `R9.4.1`.
+pub fn parse_date(raw: &str) -> Option<String> {
+    let s = compact(raw);
+    let mut chars = s.char_indices();
+    let mut previous = None;
+    chars.find_map(|(at, c)| {
+        let inside = previous.is_some_and(|p: char| p.is_ascii_digit());
+        previous = Some(c);
+        if inside {
+            None
+        } else {
+            date_at(&s[at..])
+        }
+    })
+}
+
+fn number(s: &str) -> Option<(u32, &str)> {
+    if let Some(rest) = s.strip_prefix('元') {
+        return Some((1, rest));
+    }
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    Some((s[..end].parse().ok()?, &s[end..]))
+}
+
+fn date_at(s: &str) -> Option<String> {
+    let (base, s) = match (s.strip_prefix("令和"), s.strip_prefix('R')) {
+        (Some(r), _) | (_, Some(r)) => (2018, r),
+        _ => (0, s),
+    };
+    let (year, s) = number(s)?;
+    let year = match base {
+        0 if (1990..2100).contains(&year) => year,
+        2018 if (1..100).contains(&year) => base + year,
+        _ => return None,
+    };
+    let s = s.strip_prefix(['年', '/', '-', '.'])?;
+    let (month, s) = number(s)?;
+    let s = s.strip_prefix(['月', '/', '-', '.'])?;
+    let (day, _) = number(s)?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (1..=days)
+        .contains(&day)
+        .then(|| format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// Every amount written in the text, with its byte offset. Percentages, dates
+/// and digits that are part of a word or code are left out.
+pub fn amounts_in(text: &str) -> Vec<(usize, i64)> {
+    let chars: Vec<(usize, char)> = text.char_indices().map(|(i, c)| (i, narrow(c))).collect();
+    let part = |c: char| c.is_ascii_digit() || c == ',';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].1.is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let mut end = i;
+        while end < chars.len() && part(chars[end].1) {
+            end += 1;
+        }
+        // A trailing comma separates items of a list.
+        let mut last = end;
+        while chars[last - 1].1 == ',' {
+            last -= 1;
+        }
+        let before = i.checked_sub(1).map(|j| chars[j].1);
+        let after = chars.get(last).map(|c| c.1);
+        let joined = |c: Option<char>| {
+            c.is_some_and(|c| c.is_ascii_alphabetic() || "%./年月日-:".contains(c))
+        };
+        // "1,000-" after a yen sign is still an amount.
+        let yen = before == Some('¥');
+        if !joined(after) || (yen && after == Some('-')) {
+            if !joined(before) || matches!(before, Some('-' | ':')) {
+                let digits: String = chars[i..last].iter().map(|c| c.1).collect();
+                if let Some(v) = grouped(&digits) {
+                    let sign = chars[..i]
+                        .iter()
+                        .rev()
+                        .map(|c| c.1)
+                        .find(|c| !matches!(c, '¥' | ' '));
+                    let negative = matches!(sign, Some('△' | '▲'))
+                        || (sign == Some('-') && (i < 2 || !chars[i - 2].1.is_alphanumeric()));
+                    out.push((chars[i].0, if negative { -v } else { v }));
+                }
+            }
+        }
+        i = end;
+    }
+    out
+}
+
+/// The multiplier of a unit note such as `（単位：百万円）`.
+pub fn unit_in(text: &str) -> Option<i64> {
+    let s = compact(text);
+    let rest = s.split_once("単位")?.1.trim_start_matches([':', '】', ')']);
+    [
+        ("百万円", 1_000_000),
+        ("千円", 1_000),
+        ("万円", 10_000),
+        ("億円", 100_000_000),
+        ("円", 1),
+    ]
+    .iter()
+    .find(|(unit, _)| rest.starts_with(unit))
+    .map(|(_, m)| *m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{amounts_in, parse_amount, parse_date, parse_decimal, unit_in, Parsed};
+
+    #[test]
+    fn amounts() {
+        for (text, value) in [
+            ("¥1,000", 1000),
+            ("１，０００円", 1000),
+            ("△1,234", -1234),
+            ("▲ 5", -5),
+            ("(300)", -300),
+            ("-¥200", -200),
+            ("¥13,200-", 13200),
+            ("0", 0),
+        ] {
+            assert_eq!(parse_amount(text), Parsed::Amount(value), "{text}");
+        }
+        assert_eq!(parse_amount("－"), Parsed::Blank);
+        for text in ["1.000", "1,00", "1000,000", "約100", ""] {
+            assert_eq!(parse_amount(text), Parsed::Unreadable, "{text}");
+        }
+        assert_eq!(
+            parse_decimal("1.5kg"),
+            Parsed::Decimal {
+                digits: 15,
+                scale: 1
+            }
+        );
+    }
+
+    #[test]
+    fn dates() {
+        for text in [
+            "2027年4月1日",
+            "発行日:2027/04/01",
+            "令和9年4月1日",
+            "R9.4.1",
+        ] {
+            assert_eq!(parse_date(text).as_deref(), Some("2027-04-01"), "{text}");
+        }
+        assert_eq!(parse_date("令和元年5月1日").as_deref(), Some("2019-05-01"));
+        assert_eq!(parse_date("2027/2/29"), None);
+        assert_eq!(parse_date("12027-01-01"), None);
+    }
+
+    #[test]
+    fn amounts_in_text() {
+        let found: Vec<i64> = amounts_in("10%対象 88,000円 (消費税 8,000円) 2027/1/5 No.A12")
+            .into_iter()
+            .map(|a| a.1)
+            .collect();
+        assert_eq!(found, [88000, 8000]);
+        assert_eq!(amounts_in("値引 △500")[0].1, -500);
+        assert_eq!(unit_in("（単位：百万円）"), Some(1_000_000));
+    }
+}

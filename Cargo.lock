@@ -418,6 +418,7 @@ dependencies = [
  "image",
  "lexopt",
  "lopdf",
+ "mojifolia-forms",
  "rayon",
  "rten",
  "rten-imageproc",
@@ -425,6 +426,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "mojifolia-forms"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "thiserror",
  "toml",
 ]

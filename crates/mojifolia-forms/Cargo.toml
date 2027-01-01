@@ -1,0 +1,16 @@
+[package]
+name = "mojifolia-forms"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.94"
+description = "Template-driven field, table and section extraction from positioned text"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/mojifolia"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "0.9"
+
+[dev-dependencies]
+serde_json = "1"

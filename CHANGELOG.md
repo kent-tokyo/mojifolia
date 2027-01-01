@@ -13,6 +13,9 @@ version may contain breaking changes.
   up to about 15% on a small page, measured on four cores. A program that
   reads many small pages in one process may keep more memory than before;
   setting `MALLOC_ARENA_MAX=1` on Linux avoids it.
+- The manifests pad short Japanese and Chinese lines less (`min_width = 48`),
+  which saves about 6% more time on real pages. The text of some lines differs
+  from before, with about the same accuracy.
 
 ## 0.1.0 - 2027-01-01
 

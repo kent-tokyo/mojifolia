@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::{
-    check_equals, unit_in, Check, Document, Field, Normalized, Parsed, Piece, Position, Rect, Row,
-    TableSpec, Template, Term, Value, ValueType,
+    check_equals, narrow, unit_in, Check, Document, Field, Normalized, Parsed, Piece, Position,
+    Rect, Row, TableSpec, Template, Term, Value, ValueType,
 };
 
 /// Values by column id. Missing cells are absent.
@@ -68,6 +68,7 @@ impl Template {
                 check_equals(&c.id, term(&c.equals), &parts, c.tolerance)
             })
             .collect();
+        out.checks.extend(self.more_checks(&out));
         out
     }
 }
@@ -105,7 +106,18 @@ fn find_field(field: &Field, document: &Document) -> Option<Value> {
         rows.iter().enumerate().find_map(|(r, row)| {
             row.pieces.iter().enumerate().find_map(|(i, piece)| {
                 let normalized = Normalized::new(&piece.text);
-                let at = normalized.text.find(&label)?;
+                let at = find_label(&piece.text, &normalized, &label)?;
+                if field.position == Position::Beside {
+                    let rest = after_label(&piece.text, &normalized, at + label.len());
+                    if ["符号", "証明書"].iter().any(|w| rest.starts_with(w)) {
+                        return None;
+                    }
+                    return beside(field, rows, piece, &rest);
+                }
+                if field.lines > 1 {
+                    let rest = after_label(&piece.text, &normalized, at + label.len());
+                    return block(field, rows, r, piece, &rest);
+                }
                 if field.position != Position::Below {
                     let rest = after_label(&piece.text, &normalized, at + label.len());
                     let here = readable(Value::from_piece(piece, &rest, field.kind));
@@ -133,6 +145,94 @@ fn find_field(field: &Field, document: &Document) -> Option<Value> {
     })
 }
 
+/// Where a label stands. A label in Latin letters must not be part of a longer
+/// word: "date" is not found in "Update".
+fn find_label(text: &str, normalized: &Normalized, label: &str) -> Option<usize> {
+    let letter = |c: Option<char>| c.is_some_and(|c| narrow(c).is_ascii_alphabetic());
+    let first = label.chars().next();
+    let last = label.chars().last();
+    normalized.text.match_indices(label).find_map(|(at, _)| {
+        let start = normalized.original_start(at)?;
+        let end = normalized.original_end(at + label.len());
+        let inside = (letter(first) && letter(text[..start].chars().last()))
+            || (letter(last) && letter(text[end..].chars().next()));
+        (!inside).then_some(at)
+    })
+}
+
+/// The value to the right of a label, its middle near that of the label.
+fn beside(field: &Field, rows: &[Row], label: &Piece, rest: &str) -> Option<Value> {
+    if let Some(value) = readable(Value::from_piece(label, rest, field.kind)) {
+        return Some(value);
+    }
+    let height = label.rect.height();
+    let middle = label.rect.center_y();
+    // Several lines are centered on the label; one line is level with it.
+    let slack = if field.lines > 1 { 2.5 } else { 0.8 };
+    let mut found: Vec<&Piece> = rows
+        .iter()
+        .flat_map(|row| &row.pieces)
+        .filter(|p| {
+            p.page == label.page
+                && p.rect.left >= label.rect.right - 0.5 * height
+                && p.rect.left <= label.rect.right + 8.0 * height
+                && (p.rect.center_y() - middle).abs() <= slack * height.max(p.rect.height())
+        })
+        .collect();
+    if field.lines == 1 {
+        found.sort_by(|a, b| a.rect.left.total_cmp(&b.rect.left));
+        return found
+            .iter()
+            .find_map(|p| readable(Value::from_piece(p, &p.text, field.kind)));
+    }
+    found.sort_by(|a, b| a.rect.top.total_cmp(&b.rect.top));
+    found.truncate(field.lines);
+    let texts: Vec<&str> = found.iter().map(|p| p.text.trim()).collect();
+    joined(found.first()?, texts.join("\n"))
+}
+
+fn joined(source: &Piece, text: String) -> Option<Value> {
+    let mut value = Value::from_piece(source, "", ValueType::Text);
+    value.raw = text;
+    value.parsed = Parsed::Text(value.raw.clone());
+    // The other readings are of one row only.
+    value.alternatives.clear();
+    readable(value)
+}
+
+/// A value of several rows: what follows the label, then the rows under it
+/// that start near the label, until a gap or a row ending in a colon.
+fn block(field: &Field, rows: &[Row], r: usize, label: &Piece, rest: &str) -> Option<Value> {
+    let mut lines = Vec::new();
+    let mut source = None;
+    if !rest.is_empty() {
+        lines.push(rest.to_owned());
+        source = Some(label);
+    }
+    let mut bottom = label.rect.bottom;
+    let height = label.rect.height();
+    for row in &rows[r + 1..] {
+        if lines.len() >= field.lines
+            || row.page != rows[r].page
+            || row.top() - bottom > 1.5 * height
+        {
+            break;
+        }
+        let Some(piece) = row.pieces.iter().find(|p| {
+            p.rect.left < label.rect.right && p.rect.left > label.rect.left - 2.0 * height
+        }) else {
+            continue;
+        };
+        if piece.text.trim_end().ends_with([':', '：']) {
+            break;
+        }
+        bottom = piece.rect.bottom;
+        lines.push(piece.text.trim().to_owned());
+        source.get_or_insert(piece);
+    }
+    joined(source?, lines.join("\n"))
+}
+
 fn below(rows: &[Row], r: usize, label: &Rect, kind: ValueType) -> Option<Value> {
     rows[r + 1..]
         .iter()
@@ -147,7 +247,7 @@ fn below(rows: &[Row], r: usize, label: &Rect, kind: ValueType) -> Option<Value>
 /// right.
 fn headings(spec: &TableSpec, row: &Row) -> Vec<(usize, Rect)> {
     let mut found: Vec<(usize, Rect)> = Vec::new();
-    for piece in &row.pieces {
+    for piece in &merge_spaced(row) {
         let text = Normalized::new(&piece.text);
         // The longest label wins, so that "税率" is not taken for "率".
         let column = spec
@@ -167,6 +267,69 @@ fn headings(spec: &TableSpec, row: &Row) -> Vec<(usize, Rect)> {
         }
     }
     found
+}
+
+fn required_rows(spec: &TableSpec, require: &str, rows: Vec<TableRow>) -> Vec<TableRow> {
+    let mut out: Vec<TableRow> = Vec::new();
+    for row in rows {
+        let has = row
+            .cells
+            .get(require)
+            .is_some_and(|v| !matches!(v.parsed, Parsed::Unreadable | Parsed::Blank));
+        if has {
+            out.push(row);
+            continue;
+        }
+        // Only text goes on to a second line.
+        let text = row.cells.keys().all(|id| {
+            spec.columns
+                .iter()
+                .any(|c| &c.id == id && c.kind == ValueType::Text)
+        });
+        let Some(above) = out.last_mut().filter(|a| text && a.page == row.page) else {
+            continue;
+        };
+        for (id, more) in row.cells {
+            if let Some(value) = above.cells.get_mut(&id) {
+                value.raw.push(' ');
+                value.raw.push_str(&more.raw);
+                value.parsed = Parsed::Text(value.raw.clone());
+                value.alternatives.clear();
+            } else {
+                above.cells.insert(id, more);
+            }
+        }
+    }
+    out
+}
+
+/// Join single characters side by side, as a justified heading such as
+/// "数　量" is stored.
+fn merge_spaced(row: &Row) -> Vec<Piece> {
+    let single = |p: &Piece| {
+        let t = p.text.trim();
+        t.chars().count() == 1 && !t.is_ascii()
+    };
+    let mut out: Vec<Piece> = Vec::new();
+    let mut open = false;
+    for piece in &row.pieces {
+        match out.last_mut() {
+            Some(last)
+                if open
+                    && single(piece)
+                    && piece.rect.left - last.rect.right < 12.0 * piece.rect.height() =>
+            {
+                last.text.push_str(piece.text.trim());
+                last.rect.right = piece.rect.right;
+                open = false;
+            }
+            _ => {
+                open = single(piece);
+                out.push(piece.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The table being read.
@@ -229,6 +392,9 @@ fn find_table(spec: &TableSpec, document: &Document) -> Option<Table> {
                 cells,
             });
         }
+    }
+    if let Some(require) = &spec.require {
+        table.rows = required_rows(spec, require, std::mem::take(&mut table.rows));
     }
     started.then_some(table)
 }

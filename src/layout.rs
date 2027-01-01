@@ -639,16 +639,35 @@ impl Page<'_> {
         }
         let mut done = vec![false; n];
         let mut out = Vec::new();
+        let mut last: Option<usize> = None;
         for _ in 0..n {
             let key = |k: usize| (blocks[k].0.t - blocks[k].0.r, k);
-            let pick = (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
-                degree[a]
-                    .min(1)
-                    .cmp(&degree[b].min(1))
-                    .then(key(a).0.total_cmp(&key(b).0))
-                    .then(a.cmp(&b))
+            // Text goes on in the paragraph just to the left, if nothing
+            // has to be read before it.
+            let next = last.and_then(|l| {
+                let a = &blocks[l].0;
+                (0..n)
+                    .filter(|&k| !done[k] && degree[k] == 0)
+                    .filter(|&k| {
+                        let b = &blocks[k].0;
+                        let shared = a.b.min(b.b) - a.t.max(b.t);
+                        a.l - b.r <= 1.5 * thickness
+                            && center(b).0 < a.l
+                            && shared >= 0.7 * a.h().min(b.h())
+                    })
+                    .max_by(|&x, &y| blocks[x].0.r.total_cmp(&blocks[y].0.r))
+            });
+            let pick = next.or_else(|| {
+                (0..n).filter(|&k| !done[k]).min_by(|&a, &b| {
+                    degree[a]
+                        .min(1)
+                        .cmp(&degree[b].min(1))
+                        .then(key(a).0.total_cmp(&key(b).0))
+                        .then(a.cmp(&b))
+                })
             });
             let Some(k) = pick else { break };
+            last = Some(k);
             done[k] = true;
             for &j in &before[k] {
                 degree[j] = degree[j].saturating_sub(1);

@@ -236,7 +236,7 @@ fn since(start: Option<std::time::Instant>) -> Duration {
 /// ```no_run
 /// use mojifolia::{Engine, Language, Options};
 ///
-/// let engine = Engine::from_manifest("models/local.toml")?;
+/// let engine = Engine::from_manifest("models/local-v6.toml")?;
 /// let options = Options::default().with_language(Language::Ja);
 /// let page = engine.recognize_bytes(&std::fs::read("page.png")?, &options)?;
 /// println!("{}", page.plain_text());

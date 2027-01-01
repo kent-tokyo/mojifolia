@@ -37,6 +37,8 @@ fn han_or_kana(t: &Token) -> bool {
     t.is(is_han) || t.is(is_kana)
 }
 
+/// A character below this makes the reading worth a second look.
+const UNSURE: f32 = 0.5;
 /// Readings below this are not used at all.
 const READ: f32 = 0.5;
 /// A character the other model adds to the line must be at least this sure.
@@ -78,7 +80,7 @@ pub(crate) fn incomplete(reading: &Reading, line: &Quad) -> bool {
     first.at > 1.3
         || length - last.at > 1.8
         || read.windows(2).any(|w| w[1].at - w[0].at > 1.7)
-        || read.iter().any(|t| t.score() < 0.8)
+        || read.iter().any(|t| t.score() < UNSURE)
 }
 
 fn spaces<'a>(list: &[Token<'a>]) -> Vec<Token<'a>> {

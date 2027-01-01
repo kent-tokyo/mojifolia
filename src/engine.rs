@@ -53,6 +53,32 @@ pub struct Options {
 }
 
 impl Options {
+    /// Options from a JSON object with the optional keys `language`,
+    /// `orient`, `deskew`, `tables` and `review`. An empty string means the
+    /// defaults. The language bindings use this.
+    pub fn from_json(json: &str) -> Result<Self, Error> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default, deny_unknown_fields)]
+        struct Keys {
+            language: Option<Language>,
+            orient: bool,
+            deskew: bool,
+            tables: bool,
+            review: bool,
+        }
+        let keys: Keys = if json.trim().is_empty() {
+            Keys::default()
+        } else {
+            serde_json::from_str(json).map_err(|e| Error::InvalidOptions(e.to_string()))?
+        };
+        Ok(Self::default()
+            .with_language(keys.language.unwrap_or_default())
+            .with_orientation(keys.orient)
+            .with_deskew(keys.deskew)
+            .with_tables(keys.tables)
+            .with_review(keys.review))
+    }
+
     pub fn with_language(mut self, language: Language) -> Self {
         self.language = language;
         self

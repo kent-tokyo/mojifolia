@@ -5,12 +5,14 @@ use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>";
+[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds] [--lang ...]";
 
 struct Args {
     image: String,
     /// The `pdf-text` command, which needs no model.
     stored_text: bool,
+    /// The `read` command. `Some(true)` asks for SDS sections.
+    document: Option<bool>,
     /// Set for the `pdf` command.
     pdf: Option<PdfArgs>,
     models: String,
@@ -33,6 +35,7 @@ struct PdfArgs {
 enum Format {
     Text,
     Json,
+    Jsonl,
     Csv,
     Hocr,
     Alto,
@@ -55,7 +58,7 @@ fn parse() -> Result<Option<Args>, String> {
     let mut more = Vec::new();
     let (mut output, mut dpi) = (None, 150.0);
     let mut format = Format::Text;
-    let (mut tables, mut review) = (false, false);
+    let (mut tables, mut review, mut sds) = (false, false, false);
     let mut text_mode = Text::All;
     let (mut orientation, mut deskew) = (false, false);
     let text = |p: &mut lexopt::Parser| -> Result<String, String> {
@@ -85,17 +88,23 @@ fn parse() -> Result<Option<Args>, String> {
                 }
             }
             Long("tables") => tables = true,
+            Long("sds") => sds = true,
             Long("review") => review = true,
             Long("format") => {
                 format = match text(&mut parser)?.as_str() {
                     "json" => Format::Json,
+                    "jsonl" => Format::Jsonl,
                     "text" => Format::Text,
                     "csv" => Format::Csv,
                     "hocr" => Format::Hocr,
                     "alto" => Format::Alto,
                     "tsv" => Format::Tsv,
                     "page" => Format::Page,
-                    _ => return Err("--format is text, json, csv, hocr, alto, tsv or page".into()),
+                    _ => {
+                        return Err(
+                            "--format is text, json, jsonl, csv, hocr, alto, tsv or page".into(),
+                        )
+                    }
                 }
             }
             Value(v) => {
@@ -117,8 +126,20 @@ fn parse() -> Result<Option<Args>, String> {
         }
         models.get_or_insert_with(String::new);
     }
+    let read = command.as_deref() == Some("read");
+    if read {
+        if !more.is_empty() || output.is_some() {
+            return Err("read takes one file and writes to stdout".into());
+        }
+        if !matches!(format, Format::Text | Format::Json | Format::Jsonl) {
+            return Err("read writes text, json or jsonl".into());
+        }
+        models.get_or_insert_with(String::new);
+    } else if sds || format == Format::Jsonl {
+        return Err("--sds and jsonl belong to 'read'".into());
+    }
     let pdf = match command.as_deref() {
-        Some("pdf-text") => None,
+        Some("pdf-text" | "read") => None,
         Some("recognize") if more.is_empty() && output.is_none() => None,
         Some("recognize") => return Err("recognize takes one image and writes to stdout".into()),
         Some("pdf") => Some(PdfArgs {
@@ -126,10 +147,11 @@ fn parse() -> Result<Option<Args>, String> {
             output: output.ok_or("missing --output")?,
             dpi,
         }),
-        _ => return Err("expected the 'recognize' or 'pdf' command".into()),
+        _ => return Err("expected the 'recognize', 'read', 'pdf' or 'pdf-text' command".into()),
     };
     Ok(Some(Args {
         stored_text: command.as_deref() == Some("pdf-text"),
+        document: read.then_some(sds),
         image: image.ok_or("missing input path")?,
         pdf,
         models: models.ok_or("missing --models")?,
@@ -223,6 +245,31 @@ fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
     })
 }
 
+/// The `read` command.
+fn write_document(args: &Args, sds: bool, bytes: &[u8], options: &Options) -> Result<(), Error> {
+    let engine = (!args.models.is_empty())
+        .then(|| Engine::from_manifest(&args.models))
+        .transpose()?;
+    let document = mojifolia::read_document(engine.as_ref(), bytes, options)?;
+    for p in &document.pages {
+        if let Some(warning) = &p.warning {
+            eprintln!("warning: page {}: {warning}", p.page_number);
+        }
+    }
+    let output = match (sds, args.format) {
+        (true, Format::Jsonl) => return Err(Error::InvalidOptions("--sds writes json".into())),
+        // SDS sections are only useful as data.
+        (true, _) => document.sds().to_json()?,
+        (false, Format::Json) => document.to_json()?,
+        (false, Format::Jsonl) => document.to_jsonl()?,
+        (false, _) => document.plain_text(),
+    };
+    writeln!(std::io::stdout(), "{}", output.trim_end_matches('\n')).map_err(|source| Error::Io {
+        path: "<stdout>".into(),
+        source,
+    })
+}
+
 fn run(args: &Args) -> Result<(), Error> {
     let options = Options::default()
         .with_language(args.language)
@@ -236,6 +283,9 @@ fn run(args: &Args) -> Result<(), Error> {
     let bytes = read(&args.image)?;
     if args.stored_text {
         return write_stored_text(&bytes, options.limits);
+    }
+    if let Some(sds) = args.document {
+        return write_document(args, sds, &bytes, &options);
     }
     let engine = Engine::from_manifest(&args.models)?;
     let page = engine.recognize_bytes(&bytes, &options)?;
@@ -259,6 +309,7 @@ fn run(args: &Args) -> Result<(), Error> {
         Format::Tsv => page.to_tsv()?,
         Format::Page => page.to_page_xml(&name)?,
         Format::Json => page.to_json()?,
+        Format::Jsonl => unreachable!("rejected while parsing arguments"),
         // Tables are separated by an empty line.
         Format::Csv => page
             .tables
@@ -295,6 +346,7 @@ fn exit_code(error: &Error) -> u8 {
         | Error::UnsupportedModel(_)
         | Error::DictionaryMismatch { .. }
         | Error::LanguageUnsupported(_) => 4,
+        Error::InvalidOptions(_) => 2,
         Error::Io { .. } => 3,
         _ => 5,
     }

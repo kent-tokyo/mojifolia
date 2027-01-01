@@ -62,6 +62,26 @@ mojifolia pdf-text document.pdf
 - A warning on stderr names pages with no text, and pages whose characters
   cannot be mapped reliably. Use `recognize` or `pdf` on those.
 
+## `mojifolia read`
+
+Read an image or a PDF into one result, page by page. Stored PDF text is used
+where it can be trusted; other pages are recognized.
+
+```sh
+mojifolia read sds.pdf --models models/local-v6.toml --lang ja --format json
+mojifolia read sds.pdf --sds
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `--models` | none | Without it, only stored PDF text is read. An image needs it |
+| `--format` | `text` | `json` or `jsonl` (one line per page), see [bindings.md](bindings.md#document-json). `text` separates pages with a form feed |
+| `--sds` | off | Write the [sections of a safety data sheet](bindings.md#safety-data-sheets) as JSON instead |
+
+`--lang`, `--orient`, `--deskew`, `--tables` and `--review` work as for
+`recognize`. A page that cannot be read stays in the result with a warning, also
+printed to stderr, and does not change the exit code.
+
 ## Exit codes
 
 | Code | Meaning |

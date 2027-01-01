@@ -7,6 +7,10 @@ version may contain breaking changes.
 
 ### Added
 
+- `mojifolia read` and `read_document`: one result for an image or a PDF, using
+  stored PDF text where possible and OCR for the other pages.
+- Safety data sheet sections and CAS numbers: `read --sds` and `mojifolia::sds`.
+- C, Python and MCP interfaces in `bindings/`.
 - hOCR, ALTO, TSV and PAGE XML output: `--format hocr|alto|tsv|page` and
   `Page::to_hocr`, `to_alto`, `to_tsv`, `to_page_xml`.
 - A comparison with Tesseract `fast` and `best` models in `scripts/evaluate.py`,

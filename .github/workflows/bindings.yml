@@ -1,0 +1,60 @@
+name: bindings
+
+# Separate from ci.yml so that it runs only for what the bindings depend on.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/bindings.yml"
+      - "Cargo.toml"
+      - "bindings/**"
+      - "src/engine.rs"
+      - "src/error.rs"
+      - "src/intake.rs"
+      - "src/lib.rs"
+      - "src/pdf.rs"
+      - "src/pdf/**"
+      - "src/sds.rs"
+      - "!**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: bindings-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            bindings/target
+          key: bindings-${{ runner.os }}-${{ hashFiles('bindings/Cargo.lock') }}
+          restore-keys: bindings-${{ runner.os }}-
+      - uses: actions/cache@v5
+        with:
+          path: models/*_onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - run: scripts/fetch-models.sh
+      - run: cargo fmt --all --check
+        working-directory: bindings
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
+        working-directory: bindings
+      - run: cargo test --locked --release
+        working-directory: bindings
+      - run: bindings/c/tests/run.sh
+      - run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet "maturin>=1.9,<2"
+          PATH=/tmp/venv/bin:$PATH maturin build --release -m bindings/python/Cargo.toml -i python3 -o /tmp/wheels
+          /tmp/venv/bin/pip install --quiet /tmp/wheels/*.whl
+          /tmp/venv/bin/python bindings/python/tests/test_mojifolia.py

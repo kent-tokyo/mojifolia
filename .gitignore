@@ -6,3 +6,4 @@ __pycache__/
 /tools/compare/target
 /web/target
 /web/pkg
+/bindings/target

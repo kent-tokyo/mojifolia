@@ -1,0 +1,47 @@
+//! Local OCR for printed Japanese, Chinese and Korean documents.
+//!
+//! The document model ([`Page`]) works without any model or network access.
+//! Inference (`Engine`) needs the `inference` feature and local model files.
+//!
+//! ```
+//! use mojifolia::{build_page, Quad, RecognizedLine};
+//!
+//! let line = RecognizedLine::text(Quad::from_rect(10.0, 10.0, 100.0, 20.0), "取り扱い");
+//! let page = build_page(200, 100, vec![line]);
+//! assert_eq!(page.plain_text(), "取り扱い");
+//! assert_eq!(mojifolia::Page::from_json(&page.to_json()?)?, page);
+//! # Ok::<(), mojifolia::Error>(())
+//! ```
+
+/// Compile the README examples.
+#[cfg(all(doctest, feature = "inference"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+pub mod cjk;
+mod document;
+mod error;
+pub mod geometry;
+mod language;
+mod layout;
+mod source;
+
+#[cfg(feature = "inference")]
+mod backend;
+#[cfg(feature = "inference")]
+mod engine;
+#[cfg(feature = "inference")]
+mod models;
+
+pub use document::{
+    Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
+    SCHEMA_VERSION,
+};
+pub use error::Error;
+pub use geometry::{Point, Quad, Transform};
+pub use language::Language;
+pub use layout::Direction;
+pub use source::{build_page, from_ocrs_cjk_json, RecognizedLine};
+
+#[cfg(feature = "inference")]
+pub use engine::{Engine, Limits, Options};

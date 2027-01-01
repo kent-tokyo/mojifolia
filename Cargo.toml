@@ -1,0 +1,44 @@
+[package]
+name = "mojifolia"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+description = "Local OCR for printed Japanese, Chinese and Korean documents"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/mojifolia"
+keywords = ["ocr", "cjk", "japanese", "chinese", "korean"]
+categories = ["computer-vision", "text-processing"]
+exclude = ["/tests", "/out", "/scripts", "/tools", "/docs", "/models"]
+readme = "README.md"
+
+[features]
+default = ["cli"]
+# Model loading and inference with RTen.
+inference = ["dep:rten", "dep:rten-tensor", "dep:rten-imageproc", "dep:image", "dep:toml", "dep:sha2"]
+cli = ["inference", "dep:lexopt"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+rten = { version = "0.28", default-features = false, features = ["onnx_format"], optional = true }
+rten-tensor = { version = "0.28", optional = true }
+rten-imageproc = { version = "0.28", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
+toml = { version = "0.9", optional = true }
+sha2 = { version = "0.10", optional = true }
+lexopt = { version = "0.3", optional = true }
+
+[[bin]]
+name = "mojifolia"
+required-features = ["cli"]
+
+[[example]]
+name = "recognize"
+required-features = ["inference"]
+
+[workspace]
+exclude = ["tools/compare"]
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -1,0 +1,46 @@
+schema_version = 1
+
+[detection]
+id = "PP-OCRv5_mobile_det"
+path = "PP-OCRv5_mobile_det_onnx/inference.onnx"
+sha256 = "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx"
+revision = "e6f4fa85f00e168c862bc462aebca69eef9b3d3d"
+channel_order = "bgr"
+mean = [0.485, 0.456, 0.406]
+std = [0.229, 0.224, 0.225]
+max_side = 960
+threshold = 0.3
+box_threshold = 0.6
+unclip_ratio = 1.5
+
+[recognizers.general]
+id = "PP-OCRv5_mobile_rec"
+path = "PP-OCRv5_mobile_rec_onnx/inference.onnx"
+sha256 = "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx"
+revision = "ed152b8b495f84de93cda5709d768548a9127622"
+channel_order = "bgr"
+dict_path = "PP-OCRv5_mobile_rec_onnx/dict.txt"
+dict_sha256 = "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b"
+height = 48
+min_width = 320
+append_space = true
+languages = ["ja", "zh-Hans", "zh-Hant"]
+
+[recognizers.korean]
+id = "korean_PP-OCRv5_mobile_rec"
+path = "korean_PP-OCRv5_mobile_rec_onnx/inference.onnx"
+sha256 = "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx"
+revision = "5c6f574b8e2230adf4287b33e736d71b9fabd28e"
+channel_order = "bgr"
+dict_path = "korean_PP-OCRv5_mobile_rec_onnx/dict.txt"
+dict_sha256 = "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7"
+height = 48
+min_width = 320
+append_space = true
+languages = ["ko"]

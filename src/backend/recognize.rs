@@ -1,0 +1,91 @@
+use rten_tensor::prelude::*;
+
+use super::{ctc, load, run, RgbImage};
+use crate::models::RecognizerSpec;
+use crate::{CharSpan, Error, Quad};
+
+pub(crate) struct Recognizer {
+    model: rten::Model,
+    dictionary: Vec<String>,
+    spec: RecognizerSpec,
+}
+
+pub(crate) struct Reading {
+    pub text: String,
+    pub chars: Vec<CharSpan>,
+    /// Mean probability of the decoded labels. `None` for empty text.
+    pub score: Option<f32>,
+    /// The line was wider than the input limit and was squeezed.
+    pub squeezed: bool,
+}
+
+impl Recognizer {
+    pub fn load(spec: &RecognizerSpec) -> Result<Self, Error> {
+        Ok(Self {
+            model: load(spec.model_bytes()?)?,
+            dictionary: spec.dictionary()?,
+            spec: spec.clone(),
+        })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.spec.id
+    }
+
+    /// Read one line. `quad` is oriented so that text runs along its top edge.
+    pub fn read(&self, image: RgbImage, quad: &Quad, max_width: usize) -> Result<Reading, Error> {
+        let height = self.spec.height;
+        let natural = (height as f64 * quad.width() / quad.height().max(1.0)).ceil() as usize;
+        let width = natural.clamp(1, max_width);
+        let padded = width.max(self.spec.min_width.min(max_width));
+        let input = image.crop(
+            quad,
+            width,
+            height,
+            padded,
+            self.spec.channel_order,
+            [0.5; 3],
+            [0.5; 3],
+        );
+        let output = run(&self.model, input)?;
+        let &[1, steps, classes] = output.shape() else {
+            return Err(Error::UnsupportedModel(
+                "recognizer output is not [1, steps, classes]".into(),
+            ));
+        };
+        let probs = output.to_vec();
+        let labels = ctc::decode(&probs, classes, &self.dictionary, self.spec.append_space)?;
+
+        // Character positions are estimated from CTC time steps.
+        let x_of =
+            |step: usize| (step as f64 / steps as f64 * padded as f64 / width as f64).min(1.0);
+        let mut text = String::new();
+        let mut chars = Vec::new();
+        for (i, label) in labels.iter().enumerate() {
+            let start = text.len();
+            text.push_str(label.text);
+            let left = x_of(label.step);
+            let right = labels.get(i + 1).map_or(1.0, |n| x_of(n.step));
+            chars.push(CharSpan {
+                start,
+                end: text.len(),
+                quad: Quad([
+                    quad.at(left, 0.0),
+                    quad.at(right, 0.0),
+                    quad.at(right, 1.0),
+                    quad.at(left, 1.0),
+                ]),
+                estimated: true,
+                score: Some(label.score),
+            });
+        }
+        let score = (!labels.is_empty())
+            .then(|| labels.iter().map(|l| l.score).sum::<f32>() / labels.len() as f32);
+        Ok(Reading {
+            text,
+            chars,
+            score,
+            squeezed: natural > max_width,
+        })
+    }
+}

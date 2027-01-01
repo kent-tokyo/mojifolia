@@ -1,0 +1,63 @@
+//! Manifest and command line errors. No real model files.
+#![cfg(feature = "cli")]
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use mojifolia::{Engine, Error};
+
+fn write(name: &str, model_sha: &str, model: Option<&[u8]>) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mojifolia-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    if let Some(bytes) = model {
+        std::fs::write(dir.join("det.onnx"), bytes).unwrap();
+    }
+    let toml = format!(
+        "schema_version = 1\n[detection]\nid = \"d\"\npath = \"det.onnx\"\nsha256 = \"{model_sha}\"\n\
+         license = \"x\"\nsource = \"x\"\nrevision = \"x\"\nchannel_order = \"bgr\"\n\
+         mean = [0.5, 0.5, 0.5]\nstd = [0.5, 0.5, 0.5]\nmax_side = 960\nthreshold = 0.3\n\
+         box_threshold = 0.6\nunclip_ratio = 1.5\n[recognizers]\n"
+    );
+    let path = dir.join("manifest.toml");
+    std::fs::write(&path, toml).unwrap();
+    path
+}
+
+/// SHA-256 of the bytes `not a model`.
+const SHA: &str = "708811ccb1510c6d6c6e6379ef09be39bdbb0e7edcf44fefcca21c6228ee6d89";
+
+#[test]
+fn missing_and_altered_models_are_reported() {
+    let missing = write("missing", SHA, None);
+    assert!(matches!(
+        Engine::from_manifest(missing),
+        Err(Error::ModelMissing(_))
+    ));
+    let altered = write("altered", &"0".repeat(64), Some(b"not a model"));
+    assert!(matches!(
+        Engine::from_manifest(altered),
+        Err(Error::ChecksumMismatch(_))
+    ));
+}
+
+#[test]
+fn cli_exit_codes_and_streams() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mojifolia"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run(&["bogus"]).status.code(), Some(2));
+    assert_eq!(run(&["--help"]).status.code(), Some(0));
+    let manifest = write("cli", SHA, None);
+    let out = run(&[
+        "recognize",
+        "Cargo.toml",
+        "--models",
+        manifest.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(4));
+    assert!(out.stdout.is_empty());
+    assert!(!out.stderr.is_empty());
+}

@@ -19,7 +19,7 @@ assert!(checks.iter().any(|c| c.status == Status::Fail));
 - Amounts keep their text. `△`, `▲` and brackets are negative, a dash is blank
   and not zero, and anything unclear is `unreadable`.
 - Account names are matched exactly against a list and mapped to EDINET element
-  names. The element names are not yet verified against the published taxonomy.
+  names, which were checked to exist in the EDINET account list (ESE140115).
 - A failed rule means the numbers do not add up. The cause may be a misread or
   the document itself. Rows are never changed; other readings that would fix a
   rule are returned as suggestions.

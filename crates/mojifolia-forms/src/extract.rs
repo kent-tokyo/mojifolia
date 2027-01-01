@@ -196,14 +196,17 @@ fn left_of(field: &Field, rows: &[Row], label: &Piece) -> Option<Value> {
         .filter(|p| {
             p.page == label.page
                 && p.rect.right <= label.rect.left + 0.5 * height
-                && label.rect.left - p.rect.right <= 12.0 * height
+                && label.rect.left - p.rect.right <= 16.0 * height
                 && (p.rect.center_y() - label.rect.center_y()).abs() <= height
         })
         .filter_map(|p| {
-            Some((
-                p.rect.right,
-                readable(Value::from_piece(p, &p.text, field.kind))?,
-            ))
+            // Some Japanese fonts store the yen sign as a backslash.
+            let text = match p.text.trim().strip_prefix('\\') {
+                Some(rest) => format!("¥{rest}"),
+                None => p.text.clone(),
+            };
+            let value = Value::from_piece(p, &text, field.kind);
+            Some((p.rect.right, readable(value)?))
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, value)| value)
@@ -224,7 +227,7 @@ fn beside(field: &Field, rows: &[Row], label: &Piece, rest: &str) -> Option<Valu
         .filter(|p| {
             p.page == label.page
                 && p.rect.left >= label.rect.right - 0.5 * height
-                && p.rect.left <= label.rect.right + 12.0 * height
+                && p.rect.left <= label.rect.right + 16.0 * height
                 && (p.rect.center_y() - middle).abs() <= slack * height.max(p.rect.height())
         })
         .collect();

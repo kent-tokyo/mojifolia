@@ -39,7 +39,7 @@ position = "beside"
 
 [[fields]]
 id = "vessel"
-labels = ["積載船(機)名"]
+labels = ["積載船(機)名", "積載船(機)"]
 position = "beside"
 
 [[fields]]

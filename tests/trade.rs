@@ -128,3 +128,50 @@ fn tax_lines_of_an_import_declaration() {
     let wrong = read("128,482");
     assert!(wrong.checks.iter().any(|c| c.status == Status::Failed));
 }
+
+#[cfg(feature = "pdf")]
+/// A page whose text is all in a form XObject, as some office software writes.
+fn page_drawn_by_a_form() -> Vec<u8> {
+    use lopdf::{dictionary, Document, Object, Stream};
+    let mut doc = Document::with_version("1.5");
+    let pages = doc.new_object_id();
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        "Encoding" => "WinAnsiEncoding",
+    });
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+            "Matrix" => vec![1.into(), 0.into(), 0.into(), 1.into(), 10.into(), 0.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        },
+        b"BT /F1 12 Tf 10 50 Td (Packing List) Tj ET".to_vec(),
+    ));
+    let content = doc.add_object(Stream::new(dictionary! {}, b"/Fm0 Do".to_vec()));
+    let page = doc.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages, "Contents" => content,
+        "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()],
+        "Resources" => dictionary! { "XObject" => dictionary! { "Fm0" => form } },
+    });
+    doc.objects.insert(
+        pages,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Count" => 1, "Kids" => vec![page.into()],
+        }),
+    );
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
+    out
+}
+
+#[cfg(feature = "pdf")]
+#[test]
+fn text_drawn_by_a_form_is_read() {
+    let options = mojifolia::Options::default();
+    let read = mojifolia::read_document(None, &page_drawn_by_a_form(), &options).unwrap();
+    assert_eq!(read.pages[0].text, "Packing List");
+    assert_eq!(read.form_document().rows()[0].pieces[0].rect.left, 20.0);
+}

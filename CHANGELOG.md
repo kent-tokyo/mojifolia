@@ -37,6 +37,8 @@ version may contain breaking changes.
 
 ### Fixed
 
+- `read` takes the stored text of a PDF page that is drawn by a form XObject.
+  A little text in forms, such as a watermark, is left out as before.
 - Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is
   read correctly by `read`.
 

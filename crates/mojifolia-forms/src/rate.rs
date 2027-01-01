@@ -109,6 +109,16 @@ fn number(document: &Document, parts: &[Piece], at: &Piece, left: bool) -> Optio
         let key = |p: &Piece| if left { -p.rect.right } else { p.rect.left };
         key(a).total_cmp(&key(b))
     });
+    // A number level with the rate goes before one a little above or below,
+    // such as the number of a box.
+    let level: Vec<&Piece> = near
+        .iter()
+        .copied()
+        .filter(|p| (p.rect.center_y() - at.rect.center_y()).abs() <= 0.5 * height)
+        .collect();
+    if !level.is_empty() {
+        near = level;
+    }
     let first = *near.first()?;
     if let Some(&second) = near.get(1) {
         let (high, low) = if left {

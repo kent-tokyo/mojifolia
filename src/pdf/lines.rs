@@ -1,6 +1,8 @@
 //! Stored text put back into lines by where it is drawn. Many PDFs draw one
 //! glyph or word at a time, which the plain extraction splits apart.
 
+use std::collections::BTreeMap;
+
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use mojifolia_forms::{Piece, Rect};
@@ -84,20 +86,20 @@ fn pieces(runs: &[(f64, f64, f64, String)], page: u32, top: f64) -> Vec<Piece> {
     out
 }
 
-/// The text of a page as lines, and as runs with positions. `None` if the page
-/// cannot be decoded.
-pub(super) fn page_lines(
-    doc: &Document,
-    page: ObjectId,
-    number: u32,
-    height: f64,
-) -> Option<(String, Vec<Piece>)> {
+/// A run of text as `(baseline, x, size, text)`.
+type Run = (f64, f64, f64, String);
+
+/// Forms may draw forms. Deeper than this is not followed, and neither are
+/// more forms than this on one page.
+const FORM_DEPTH: u8 = 8;
+const FORMS: u32 = 1000;
+
+/// Fonts by name, ready for decoding.
+fn prepared(fonts: Vec<(Vec<u8>, &Dictionary)>) -> BTreeMap<Vec<u8>, Dictionary> {
     // The glyph names of a Type 3 font, as browsers write for bold text they
     // make themselves, say nothing: only `ToUnicode` does. The PDF library
     // reads the encoding first, so it is taken away.
-    let fonts: std::collections::BTreeMap<Vec<u8>, Dictionary> = doc
-        .get_page_fonts(page)
-        .ok()?
+    fonts
         .into_iter()
         .map(|(name, font)| {
             let mut font = font.clone();
@@ -110,15 +112,44 @@ pub(super) fn page_lines(
             }
             (name, font)
         })
-        .collect();
-    let encodings: std::collections::BTreeMap<&[u8], lopdf::Encoding> = fonts
+        .collect()
+}
+
+fn dictionary<'a>(doc: &'a Document, from: &'a Dictionary, key: &[u8]) -> Option<&'a Dictionary> {
+    let value = from.get(key).ok()?;
+    doc.dereference(value).ok()?.1.as_dict().ok()
+}
+
+/// The text found so far, that of the page apart from that of its forms.
+#[derive(Default)]
+struct Found {
+    own: Vec<Run>,
+    drawn: Vec<Run>,
+    forms: u32,
+}
+
+/// What one content stream is drawn with.
+struct Canvas<'a> {
+    fonts: BTreeMap<Vec<u8>, Dictionary>,
+    resources: Option<&'a Dictionary>,
+}
+
+/// The text runs of a content stream and of the forms it draws.
+fn walk(
+    doc: &Document,
+    content: &[u8],
+    canvas: &Canvas,
+    mut ctm: Matrix,
+    depth: u8,
+    found: &mut Found,
+) -> Option<()> {
+    let encodings: BTreeMap<&[u8], lopdf::Encoding> = canvas
+        .fonts
         .iter()
         .filter_map(|(name, font)| Some((name.as_slice(), font.get_font_encoding(doc).ok()?)))
         .collect();
-    let content = Content::decode(&doc.get_page_content(page).ok()?).ok()?;
-    let mut out = Lines::default();
-    let mut runs: Vec<(f64, f64, f64, String)> = Vec::new();
-    let (mut ctm, mut stack) = (IDENTITY, Vec::new());
+    let content = Content::decode(content).ok()?;
+    let mut stack = Vec::new();
     let (mut line_start, mut position) = (IDENTITY, IDENTITY);
     let (mut encoding, mut font_size, mut leading) = (None, 1.0, 0.0);
     for op in &content.operations {
@@ -152,6 +183,14 @@ pub(super) fn page_lines(
                 line_start = then([1.0, 0.0, 0.0, 1.0, 0.0, -leading], line_start);
                 position = line_start;
             }
+            ("Do", _) => {
+                let name = op.operands.first().and_then(|o| o.as_name().ok());
+                if depth < FORM_DEPTH && found.forms < FORMS {
+                    found.forms += 1;
+                    // A form that cannot be read is left out, not the page.
+                    let _ = name.and_then(|name| draw_form(doc, canvas, name, ctm, depth, found));
+                }
+            }
             ("Tj" | "TJ" | "'" | "\"", _) => {
                 if matches!(op.operator.as_str(), "'" | "\"") {
                     line_start = then([1.0, 0.0, 0.0, 1.0, 0.0, -leading], line_start);
@@ -173,6 +212,11 @@ pub(super) fn page_lines(
                 let at = then(position, ctm);
                 let size = (font_size * at[2].hypot(at[3])).abs().max(1.0);
                 if !run.is_empty() {
+                    let runs = if depth == 0 {
+                        &mut found.own
+                    } else {
+                        &mut found.drawn
+                    };
                     runs.push((at[5], at[4], size, run.clone()));
                 }
                 // Advance, so that runs without a new position stay in order.
@@ -181,6 +225,90 @@ pub(super) fn page_lines(
             _ => {}
         }
     }
+    Some(())
+}
+
+/// The text of the form XObject `name`. Images have none.
+fn draw_form(
+    doc: &Document,
+    canvas: &Canvas,
+    name: &[u8],
+    ctm: Matrix,
+    depth: u8,
+    found: &mut Found,
+) -> Option<()> {
+    let xobjects = dictionary(doc, canvas.resources?, b"XObject")?;
+    let form = doc
+        .dereference(xobjects.get(name).ok()?)
+        .ok()?
+        .1
+        .as_stream()
+        .ok()?;
+    if form.dict.get(b"Subtype").and_then(Object::as_name).ok()? != b"Form" {
+        return None;
+    }
+    let matrix = form
+        .dict
+        .get(b"Matrix")
+        .and_then(Object::as_array)
+        .map(|a| numbers(a));
+    let ctm = match matrix.as_deref() {
+        Ok(&[a, b, c, d, e, f]) => then([a, b, c, d, e, f], ctm),
+        _ => ctm,
+    };
+    // A form without resources of its own uses those around it.
+    let resources = dictionary(doc, &form.dict, b"Resources").or(canvas.resources);
+    let fonts = resources
+        .and_then(|r| dictionary(doc, r, b"Font"))
+        .map_or_else(Vec::new, |fonts| {
+            fonts
+                .iter()
+                .filter_map(|(name, font)| {
+                    let font = doc.dereference(font).ok()?.1.as_dict().ok()?;
+                    Some((name.clone(), font))
+                })
+                .collect()
+        });
+    let canvas = Canvas {
+        fonts: prepared(fonts),
+        resources,
+    };
+    let content = form
+        .decompressed_content()
+        .unwrap_or_else(|_| form.content.clone());
+    walk(doc, &content, &canvas, ctm, depth + 1, found)
+}
+
+/// The text of a page as lines, and as runs with positions. `None` if the page
+/// cannot be decoded.
+pub(super) fn page_lines(
+    doc: &Document,
+    page: ObjectId,
+    number: u32,
+    height: f64,
+) -> Option<(String, Vec<Piece>)> {
+    // Resources may come from a parent of the page.
+    let resources = super::inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
+    let canvas = Canvas {
+        fonts: prepared(doc.get_page_fonts(page).ok()?.into_iter().collect()),
+        resources,
+    };
+    let content = doc.get_page_content(page).ok()?;
+    let mut found = Found::default();
+    walk(doc, &content, &canvas, IDENTITY, 0, &mut found)?;
+    let Found {
+        own: mut runs,
+        mut drawn,
+        ..
+    } = found;
+    // Text in forms is read when it is most of the page, as on a page that is
+    // one form. A little of it is a stamp or watermark, which would break the
+    // lines of the page apart.
+    let length = |runs: &[Run]| runs.iter().map(|r| r.3.chars().count()).sum::<usize>();
+    if length(&drawn) > length(&runs) {
+        runs.append(&mut drawn);
+    }
+    let mut out = Lines::default();
     runs.sort_by(|a, b| b.0.total_cmp(&a.0));
     // Runs on one baseline, within half a size, are read left to right.
     let mut ordered = Vec::with_capacity(runs.len());

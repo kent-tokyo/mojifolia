@@ -70,4 +70,5 @@ def main():
         print(f"\nmean CER {sum(cers) / len(cers):.2%}, worst {max(cers):.2%}")
 
 
-main()
+if __name__ == "__main__":
+    main()

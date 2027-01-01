@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+# A newer push makes the running check useless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      # Public PaddleOCR models, pinned by revision and SHA-256.
+      - uses: actions/cache@v5
+        with:
+          path: models/*_onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - run: scripts/fetch-models.sh
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo check --no-default-features
+      - run: cargo check --no-default-features --features inference
+      # Includes the tests that run the real models.
+      - run: cargo test --release --all-features -- --include-ignored

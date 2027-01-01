@@ -34,7 +34,7 @@ pub(crate) fn decode<'a>(
     }
     let mut out = Vec::new();
     let mut previous = 0;
-    // First blank step since the last label where a space was likely enough.
+    // The blank step since the last label where a space was most likely.
     let mut weak: Option<(usize, f32)> = None;
     for (step, row) in probs.chunks_exact(classes).enumerate() {
         let mut best = (0, f32::MIN);
@@ -51,7 +51,7 @@ pub(crate) fn decode<'a>(
             let text = dictionary.get(class - 1).map_or(" ", String::as_str);
             let last = out.last().map(|l: &Label| l.text);
             if let (Some((at, p)), Some(last)) = (weak.take(), last) {
-                if may_space(last, text) {
+                if may_space(last, text, p) {
                     out.push(Label {
                         text: " ",
                         step: at,
@@ -66,9 +66,9 @@ pub(crate) fn decode<'a>(
                 score,
                 restored: false,
             });
-        } else if class == 0 && append_space && weak.is_none() {
+        } else if class == 0 && append_space {
             let space = row[classes - 1];
-            if space_threshold.is_some_and(|t| space > t) {
+            if space_threshold.is_some_and(|t| space > t.max(weak.map_or(0.0, |w| w.1))) {
                 weak = Some((step, space));
             }
         }
@@ -77,20 +77,23 @@ pub(crate) fn decode<'a>(
     Ok(out)
 }
 
+const DIGIT_SPACE: f32 = 0.2;
+
 /// A space is only restored next to Latin letters and digits. Between two CJK
 /// characters there is usually none, and restoring one between Hangul split
 /// more words of real Korean documents than it repaired.
-fn may_space(before: &str, after: &str) -> bool {
+fn may_space(before: &str, after: &str, probability: f32) -> bool {
     let latin = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '%');
     let digit = |s: &str| s.chars().all(|c| c.is_ascii_digit());
-    // Signs, ranges and codes ("-20", "AB-012") are written closed up, and a
-    // number must never be split in two.
+    // Signs, ranges and codes ("-20", "AB-012") are written closed up.
     let joins = |s: &str| matches!(s, "-" | "−" | "/");
     if before == " " || after == " " || joins(before) || joins(after) {
         return false;
     }
+    // Splitting a number changes its meaning, so two digits need a clear
+    // sign of a space, as after a subscript ("LD50 5000").
     if digit(before) && digit(after) {
-        return false;
+        return probability > DIGIT_SPACE;
     }
     latin(before) || latin(after)
 }
@@ -151,5 +154,8 @@ mod tests {
         probs[7] = 0.01;
         let labels = decode(&probs, 4, &dict, true, Some(0.005)).unwrap();
         assert_eq!(labels.len(), 2);
+        probs[7] = 0.3;
+        let labels = decode(&probs, 4, &dict, true, Some(0.005)).unwrap();
+        assert_eq!(labels.len(), 3);
     }
 }

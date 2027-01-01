@@ -365,7 +365,9 @@ impl Engine {
             };
             let read = |slot: &Slot| {
                 let r = slot.get()?;
-                Ok::<_, Error>((r.read(image, &reading_quad, max_width)?, r.id().to_owned()))
+                let japanese = options.language == Language::Ja;
+                let reading = r.read(image, &reading_quad, max_width, japanese)?;
+                Ok::<_, Error>((reading, r.id().to_owned()))
             };
             let mut line = match read(primary) {
                 Ok((mut reading, model)) => {
@@ -619,7 +621,12 @@ impl Engine {
         ]);
         Ok(slot
             .get()?
-            .read(image, &quad, Limits::default().max_line_width)?
+            .read(
+                image,
+                &quad,
+                Limits::default().max_line_width,
+                language == Language::Ja,
+            )?
             .text)
     }
 }

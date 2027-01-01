@@ -33,7 +33,14 @@ impl Recognizer {
     }
 
     /// Read one line. `quad` is oriented so that text runs along its top edge.
-    pub fn read(&self, image: RgbImage, quad: &Quad, max_width: usize) -> Result<Reading, Error> {
+    /// `japanese` prefers Japanese character forms.
+    pub fn read(
+        &self,
+        image: RgbImage,
+        quad: &Quad,
+        max_width: usize,
+        japanese: bool,
+    ) -> Result<Reading, Error> {
         let height = self.spec.height;
         let natural = (height as f64 * quad.width() / quad.height().max(1.0)).ceil() as usize;
         let width = natural.clamp(1, max_width);
@@ -60,6 +67,7 @@ impl Recognizer {
             &self.dictionary,
             self.spec.append_space,
             self.spec.space_threshold,
+            japanese,
         )?;
 
         // Character positions are estimated from CTC time steps.

@@ -25,6 +25,7 @@ pub(crate) fn decode<'a>(
     dictionary: &'a [String],
     append_space: bool,
     space_threshold: Option<f32>,
+    japanese: bool,
 ) -> Result<Vec<Label<'a>>, Error> {
     if classes != dictionary.len() + 1 + usize::from(append_space) {
         return Err(Error::DictionaryMismatch {
@@ -46,7 +47,20 @@ pub(crate) fn decode<'a>(
                 best = (class, p);
             }
         }
-        let (class, score) = best;
+        let (mut class, mut score) = best;
+        if japanese && !in_japanese(dictionary, class) {
+            // The general model also reads Chinese. In Japanese text, prefer
+            // the Japanese form when the model considered it too.
+            let form = row
+                .iter()
+                .enumerate()
+                .skip(1)
+                .filter(|&(c, &p)| p > JAPANESE_FORM && in_japanese(dictionary, c))
+                .max_by(|a, b| a.1.total_cmp(b.1));
+            if let Some((c, &p)) = form {
+                (class, score) = (c, p);
+            }
+        }
         if class != 0 && class != previous {
             let text = dictionary.get(class - 1).map_or(" ", String::as_str);
             let last = out.last().map(|l: &Label| l.text);
@@ -75,6 +89,15 @@ pub(crate) fn decode<'a>(
         previous = class;
     }
     Ok(out)
+}
+
+/// Smallest probability at which a Japanese form replaces a Chinese one.
+const JAPANESE_FORM: f32 = 0.005;
+
+/// Whether the label can be written in Shift_JIS, the usual Japanese set.
+fn in_japanese(dictionary: &[String], class: usize) -> bool {
+    let label = class.checked_sub(1).and_then(|c| dictionary.get(c));
+    label.is_none_or(|x| !encoding_rs::SHIFT_JIS.encode(x).2)
 }
 
 const DIGIT_SPACE: f32 = 0.2;
@@ -117,7 +140,7 @@ mod tests {
     fn collapses_repeats_and_keeps_doubles_separated_by_blank() {
         let dict = dict();
         let probs = one_hot(&[0, 1, 1, 0, 1, 4, 4, 2, 3, 0], 5);
-        let labels = decode(&probs, 5, &dict, true, None).unwrap();
+        let labels = decode(&probs, 5, &dict, true, None, false).unwrap();
         let text: String = labels.iter().map(|l| l.text).collect();
         assert_eq!(text, "ーー 🇯🇵\u{3000}");
         assert_eq!(labels[1].step, 4);
@@ -126,8 +149,8 @@ mod tests {
     #[test]
     fn rejects_wrong_dictionary_size_and_nan() {
         let dict = dict();
-        assert!(decode(&[0.0; 5], 5, &dict, false, None).is_err());
-        assert!(decode(&[f32::NAN; 5], 5, &dict, true, None).is_err());
+        assert!(decode(&[0.0; 5], 5, &dict, false, None, false).is_err());
+        assert!(decode(&[f32::NAN; 5], 5, &dict, true, None, false).is_err());
     }
 
     #[test]
@@ -138,7 +161,7 @@ mod tests {
             let mut probs = one_hot(&[a, 0, b], 5);
             probs[5] = 0.99;
             probs[9] = 0.01;
-            let labels = decode(&probs, 5, &dict, true, threshold).unwrap();
+            let labels = decode(&probs, 5, &dict, true, threshold, false).unwrap();
             labels.iter().map(|l| l.text).collect::<String>()
         };
         assert_eq!(read(1, 2, Some(0.005)), "A の");
@@ -152,10 +175,24 @@ mod tests {
         let mut probs = one_hot(&[1, 0, 2], 4);
         probs[4] = 0.99;
         probs[7] = 0.01;
-        let labels = decode(&probs, 4, &dict, true, Some(0.005)).unwrap();
+        let labels = decode(&probs, 4, &dict, true, Some(0.005), false).unwrap();
         assert_eq!(labels.len(), 2);
         probs[7] = 0.3;
-        let labels = decode(&probs, 4, &dict, true, Some(0.005)).unwrap();
+        let labels = decode(&probs, 4, &dict, true, Some(0.005), false).unwrap();
         assert_eq!(labels.len(), 3);
+    }
+
+    #[test]
+    fn prefers_the_japanese_form_only_for_japanese_and_only_with_evidence() {
+        // U+5242 is the simplified form of U+5264.
+        let dict = ["剂", "剤"].map(String::from).to_vec();
+        let read = |other: f32, japanese| {
+            let probs = [0.0, 1.0 - other, other];
+            let labels = decode(&probs, 3, &dict, false, None, japanese).unwrap();
+            labels[0].text.to_owned()
+        };
+        assert_eq!(read(0.01, true), "剤");
+        assert_eq!(read(0.01, false), "剂");
+        assert_eq!(read(0.001, true), "剂");
     }
 }

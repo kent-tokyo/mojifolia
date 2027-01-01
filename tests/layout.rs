@@ -204,3 +204,16 @@ fn a_form_with_long_values_is_still_read_in_rows() {
     }
     assert_eq!(page(&boxes).plain_text(), "a\n1a\nb\n2b\nc\n3c");
 }
+
+#[test]
+fn long_columns_of_equal_width_are_read_one_after_the_other() {
+    // Lines seven line heights wide, as in a narrow newspaper column.
+    let texts: Vec<String> = (0..40).map(|i| format!("t{i:02}")).collect();
+    let mut boxes = Vec::new();
+    for row in 0..20 {
+        let y = 20.0 + 40.0 * row as f64;
+        boxes.push((50.0, y, 210.0, 30.0, texts[row].as_str()));
+        boxes.push((300.0, y, 210.0, 30.0, texts[20 + row].as_str()));
+    }
+    assert_eq!(page(&boxes).plain_text(), texts.join("\n"));
+}

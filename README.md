@@ -95,6 +95,7 @@ considered both.
 ```sh
 mojifolia pdf scan1.png scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
 mojifolia pdf scanned.pdf --models models/local-v6.toml --lang ja --output out.pdf
+mojifolia pdf-text document.pdf   # text already stored in the PDF, no model
 ```
 
 The text layer is invisible, selectable and searchable. The input is never

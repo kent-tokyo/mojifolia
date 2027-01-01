@@ -32,6 +32,105 @@ fn pdf_error(e: impl std::fmt::Display) -> Error {
     Error::InvalidDocument(format!("PDF: {e}"))
 }
 
+/// Whether the text stored in a PDF page can be used as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextStatus {
+    Text,
+    /// The page stores no text, as in a scan. Recognize it instead.
+    Empty,
+    /// The text cannot be mapped to characters reliably. Recognize the page instead.
+    Unreliable,
+}
+
+/// The text stored in one page.
+#[derive(Clone, Debug)]
+pub struct PageText {
+    pub page_number: u32,
+    pub status: TextStatus,
+    /// Lines in the order of the content stream, which is not always the
+    /// reading order.
+    pub text: String,
+}
+
+/// Read the text that a PDF already has, without any model.
+pub fn extract_text(pdf: &[u8], limits: crate::Limits) -> Result<Vec<PageText>, Error> {
+    let doc = load(pdf, limits)?;
+    let mut out = Vec::new();
+    for (number, page_id) in doc.get_pages() {
+        let mut raw = String::new();
+        let mut failed = false;
+        for chunk in doc.extract_text_chunks(&[number]) {
+            match chunk {
+                Ok(chunk) => raw.push_str(&chunk),
+                Err(_) => failed = true,
+            }
+        }
+        let text = raw
+            .split(['\n', '\r'])
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        // A composite font with no `ToUnicode` map stores glyph numbers only.
+        let unmapped = doc.get_page_fonts(page_id).is_ok_and(|fonts| {
+            fonts.values().any(|font| {
+                let identity = font
+                    .get(b"Encoding")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|name| name.starts_with(b"Identity"));
+                identity && font.get(b"ToUnicode").is_err()
+            })
+        });
+        let status = if unmapped || failed || mostly_unmapped(&text) {
+            TextStatus::Unreliable
+        } else if text.is_empty() {
+            TextStatus::Empty
+        } else {
+            TextStatus::Text
+        };
+        out.push(PageText {
+            page_number: number,
+            status,
+            text,
+        });
+    }
+    Ok(out)
+}
+
+/// More than 2% replacement, private use or control characters.
+fn mostly_unmapped(text: &str) -> bool {
+    let (mut all, mut bad) = (0_usize, 0_usize);
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        all += 1;
+        bad +=
+            usize::from(c == '\u{fffd}' || c.is_control() || ('\u{e000}'..'\u{f900}').contains(&c));
+    }
+    bad * 50 > all
+}
+
+fn load(pdf: &[u8], limits: crate::Limits) -> Result<Document, Error> {
+    if pdf.len() > limits.max_input_bytes {
+        return Err(Error::LimitExceeded {
+            what: "input size in bytes",
+            limit: limits.max_input_bytes as u64,
+            actual: pdf.len() as u64,
+        });
+    }
+    let doc = Document::load_mem(pdf).map_err(pdf_error)?;
+    if doc.is_encrypted() {
+        return Err(Error::PdfUnsupported);
+    }
+    let pages = doc.get_pages().len();
+    if pages > MAX_PAGES {
+        return Err(Error::LimitExceeded {
+            what: "page count",
+            limit: MAX_PAGES as u64,
+            actual: pages as u64,
+        });
+    }
+    Ok(doc)
+}
+
 /// Make a PDF with one page per input image (PNG, JPEG or WebP), at `dpi`.
 pub fn images_to_pdf(
     engine: &Engine,
@@ -120,25 +219,8 @@ pub fn add_text_layer(
     pdf: &[u8],
     options: &Options,
 ) -> Result<(Vec<u8>, Vec<PageOutcome>), Error> {
-    if pdf.len() > options.limits.max_input_bytes {
-        return Err(Error::LimitExceeded {
-            what: "input size in bytes",
-            limit: options.limits.max_input_bytes as u64,
-            actual: pdf.len() as u64,
-        });
-    }
-    let mut doc = Document::load_mem(pdf).map_err(pdf_error)?;
-    if doc.is_encrypted() {
-        return Err(Error::PdfUnsupported);
-    }
+    let mut doc = load(pdf, options.limits)?;
     let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
-    if pages.len() > MAX_PAGES {
-        return Err(Error::LimitExceeded {
-            what: "page count",
-            limit: MAX_PAGES as u64,
-            actual: pages.len() as u64,
-        });
-    }
     let mut text = TextLayer::default();
     let font_id = doc.new_object_id();
     let mut outcomes = Vec::new();
@@ -636,7 +718,7 @@ fn append(
 mod tests {
     use lopdf::{dictionary, Dictionary, Document, Stream};
 
-    use super::{glyphless_font, inspect, to_unicode, Inspected, PageOutcome};
+    use super::{glyphless_font, inspect, mostly_unmapped, to_unicode, Inspected, PageOutcome};
     use crate::Options;
 
     /// One page with a 2x1 grey image and the given content.
@@ -711,5 +793,11 @@ mod tests {
             let word = |at: usize| u32::from_be_bytes(entry[at..at + 4].try_into().unwrap());
             assert!(word(8) % 4 == 0 && (word(8) + word(12)) as usize <= font.len());
         }
+    }
+
+    #[test]
+    fn stored_text_is_read_and_garbage_is_reported() {
+        assert!(!mostly_unmapped("安全データシート 1/9"));
+        assert!(mostly_unmapped("安全\u{fffd}\u{fffd}シート"));
     }
 }

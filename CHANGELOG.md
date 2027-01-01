@@ -5,7 +5,15 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- `build_page_with_rules`, which also takes the drawn rules of the page.
+
 ### Changed
+
+- Reading order: ruled tables are read cell by cell and tables set side by side
+  one after the other. Dense vertical pages, such as newspapers, are ordered by
+  paragraph. Recognized text is unchanged.
 
 - The documentation now recommends `models/local-v6.toml`, which reads real
   documents better in all four languages.

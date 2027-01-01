@@ -30,6 +30,13 @@ CER including reading order, without spaces (lower is better):
 The second table is much worse because tables and newspapers are often read in
 another order than the reference, which is mostly written by paragraph.
 
+After 0.1.0 the reading order changed. On the same pages, with the same v6
+recognition output and only the layout rebuilt, CER without spaces went from
+45.3% to 40.6% (ja), 38.1% to 30.4% (zh-Hans), 14.5% to 13.0% (zh-Hant) and
+30.5% to 25.7% (ko). Of the 216 pages, 49 got better, 34 worse and 133 stayed
+the same. This was scored with a newer script, so compare these numbers with
+each other and not with the table above.
+
 Japanese print from the 1870s to the 1940s (21 tuning pages, old character forms
 counted as equal to the new ones): CER 41.0% with v5, 24.5% with v6. These pages
 were used for tuning, so expect worse results elsewhere.

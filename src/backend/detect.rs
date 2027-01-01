@@ -14,7 +14,7 @@ const STRIDE: usize = 32;
 const MIN_BOX_SIDE: f64 = 3.0;
 
 pub(crate) struct Detector {
-    model: rten::Model,
+    model: super::Net,
     spec: DetectionSpec,
 }
 

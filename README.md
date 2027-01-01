@@ -82,7 +82,11 @@ considered both.
 ## Tables and review (experimental, off by default)
 
 - `--tables` reads ruled tables including merged, empty and multi-line cells,
-  and simple tables without rules (no merged cells there). `--format csv` writes
+  and simple tables without rules (no merged cells there). Rows that are only
+  separated by white space inside ruled columns are split where at least two
+  columns start again after a clear gap and one column has a number in every
+  row, and a wrapped line in a table without rules
+  of three or more columns joins the row above. `--format csv` writes
   them as CSV. Values are written as recognized, so treat a CSV from an untrusted
   page with care in spreadsheet software.
 - `--review` flags unsure characters and suggests look-alikes for Japanese

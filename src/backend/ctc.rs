@@ -3,9 +3,8 @@
 //! The PaddleOCR recognizers often give a space a small but clear probability
 //! while blank still wins the time step, so plain greedy decoding drops most
 //! spaces between words. With a space threshold, such a space is restored
-//! where written text can have one.
+//! next to Latin text and numbers.
 
-use crate::cjk::is_hangul;
 use crate::Error;
 
 #[derive(Debug, PartialEq)]
@@ -78,17 +77,22 @@ pub(crate) fn decode<'a>(
     Ok(out)
 }
 
-/// Chinese and Japanese put no spaces between their own characters, so a
-/// space is only restored next to Latin letters and digits, or between Hangul.
+/// A space is only restored next to Latin letters and digits. Between two CJK
+/// characters there is usually none, and restoring one between Hangul split
+/// more words of real Korean documents than it repaired.
 fn may_space(before: &str, after: &str) -> bool {
     let latin = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || c == '%');
-    let hangul = |s: &str| s.chars().all(is_hangul);
-    // Signs, ranges and codes ("-20", "AB-012") are written closed up.
+    let digit = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    // Signs, ranges and codes ("-20", "AB-012") are written closed up, and a
+    // number must never be split in two.
     let joins = |s: &str| matches!(s, "-" | "−" | "/");
     if before == " " || after == " " || joins(before) || joins(after) {
         return false;
     }
-    latin(before) || latin(after) || (hangul(before) && hangul(after))
+    if digit(before) && digit(after) {
+        return false;
+    }
+    latin(before) || latin(after)
 }
 
 #[cfg(test)]
@@ -136,8 +140,16 @@ mod tests {
         };
         assert_eq!(read(1, 2, Some(0.005)), "A の");
         assert_eq!(read(2, 2, Some(0.005)), "のの");
-        assert_eq!(read(3, 3, Some(0.005)), "값 값");
+        assert_eq!(read(3, 3, Some(0.005)), "값값");
         assert_eq!(read(1, 2, Some(0.05)), "Aの");
         assert_eq!(read(1, 2, None), "Aの");
+
+        // A number is never split.
+        let dict = ["1", "0"].map(String::from).to_vec();
+        let mut probs = one_hot(&[1, 0, 2], 4);
+        probs[4] = 0.99;
+        probs[7] = 0.01;
+        let labels = decode(&probs, 4, &dict, true, Some(0.005)).unwrap();
+        assert_eq!(labels.len(), 2);
     }
 }

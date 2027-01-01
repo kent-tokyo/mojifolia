@@ -160,6 +160,6 @@ impl Template {
             return None;
         }
         let matches = detect.keywords.iter().filter(|k| found(k)).count();
-        (matches >= detect.minimum_matches).then(|| matches as f64 / detect.keywords.len() as f64)
+        (matches >= detect.minimum_matches).then_some(matches as f64 / detect.keywords.len() as f64)
     }
 }

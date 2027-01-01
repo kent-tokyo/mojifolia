@@ -56,6 +56,19 @@ pub fn build_page_in(
     lines: Vec<RecognizedLine>,
     to_layout: Transform,
 ) -> Page {
+    build_page_with_rules(width, height, lines, to_layout, &Rules::default())
+}
+
+/// Like [`build_page_in`], also reading ruled tables cell by cell. `rules`
+/// come from [`crate::table::find_rules`] and are in the coordinates of the
+/// lines; they are ignored on a turned or deskewed layout.
+pub fn build_page_with_rules(
+    width: u32,
+    height: u32,
+    lines: Vec<RecognizedLine>,
+    to_layout: Transform,
+    rules: &Rules,
+) -> Page {
     let items: Vec<Item> = lines
         .iter()
         .map(|l| Item {
@@ -64,7 +77,13 @@ pub fn build_page_in(
             text: &l.text,
         })
         .collect();
-    let layout = analyze(&items);
+    let none = Rules::default();
+    let rules = if to_layout == Transform::IDENTITY {
+        rules
+    } else {
+        &none
+    };
+    let layout = analyze(&items, rules);
     let mut ids = vec![String::new(); lines.len()];
     for (rank, &i) in layout.order.iter().enumerate() {
         ids[i] = format!("p1-l{:04}", rank + 1);

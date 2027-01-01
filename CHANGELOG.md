@@ -14,6 +14,19 @@ version may contain breaking changes.
 - `build_page_with_rules`, which also takes the drawn rules of the page.
 - Experimental handwriting support: `models/local-handwriting.toml`,
   `scripts/fetch-models.sh --handwriting` and the manifest key `thicken_below`.
+- Lines that mix Hangul with Han characters or kana are read by both
+  recognizers and put together by position, with `--lang auto` and `ko`. The
+  first reading is kept in `candidates`.
+- `scripts/make-cjk.py` draws pages with old character forms, units, mixed
+  scripts and ruby.
+
+### Fixed
+
+- `--lang ja` no longer rewrites signs such as "²" or "—" while preferring
+  Japanese character forms, and keeps the old forms (kyujitai) of a page that
+  is printed with them.
+- Ruby of neighbouring words in one detected box is split, and ruby whose box
+  is nearly as thick as its base line is attached.
 
 ### Changed
 

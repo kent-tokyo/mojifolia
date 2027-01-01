@@ -17,6 +17,8 @@ pub(crate) struct Reading {
     pub score: Option<f32>,
     /// The line was wider than the input limit and was squeezed.
     pub squeezed: bool,
+    /// Byte position and old form of each reading replaced by the Japanese one.
+    pub old_forms: Vec<(usize, String)>,
 }
 
 impl Recognizer {
@@ -87,9 +89,13 @@ impl Recognizer {
             |step: usize| (step as f64 / steps as f64 * padded as f64 / width as f64).min(1.0);
         let mut text = String::new();
         let mut chars = Vec::new();
+        let mut old_forms = Vec::new();
         for (i, label) in labels.iter().enumerate() {
             let start = text.len();
             text.push_str(label.text);
+            if let Some(old) = label.old {
+                old_forms.push((start, old.to_owned()));
+            }
             let left = x_of(label.step);
             let right = labels.get(i + 1).map_or(1.0, |n| x_of(n.step));
             chars.push(CharSpan {
@@ -116,6 +122,7 @@ impl Recognizer {
             chars,
             score,
             squeezed: natural > max_width,
+            old_forms,
         })
     }
 }

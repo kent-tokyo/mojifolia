@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cjk::{is_bopomofo, is_kana};
+use crate::cjk::{is_bopomofo, is_han, is_kana};
 use crate::table::{self, Rules};
 use crate::Quad;
 
@@ -59,6 +59,9 @@ const MIN_COLUMN_LINES: usize = 3;
 /// A ruby line is at most this fraction of the thickness of its base line.
 /// Detection boxes of half-size ruby measure up to about 0.7 of the base.
 const RUBY_SIZE: f64 = 0.75;
+/// Looser thickness limit for a box whose characters are clearly smaller.
+const PADDED_RUBY_SIZE: f64 = 0.9;
+const RUBY_PITCH: f64 = 0.75;
 
 /// Vertical pages with this many lines are ordered by paragraph.
 const DENSE_LINES: usize = 80;
@@ -232,6 +235,23 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules) -> Layout {
     }
 }
 
+/// A short detection box is padded, so ruby can look nearly as thick as its
+/// base. Then its characters, which advance less than those of the base, tell.
+/// `length` and `base_length` run along the lines, `size` across the base.
+fn smaller_glyphs(
+    text: &str,
+    length: f64,
+    thickness: f64,
+    base: &str,
+    base_length: f64,
+    size: f64,
+) -> bool {
+    let count = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count().max(1) as f64;
+    thickness <= PADDED_RUBY_SIZE * size
+        && base.chars().any(is_han)
+        && length / count(text) <= RUBY_PITCH * base_length / count(base)
+}
+
 /// Attach a small kana (or bopomofo) line to the single base line it sits on:
 /// above a horizontal line, to the right of a vertical one. Ambiguous cases
 /// stay independent lines.
@@ -261,7 +281,8 @@ fn attach_ruby(items: &[Item], rects: &[Rect], roles: &mut [Role]) -> Vec<Option
                     let size = b.h();
                     let overlap = r.r.min(b.r) - r.l.max(b.l);
                     let gap = b.t - r.b;
-                    r.h() <= RUBY_SIZE * size
+                    (r.h() <= RUBY_SIZE * size
+                        || smaller_glyphs(item.text, r.w(), r.h(), items[j].text, b.w(), size))
                         && overlap >= 0.8 * r.w()
                         && (-0.3 * size..=0.5 * size).contains(&gap)
                 }
@@ -269,7 +290,8 @@ fn attach_ruby(items: &[Item], rects: &[Rect], roles: &mut [Role]) -> Vec<Option
                     let size = b.w();
                     let overlap = r.b.min(b.b) - r.t.max(b.t);
                     let gap = r.l - b.r;
-                    r.w() <= RUBY_SIZE * size
+                    (r.w() <= RUBY_SIZE * size
+                        || smaller_glyphs(item.text, r.h(), r.w(), items[j].text, b.h(), size))
                         && overlap >= 0.8 * r.h()
                         && (-0.3 * size..=0.5 * size).contains(&gap)
                 }

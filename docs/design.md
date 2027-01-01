@@ -8,7 +8,9 @@
    the page is kept.
 3. **Detect.** A text detector gives one box per line.
 4. **Recognize.** Lines are read in parallel. Vertical lines are turned first.
-   Spaces may be restored, and Japanese character forms are preferred for `ja`.
+   Spaces may be restored, and Japanese character forms are preferred for `ja`
+   unless the page uses the old forms. A line that mixes Hangul and Han may be
+   read twice and merged.
 5. **Order.** Columns, headings, margin notes, vertical text and ruby are worked
    out from box geometry alone. With `--deskew` this is done along the text angle.
 6. **Tables and review**, only on request.

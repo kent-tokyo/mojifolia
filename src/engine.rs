@@ -1,11 +1,11 @@
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use rayon::prelude::*;
 
-use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
-use crate::cjk::{is_han, is_hangul, is_kana};
+use crate::backend::{incomplete, merge, Detector, Orienter, Reading, Recognizer, RgbImage};
+use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
 use crate::models::{Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
     add_tables, build_page_with_rules, find_rules, Candidate, Direction, Error, Language,
@@ -162,15 +162,51 @@ struct LineOutput {
     warnings: Vec<(Quad, &'static str, &'static str)>,
     /// Extra recognizers that looked at the line.
     used: Vec<String>,
+    old_forms: Vec<(usize, String)>,
+}
+
+/// On a page printed with the old Japanese character forms, put back the ones
+/// that were replaced while reading. A page counts as such when it has more of
+/// them than of the new forms.
+fn keep_old_forms(outputs: &mut [LineOutput]) {
+    let (mut old, mut new) = (0, 0);
+    for output in outputs.iter() {
+        old += output.old_forms.len();
+        for (at, c) in output.line.text.char_indices() {
+            if output.old_forms.iter().any(|o| o.0 == at) {
+                continue;
+            }
+            old += usize::from(is_old_form(c));
+            new += usize::from(is_new_form(c));
+        }
+    }
+    if old < 2 || old <= new {
+        return;
+    }
+    for output in outputs {
+        for (at, form) in &output.old_forms {
+            // Both forms are one character of three bytes, so positions hold.
+            let end = at + form.len();
+            if output.line.text.get(*at..end).is_some() {
+                output.line.text.replace_range(*at..end, form);
+            }
+        }
+    }
 }
 
 struct Slot {
     spec: RecognizerSpec,
     loaded: OnceLock<Recognizer>,
+    /// Held while loading, so that parallel lines load a model once.
+    loading: Mutex<()>,
 }
 
 impl Slot {
     fn get(&self) -> Result<&Recognizer, Error> {
+        if let Some(r) = self.loaded.get() {
+            return Ok(r);
+        }
+        let _guard = self.loading.lock();
         if let Some(r) = self.loaded.get() {
             return Ok(r);
         }
@@ -274,6 +310,7 @@ impl Engine {
                 .map(|spec| Slot {
                     spec,
                     loaded: OnceLock::new(),
+                    loading: Mutex::new(()),
                 })
                 .collect(),
         })
@@ -376,6 +413,7 @@ impl Engine {
         let read_line = |quad: Quad| -> Result<LineOutput, Error> {
             let mut warnings = Vec::new();
             let mut used = Vec::new();
+            let mut old_forms = Vec::new();
             let max_width = options.limits.max_line_width;
             let direction = Direction::of(&quad);
             // Vertical lines are turned a quarter turn counter-clockwise.
@@ -397,45 +435,79 @@ impl Engine {
                     let mut candidates = Vec::new();
                     let mut language = options.language;
                     let mut chosen = model.clone();
+                    // The general model has no Hangul and the Korean one no
+                    // Han characters, so a line that may hold both is read by
+                    // each and put together by position.
+                    let mut other = None;
                     if auto {
                         language = Language::Undetermined;
-                        if reading.text.chars().any(is_kana) {
+                        let kana = reading.text.chars().any(is_kana);
+                        if kana {
                             language = Language::Ja;
-                        } else if let Some(slot) = korean {
-                            let (other, other_model) = read(slot)?;
-                            used.push(other_model.clone());
-                            let hangul = other.text.chars().filter(|&c| is_hangul(c)).count();
-                            if hangul > 0 {
-                                // Decide by script only: scores of two models are
-                                // not comparable. The general model turns Hangul
-                                // into a few wrong Han characters, so Korean wins
-                                // when it reads at least as many Hangul.
-                                let use_korean =
-                                    hangul >= reading.text.chars().filter(|&c| is_han(c)).count();
-                                let (kept_text, kept_model, kept_score, alt_language) =
-                                    if use_korean {
-                                        let old = std::mem::replace(&mut reading, other);
-                                        language = Language::Ko;
-                                        chosen = other_model;
-                                        (old.text, model, old.score, Language::Undetermined)
-                                    } else {
-                                        (other.text, other_model, other.score, Language::Ko)
-                                    };
-                                if !kept_text.is_empty() {
-                                    candidates.push(Candidate {
-                                        text: kept_text,
-                                        range: None,
-                                        language: alt_language,
-                                        reason: "reading by another model".into(),
-                                        score: kept_score.map(|value| Score {
-                                            value,
-                                            model: kept_model,
-                                        }),
-                                    });
-                                }
+                        }
+                        if let Some(slot) = korean {
+                            if !kana || incomplete(&reading, &reading_quad) {
+                                other = Some((read(slot)?, true));
+                            }
+                        }
+                    } else if options.language == Language::Ko {
+                        if let Some(slot) = self.slot(Language::Ja) {
+                            if incomplete(&reading, &reading_quad) {
+                                other = Some((read(slot)?, false));
                             }
                         }
                     }
+                    if let Some(((second, second_model), second_is_korean)) = other {
+                        used.push(second_model.clone());
+                        let (ko, general) = if second_is_korean {
+                            (&second, &reading)
+                        } else {
+                            (&reading, &second)
+                        };
+                        let merged =
+                            merge(ko, general, &reading_quad).filter(|m| m.text != reading.text);
+                        let scripts = |r: &Reading| {
+                            let hangul = r.text.chars().filter(|&c| is_hangul(c)).count();
+                            (hangul, r.text.chars().filter(|&c| is_han(c)).count())
+                        };
+                        let (hangul, _) = scripts(&second);
+                        let replaced = if let Some(merged) = merged {
+                            let old = std::mem::replace(&mut reading, merged);
+                            let (hangul, han) = scripts(&reading);
+                            if auto && hangul > 0 && hangul >= han {
+                                language = Language::Ko;
+                            }
+                            chosen = second_model.clone();
+                            Some((old.text, model.clone(), old.score, Language::Undetermined))
+                        } else if second_is_korean && hangul > 0 {
+                            // Decide by script only: scores of two models are
+                            // not comparable. The general model turns Hangul
+                            // into a few wrong Han characters, so Korean wins
+                            // when it reads at least as many Hangul.
+                            if hangul >= scripts(&reading).1 {
+                                let old = std::mem::replace(&mut reading, second);
+                                language = Language::Ko;
+                                chosen = second_model;
+                                Some((old.text, model.clone(), old.score, Language::Undetermined))
+                            } else {
+                                Some((second.text, second_model, second.score, Language::Ko))
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some((text, model, score, language)) = replaced {
+                            if !text.is_empty() && text != reading.text {
+                                candidates.push(Candidate {
+                                    text,
+                                    range: None,
+                                    language,
+                                    reason: "reading by another model".into(),
+                                    score: score.map(|value| Score { value, model }),
+                                });
+                            }
+                        }
+                    }
+                    old_forms = std::mem::take(&mut reading.old_forms);
                     // A lone dash, as in an empty table cell, is easily read
                     // as a digit or a letter. The shape of the ink decides.
                     if direction == Direction::Horizontal
@@ -491,16 +563,18 @@ impl Engine {
                 line,
                 warnings,
                 used,
+                old_forms,
             })
         };
         // One line per task on the inference thread pool; order is kept.
         let outputs: Vec<_> =
             rten::thread_pool().run(|| detection.quads.into_par_iter().map(read_line).collect());
+        let mut outputs = outputs.into_iter().collect::<Result<Vec<_>, _>>()?;
+        keep_old_forms(&mut outputs);
         let mut warnings = Vec::new();
         let mut used = vec![primary.spec.id.clone()];
         let mut lines = Vec::new();
         for output in outputs {
-            let output = output?;
             warnings.extend(output.warnings);
             for model in output.used {
                 if !used.contains(&model) {
@@ -663,15 +737,21 @@ impl Engine {
             corner(width, height),
             corner(0, height),
         ]);
-        Ok(slot
-            .get()?
-            .read(
-                image,
-                &quad,
-                Limits::default().max_line_width,
-                language == Language::Ja,
-            )?
-            .text)
+        let reading = slot.get()?.read(
+            image,
+            &quad,
+            Limits::default().max_line_width,
+            language == Language::Ja,
+        )?;
+        let mut output = [LineOutput {
+            line: RecognizedLine::text(quad, reading.text),
+            warnings: Vec::new(),
+            used: Vec::new(),
+            old_forms: reading.old_forms,
+        }];
+        keep_old_forms(&mut output);
+        let [output] = output;
+        Ok(output.line.text)
     }
 }
 

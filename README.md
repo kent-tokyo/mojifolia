@@ -136,7 +136,9 @@ the
 
 - Bopomofo is not supported. Handwriting is experimental and needs
   `models/local-handwriting.toml`, see [handwriting](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/models.md#handwriting).
-- The Korean model cannot output Han characters.
+- The Korean model cannot output Han characters. Lines that mix them with
+  Hangul are read by both models with `--lang auto` or `ko`, which can still
+  lose characters.
 - Spaces between CJK and Latin text are not always restored.
 - Vertical text is tested only on small synthetic samples and gives a warning.
 - In a PDF, only pages that are a single upright JPEG, Flate or uncompressed image

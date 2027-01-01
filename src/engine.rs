@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana};
@@ -178,6 +179,30 @@ pub(crate) fn decode_rgb(bytes: &[u8], limits: Limits) -> Result<(u32, u32, Vec<
     Ok((width, height, rgb))
 }
 
+/// Wall time of each stage of one page. Zero on `wasm32-unknown-unknown`, which has no clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timings {
+    /// Orientation and text detection.
+    pub detection: Duration,
+    pub recognition: Duration,
+    /// Layout, tables and review.
+    pub analysis: Duration,
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn clock() -> Option<std::time::Instant> {
+    Some(std::time::Instant::now())
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn clock() -> Option<std::time::Instant> {
+    None
+}
+
+fn since(start: Option<std::time::Instant>) -> Duration {
+    start.map_or(Duration::ZERO, |s| s.elapsed())
+}
+
 /// Holds the models. Create once and reuse for every page.
 ///
 /// ```no_run
@@ -238,6 +263,18 @@ impl Engine {
         rgb: &[u8],
         options: &Options,
     ) -> Result<Page, Error> {
+        Ok(self.recognize_rgb_timed(width, height, rgb, options)?.0)
+    }
+
+    /// Like [`Engine::recognize_rgb`], also reporting the time per stage.
+    pub fn recognize_rgb_timed(
+        &self,
+        width: u32,
+        height: u32,
+        rgb: &[u8],
+        options: &Options,
+    ) -> Result<(Page, Timings), Error> {
+        let mut timings = Timings::default();
         check_size(width, height, options.limits)?;
         if rgb.len() as u64 != u64::from(width) * u64::from(height) * 3 {
             return Err(Error::ImageDecode(
@@ -256,6 +293,7 @@ impl Engine {
             width: width as usize,
             height: height as usize,
         };
+        let start = clock();
         let mut page_warnings = Vec::new();
         let quarters = if options.orientation {
             self.page_turns(original, &mut page_warnings)?
@@ -272,6 +310,8 @@ impl Engine {
             height: *h,
         });
         let detection = self.detector.detect(image, options.limits.max_lines)?;
+        timings.detection = since(start);
+        let start = clock();
 
         let mut warnings = Vec::new();
         let mut used = vec![primary.spec.id.clone()];
@@ -371,6 +411,9 @@ impl Engine {
             lines.push(line);
         }
 
+        timings.recognition = since(start);
+        let start = clock();
+
         // Report everything in the coordinates of the input image.
         let back = turn
             .inverse()
@@ -461,7 +504,8 @@ impl Engine {
                     }),
             )
             .collect();
-        Ok(page)
+        timings.analysis = since(start);
+        Ok((page, timings))
     }
 
     /// Quarter turns clockwise that make the page upright. Keeps the page as

@@ -3,8 +3,9 @@
 Local OCR for printed Japanese, Simplified Chinese, Traditional Chinese and
 Korean documents, written in Rust. No network access at recognition time.
 
-**Status: early (0.1.0, unpublished).** Checked only on four small synthetic
-pages; see [docs/baseline.md](docs/baseline.md).
+**Status: 0.1.0 release candidate, unpublished.** Measured only on a few small
+synthetic pages, so treat the numbers below as smoke tests, not as accuracy
+claims.
 
 ## Quick start
 
@@ -41,6 +42,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `models/local-v6.toml` uses PP-OCRv6 small for detection and the Chinese and
 Japanese reading.
+
+## Measured results
+
+Character error rate (CER, lower is better, spaces counted) on one synthetic
+page per row. "Predecessor" is `ocrs-cjk` with the v5 models.
+
+| Page | Predecessor | `local.toml` (v5) | `local-v6.toml` (v6 small) |
+|---|---|---|---|
+| ja | 15.12% | 11.63% | 9.30% |
+| zh-Hans | 9.76% | 12.20% | 4.88% |
+| zh-Hant | 5.06% | 5.06% | 6.33% |
+| ko | 9.41% | 9.41% | 11.76% |
+| mixed (`--lang auto`) | 21.28% | 6.38% | 4.26% |
+
+The predecessor reads the mixed page with its general model only, which has no
+Hangul. Speed, memory and JPEG results are in
+[docs/benchmarks.md](docs/benchmarks.md).
 
 ## Layout
 
@@ -83,6 +101,31 @@ Not supported yet: handwriting. Vertical text produces a warning
 because it is checked only on small synthetic samples. Bopomofo cannot be
 recognized by any of the models.
 
+## Offline install
+
+Do these once on a machine with network access, then copy the directory:
+
+```sh
+scripts/fetch-models.sh
+mkdir -p .cargo && cargo vendor vendor > .cargo/config.toml
+```
+
+On the offline machine (with Rust 1.94 or later):
+
+```sh
+cargo build --release --offline
+```
+
+Models are checked against the SHA-256 in the manifest before loading.
+
+## WebAssembly
+
+| Target | Features | Checked |
+|---|---|---|
+| `wasm32-wasip1` | none | document, layout and table tests run under Node |
+| `wasm32-wasip1` | `inference` | `recognize` example on the `ja` page under Node, same text as native; about 4.6 s per page on one thread |
+| `wasm32-unknown-unknown` | none, `inference` | compiles only; not run, no browser bindings |
+
 ## 日本語での導入
 
 1. `scripts/fetch-models.sh` でモデルを取得します（この手順だけ通信します）。
@@ -90,7 +133,7 @@ recognized by any of the models.
 3. `target/release/mojifolia recognize 画像.png --models models/local.toml --lang ja` で本文を表示します。
    `--format json` を付けると、行の座標、読み順、認識状態、スコアを出力します。
 
-オフライン環境では、取得済みの `models/` ディレクトリをそのままコピーしてください。
+オフライン環境で使う場合は、上の「Offline install」の手順で依存クレートとモデルをまとめてコピーしてください。
 モデルは SHA-256 を照合してから読み込みます。
 
 ## Features
@@ -102,4 +145,6 @@ recognized by any of the models.
 
 ## License
 
-MIT OR Apache-2.0. See [NOTICE](NOTICE). Models and fonts are not included.
+MIT OR Apache-2.0. See [NOTICE](NOTICE). Models and fonts are not included; the
+PaddleOCR models fetched by the script are Apache-2.0. Rust dependencies are
+under permissive licenses (MIT, Apache-2.0, BSD-3-Clause, Zlib and similar).

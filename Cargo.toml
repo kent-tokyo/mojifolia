@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/mojifolia"
 keywords = ["ocr", "cjk", "japanese", "chinese", "korean"]
 categories = ["computer-vision", "text-processing"]
-exclude = ["/tests", "/out", "/scripts", "/tools", "/docs", "/models"]
+exclude = ["/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs"]
 readme = "README.md"
 
 [features]
@@ -35,6 +35,10 @@ lopdf = { version = "0.42", default-features = false, optional = true }
 [[bin]]
 name = "mojifolia"
 required-features = ["cli"]
+
+[[example]]
+name = "bench"
+required-features = ["inference"]
 
 [[example]]
 name = "recognize"

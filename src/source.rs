@@ -199,7 +199,7 @@ pub fn from_ocrs_cjk_json(json: &str) -> Result<Page, Error> {
     Ok(build_page(legacy.image_width, legacy.image_height, lines))
 }
 
-/// Find tables and add them to the page. `rules` come from [`find_rules`]; with
+/// Find tables and add them to the page. `rules` come from [`crate::table::find_rules`]; with
 /// none, tables are inferred from the alignment of the boxes.
 pub fn add_tables(page: &mut Page, rules: &Rules) {
     let mut ordered: Vec<&Line> = page.lines.iter().filter(|l| l.parent.is_none()).collect();

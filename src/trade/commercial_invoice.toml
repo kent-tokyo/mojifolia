@@ -1,0 +1,103 @@
+# Commercial invoices (仕入書). The layout is free, so headings are read.
+[document]
+id = "trade.commercial_invoice"
+title = "Commercial Invoice"
+language = "en"
+
+[detect]
+keywords = ["commercial invoice", "proforma invoice", "invoice no", "incoterms", "unit price", "consignee"]
+minimum_matches = 2
+exclude = ["packing list", "適格", "登録番号", "輸入(納税)申告書", "輸出申告書"]
+
+[[fields]]
+id = "invoice_number"
+labels = ["Invoice No.", "Invoice No", "Invoice Number", "Invoice #"]
+
+[[fields]]
+id = "date"
+labels = ["Invoice Date", "Date of Issue", "Date"]
+type = "date"
+
+[[fields]]
+id = "seller"
+labels = ["Seller", "Shipper/Exporter", "Shipper", "Exporter"]
+lines = 4
+
+[[fields]]
+id = "buyer"
+labels = ["Consignee", "Buyer", "Bill To", "Importer"]
+lines = 4
+
+[[fields]]
+id = "incoterms"
+labels = ["Incoterms", "Terms of Delivery", "Trade Terms", "Price Terms"]
+
+[[fields]]
+id = "payment_terms"
+labels = ["Terms of Payment", "Payment Terms", "Payment"]
+
+[[fields]]
+id = "country_of_origin"
+labels = ["Country of Origin"]
+
+[[fields]]
+id = "port_of_loading"
+labels = ["Port of Loading"]
+
+[[fields]]
+id = "port_of_discharge"
+labels = ["Port of Discharge", "Destination"]
+
+[[fields]]
+id = "total"
+labels = ["Total Invoice Value", "Total Invoice Amount", "Grand Total", "Total Amount", "Total"]
+type = "money"
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["Total", "Subtotal", "Sub Total", "Grand Total"]
+
+[[tables.columns]]
+id = "description"
+labels = ["Description of Goods", "Description", "Commodity", "Item"]
+
+[[tables.columns]]
+id = "hs_code"
+labels = ["HS Code", "H.S. Code"]
+
+[[tables.columns]]
+id = "origin"
+labels = ["Origin"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["Quantity", "Qty"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit"
+labels = ["Unit"]
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["Unit Price"]
+type = "money"
+
+[[tables.columns]]
+id = "amount"
+labels = ["Amount", "Total Price"]
+type = "money"
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "total"
+table = "items"
+column = "amount"
+equals = "total"

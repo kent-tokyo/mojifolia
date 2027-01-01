@@ -21,7 +21,7 @@ impl Item {
     pub fn new(label: &str, amounts: &[&str]) -> Self {
         let value = |a: &&str| {
             let piece = mojifolia_forms::Piece::new(1, Rect::default(), *a);
-            Some(Value::from_piece(&piece, a, ValueType::Amount))
+            (!a.is_empty()).then(|| Value::from_piece(&piece, a, ValueType::Amount))
         };
         Item {
             label: label.to_owned(),
@@ -252,6 +252,75 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
     out
 }
 
+/// Debit and credit of a trial balance.
+///
+/// The columns are the ones whose headings name 借方 and 貸方. On the 合計 row
+/// both have to be equal, and each has to be the sum of the account rows.
+/// Rows whose names end in 計 or 利益 are subtotals and are not added. An empty
+/// cell adds nothing.
+pub fn check_trial_balance(items: &[Item], headings: &[Option<&str>]) -> Vec<Check> {
+    let column = |word: &str| {
+        let mut found =
+            (0..headings.len()).filter(|&c| headings[c].is_some_and(|h| h.contains(word)));
+        match (found.next(), found.next()) {
+            (Some(c), None) => Some(c),
+            _ => None,
+        }
+    };
+    let name = |i: &Item| -> String { i.label.chars().filter(|c| !c.is_whitespace()).collect() };
+    let totals: Vec<usize> = (0..items.len())
+        .filter(|&i| name(&items[i]) == "合計")
+        .collect();
+    let (Some(debit), Some(credit), [total]) = (column("借方"), column("貸方"), totals.as_slice())
+    else {
+        return Vec::new();
+    };
+    let total = *total;
+    let amount = |i: usize, c: usize| -> Option<i64> {
+        match items[i].values.get(c).and_then(Option::as_ref) {
+            None => Some(0),
+            Some(v) => match v.parsed {
+                Parsed::Amount(n) => Some(n),
+                Parsed::Blank => Some(0),
+                _ => None,
+            },
+        }
+    };
+    let stated = |c: usize| items[total].values.get(c)?.as_ref()?.amount();
+    let result = |rule, column, difference: Option<i64>, used: Vec<usize>| Check {
+        rule,
+        column,
+        status: match difference {
+            Some(0) => Status::Passed,
+            Some(_) => Status::Failed,
+            None => Status::Unknown,
+        },
+        difference,
+        items: used,
+        suggestions: Vec::new(),
+    };
+    let equal = stated(debit)
+        .zip(stated(credit))
+        .and_then(|(d, c)| d.checked_sub(c));
+    let mut out = vec![result("tb.debit_equals_credit", debit, equal, vec![total])];
+    let accounts: Vec<usize> = (0..items.len())
+        .filter(|&i| {
+            let n = name(&items[i]);
+            i != total && !n.ends_with('計') && !n.ends_with("利益")
+        })
+        .collect();
+    for c in [debit, credit] {
+        let sum = accounts
+            .iter()
+            .try_fold(0i64, |sum, &i| sum.checked_add(amount(i, c)?));
+        let difference = stated(c).zip(sum).and_then(|(t, s)| t.checked_sub(s));
+        let mut used = vec![total];
+        used.extend(&accounts);
+        out.push(result("tb.column_total", c, difference, used));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +374,31 @@ mod tests {
         ];
         assert_eq!(check(&items, None)[0].status, Status::Unknown);
         assert_eq!(check(&items[..2], None)[0].status, Status::Unknown);
+    }
+
+    #[test]
+    fn trial_balance() {
+        let headings = [Some("借方"), Some("貸方")];
+        let rows = |sales: &str| {
+            vec![
+                Item::new("現金", &["100", ""]),
+                Item::new("売上高", &["", sales]),
+                Item::new("合計", &["100", "100"]),
+            ]
+        };
+        let status = |sales| -> Vec<Status> {
+            check_trial_balance(&rows(sales), &headings)
+                .iter()
+                .map(|c| c.status)
+                .collect()
+        };
+        assert_eq!(status("100"), [Status::Passed; 3]);
+        assert_eq!(
+            status("180"),
+            [Status::Passed, Status::Passed, Status::Failed]
+        );
+        assert_eq!(status("1OO")[2], Status::Unknown);
+        assert!(check_trial_balance(&rows("100"), &[None, None]).is_empty());
     }
 
     #[test]

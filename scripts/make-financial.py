@@ -82,6 +82,21 @@ def income_statement(r):
     ]
 
 
+def trial_balance(r):
+    """Opening balance, debit, credit, closing balance."""
+    names = ["現金及び預金", "売掛金", "棚卸資産", "買掛金", "短期借入金", "資本金", "売上高", "仕入高", "給料手当", "支払利息"]
+    rows = []
+    for name in names[:-1]:
+        before, debit, credit = r.randint(100, 9000), r.randint(0, 5000), r.randint(0, 5000)
+        rows.append((0, name, [before, debit, credit, before + debit - credit]))
+    debit = sum(v[1] for _, _, v in rows)
+    credit = sum(v[2] for _, _, v in rows)
+    rows.append((0, names[-1], [0, max(0, credit - debit), max(0, debit - credit), 0]))
+    total = [sum(v[i] for _, _, v in rows) for i in range(4)]
+    rows.append((0, "合計", total))
+    return rows
+
+
 def draw(rows, title, style, ruled, quality, r):
     size = 24
     font = ImageFont.truetype(FONT, size)
@@ -90,14 +105,18 @@ def draw(rows, title, style, ruled, quality, r):
     d = ImageDraw.Draw(page)
     d.text((500, 30), title, font=font, fill=(15, 15, 15), anchor="ma")
     d.text((950, 80), "（単位：百万円）", font=font, fill=(15, 15, 15), anchor="ra")
-    d.text((740, 125), "前事業年度", font=font, fill=(15, 15, 15), anchor="ra")
-    d.text((950, 125), "当事業年度", font=font, fill=(15, 15, 15), anchor="ra")
+    if title.endswith("試算表"):
+        xs, heads = (500, 650, 800, 950), ("前月残高", "借方", "貸方", "当月残高")
+    else:
+        xs, heads = (740, 950), ("前事業年度", "当事業年度")
+    for x, head in zip(xs, heads):
+        d.text((x, 125), head, font=font, fill=(15, 15, 15), anchor="ra")
     d.line([(50, 165), (950, 165)], fill=(0, 0, 0), width=2)
     for n, (indent, label, values) in enumerate(rows):
         y = 175 + n * step
         d.text((60 + indent * 30, y), label, font=font, fill=(15, 15, 15))
         if values:
-            for x, v in zip((740, 950), values):
+            for x, v in zip(xs, values):
                 d.text((x, y), amount(v, style), font=font, fill=(15, 15, 15), anchor="ra")
         if ruled:
             d.line([(50, y + step - 7), (950, y + step - 7)], fill=(120, 120, 120), width=1)
@@ -113,7 +132,7 @@ def draw(rows, title, style, ruled, quality, r):
 
 
 for seed in range(4):
-    for kind, build, title in [("bs", balance_sheet, "貸借対照表"), ("pl", income_statement, "損益計算書")]:
+    for kind, build, title in [("bs", balance_sheet, "貸借対照表"), ("pl", income_statement, "損益計算書"), ("tb", trial_balance, "合計残高試算表")]:
         for quality in ("clean", "scan", "small"):
             r = random.Random(f"{kind}-{seed}")
             rows = build(r)

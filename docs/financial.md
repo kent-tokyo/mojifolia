@@ -27,9 +27,14 @@ let checks = check(&statement.items, statement.unit);
 assert!(checks.iter().any(|c| c.status == Status::Failed));
 ```
 
-- A row is a name followed by amounts. Period columns are told apart by the
-  right edges of the amounts; their headings are not read yet, nor is whether
-  the statement is consolidated.
+- A row is a name followed by amounts. Columns are told apart by the right
+  edges of the amounts. The text above a column is its heading; 前… and 当…
+  mark the previous and current period.
+- The title gives the kind of statement and whether it is consolidated (連結).
+- `check_trial_balance` checks the 合計 row of a trial balance whose account
+  names come first and whose headings name 借方 and 貸方. Rows ending in 計 or
+  利益 are taken as subtotals. Layouts with the account names in the middle are
+  not read.
 - Each value keeps its text, page, position and line id. `△`, `▲` and brackets
   are negative, a dash is blank and not zero, and anything unclear is
   `unreadable`.
@@ -46,7 +51,7 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
 ## Measurement
 
 Pages drawn by `scripts/make-financial.py` (IPA Gothic, invented companies, four
-per statement and image type), read with `models/local-v6.toml --lang ja --tables`
+per statement (balance sheet, income statement, trial balance) and image type), read with `models/local-v6.toml --lang ja --tables`
 and scored by `scripts/eval-financial.py`. Spaces are ignored. Drawn pages are
 much easier than real filings.
 
@@ -58,10 +63,14 @@ much easier than real filings.
 | pl | clean | 52/52 | 52/52 | 52/52 | 104/104 |
 | pl | scan | 52/52 | 52/52 | 52/52 | 104/104 |
 | pl | small | 52/52 | 52/52 | 52/52 | 104/104 |
+| tb | clean | 44/44 | 44/44 | 44/44 | 176/176 |
+| tb | scan | 44/44 | 44/44 | 44/44 | 176/176 |
+| tb | small | 44/44 | 44/44 | 44/44 | 176/176 |
 
 The balance sheet misses are kanji read in the wrong form in Japanese text
 (資產 for 資産, 利益剩余金 for 利益剰余金). Account matching folds these. Amounts
 often come with a space after the comma (`888, 458`), which the parser accepts.
 
 With `read_statement` (`examples/financial_check.rs`), every rule passed
-on all 24 pages: no false alarms.
+on all 36 pages: no false alarms. The kind and the column headings were right on
+all of them.

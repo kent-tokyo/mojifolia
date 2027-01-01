@@ -9,6 +9,6 @@ mod check;
 mod statement;
 
 pub use accounts::concept;
-pub use check::{check, Check, Item};
+pub use check::{check, check_trial_balance, Check, Item};
 pub use mojifolia_forms::{Status, Suggestion, Value};
-pub use statement::{read_statement, Statement};
+pub use statement::{read_statement, Column, Kind, Period, Statement};

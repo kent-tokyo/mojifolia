@@ -32,7 +32,7 @@ current directory. It needs `curl` and `python3`, and is the only step that uses
 the network.
 
 ```sh
-base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.1.0
+base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.2.0
 mkdir -p models
 curl -fL -o fetch-models.sh "$base/scripts/fetch-models.sh"
 curl -fL -o models/local.toml "$base/models/local.toml"

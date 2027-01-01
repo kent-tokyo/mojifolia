@@ -190,3 +190,17 @@ fn a_ruled_table_is_read_cell_by_cell() {
     let p = build_page_with_rules(1000, 1000, lines, Transform::IDENTITY, &rules);
     assert_eq!(p.plain_text(), "a1\na2\nb\nc\nd");
 }
+
+#[test]
+fn a_form_with_long_values_is_still_read_in_rows() {
+    // Names and values seven line heights wide are a form, not two columns of
+    // prose.
+    let mut boxes = Vec::new();
+    let texts = ["a", "1a", "b", "2b", "c", "3c"];
+    for row in 0..3 {
+        let y = 100.0 + 50.0 * row as f64;
+        boxes.push((50.0, y, 210.0, 30.0, texts[row * 2]));
+        boxes.push((400.0, y, 210.0, 30.0, texts[row * 2 + 1]));
+    }
+    assert_eq!(page(&boxes).plain_text(), "a\n1a\nb\n2b\nc\n3c");
+}

@@ -1,5 +1,7 @@
 # mojifolia
 
+[![codecov](https://codecov.io/gh/kent-tokyo/mojifolia/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/mojifolia)
+
 日本語、簡体字中国語、繁体字中国語、韓国語の印刷文書を読み取る、Rust製のOCRです。
 認識はすべて手元のマシンで行い、ネットワークには接続しません。
 

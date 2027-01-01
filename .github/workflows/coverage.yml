@@ -1,0 +1,57 @@
+name: coverage
+
+# Separate from ci.yml so that pull requests do not wait for it. It runs after
+# a merge, and on pull requests that change this file.
+on:
+  push:
+    branches: [main, claude/project-thread-4rk594]
+    paths: [".github/workflows/coverage.yml", "Cargo.toml", "Cargo.lock", "src/**", "tests/**", "models/*.toml", "scripts/fetch-models.sh", "!**.md"]
+  pull_request:
+    paths: [".github/workflows/coverage.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Codecov checks the upload with OIDC, so no token is stored.
+      id-token: write
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: coverage-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: coverage-${{ runner.os }}-
+      - uses: actions/cache@v5
+        with:
+          path: models/*_onnx
+          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+      - run: rustup toolchain install stable --profile minimal -c llvm-tools && rustup default stable
+      - uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2.91.16
+        with:
+          tool: cargo-llvm-cov
+      - run: scripts/fetch-models.sh
+      # Includes the tests that run the real models.
+      - run: cargo llvm-cov --release --all-features --lcov --output-path lcov.info -- --include-ignored
+      - run: cargo llvm-cov report --release --summary-only
+      - uses: codecov/codecov-action@f3ae39a141e228eca6229d45c094122d5a7962ba # v7.2.0
+        with:
+          use_oidc: true
+          files: lcov.info
+          disable_search: true
+          fail_ci_if_error: true

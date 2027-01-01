@@ -1,5 +1,7 @@
 # mojifolia
 
+[![codecov](https://codecov.io/gh/kent-tokyo/mojifolia/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/mojifolia)
+
 Local OCR for printed Japanese, Simplified Chinese, Traditional Chinese and
 Korean documents, written in Rust. Recognition runs on your machine and never
 uses the network.

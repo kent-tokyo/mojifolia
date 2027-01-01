@@ -190,3 +190,30 @@ fn a_ruled_table_is_read_cell_by_cell() {
     let p = build_page_with_rules(1000, 1000, lines, Transform::IDENTITY, &rules);
     assert_eq!(p.plain_text(), "a1\na2\nb\nc\nd");
 }
+
+#[test]
+fn a_form_with_long_values_is_still_read_in_rows() {
+    // Names and values seven line heights wide are a form, not two columns of
+    // prose.
+    let mut boxes = Vec::new();
+    let texts = ["a", "1a", "b", "2b", "c", "3c"];
+    for row in 0..3 {
+        let y = 100.0 + 50.0 * row as f64;
+        boxes.push((50.0, y, 210.0, 30.0, texts[row * 2]));
+        boxes.push((400.0, y, 210.0, 30.0, texts[row * 2 + 1]));
+    }
+    assert_eq!(page(&boxes).plain_text(), "a\n1a\nb\n2b\nc\n3c");
+}
+
+#[test]
+fn long_columns_of_equal_width_are_read_one_after_the_other() {
+    // Lines seven line heights wide, as in a narrow newspaper column.
+    let texts: Vec<String> = (0..40).map(|i| format!("t{i:02}")).collect();
+    let mut boxes = Vec::new();
+    for row in 0..20 {
+        let y = 20.0 + 40.0 * row as f64;
+        boxes.push((50.0, y, 210.0, 30.0, texts[row].as_str()));
+        boxes.push((300.0, y, 210.0, 30.0, texts[20 + row].as_str()));
+    }
+    assert_eq!(page(&boxes).plain_text(), texts.join("\n"));
+}

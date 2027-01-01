@@ -46,9 +46,15 @@ const MARGIN_WIDTH: f64 = 0.35;
 /// Whitespace, in line heights, that can separate two columns. Newspaper and
 /// two-language layouts leave less than one character between them.
 const COLUMN_GAP: f64 = 0.3;
-/// Columns must be at least this many line heights wide to be read one after
-/// another. Narrower ones (forms, label and value pairs) are read in rows.
-const MIN_COLUMN_LINES_WIDE: f64 = 5.0;
+/// Columns are read one after another if their typical line is this many line
+/// heights wide, or half of it in a column `MIN_COLUMN_EXTENT` wide. Narrower
+/// ones (forms, label and value pairs) are read in rows.
+const MIN_COLUMN_LINES_WIDE: f64 = 10.0;
+const MIN_COLUMN_EXTENT: f64 = 22.0;
+/// Long columns of about equal width are a page of prose even with narrower
+/// lines; forms rarely split so evenly.
+const BALANCE: f64 = 0.9;
+const MIN_BALANCED_LINES: usize = 20;
 const MIN_COLUMN_LINES: usize = 3;
 /// A ruby line is at most this fraction of the thickness of its base line.
 /// Detection boxes of half-size ruby measure up to about 0.7 of the base.
@@ -315,10 +321,22 @@ impl Page<'_> {
             let widths: Vec<f64> = columns.iter().map(|c| self.extent(c)).collect();
             let widest = widths.iter().copied().fold(0.0, f64::max);
             let is_note: Vec<bool> = widths.iter().map(|w| *w < MARGIN_WIDTH * widest).collect();
-            let text_columns = columns.iter().zip(&is_note).all(|(c, &note)| {
-                note || (c.len() >= MIN_COLUMN_LINES
-                    && self.median(c, Rect::w) >= MIN_COLUMN_LINES_WIDE * height)
-            });
+            let main: Vec<usize> = (0..columns.len()).filter(|&i| !is_note[i]).collect();
+            let balanced = main.len() > 1
+                && main.iter().all(|&i| {
+                    widths[i] >= BALANCE * widest
+                        && columns[i].len() >= MIN_BALANCED_LINES
+                        && self.median(&columns[i], Rect::w) >= MIN_COLUMN_LINES_WIDE / 2.0 * height
+                });
+            let text_columns = balanced
+                || columns.iter().zip(&is_note).all(|(c, &note)| {
+                    note || (c.len() >= MIN_COLUMN_LINES && {
+                        let typical = self.median(c, Rect::w);
+                        typical >= MIN_COLUMN_LINES_WIDE * height
+                            || (typical >= MIN_COLUMN_LINES_WIDE / 2.0 * height
+                                && self.extent(c) >= MIN_COLUMN_EXTENT * height)
+                    })
+                });
             if text_columns {
                 for (column, note) in columns.into_iter().zip(is_note) {
                     if note {

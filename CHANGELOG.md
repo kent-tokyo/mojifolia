@@ -20,6 +20,8 @@ version may contain breaking changes.
 - Reading order: ruled tables are read cell by cell and tables set side by side
   one after the other. Dense vertical pages, such as newspapers, are ordered by
   paragraph. Recognized text is unchanged.
+- Forms with a column of names and a column of values are read in rows again
+  (columns are read one after another from a wider line on).
 - The documentation now recommends `models/local-v6.toml`, which reads real
   documents better in all four languages.
 

@@ -8,6 +8,7 @@ Start with the [README](../README.md) ([Japanese](../README.ja.md)).
 | [json.md](json.md) | read the JSON output |
 | [bindings.md](bindings.md) | call mojifolia from Python, C, an MCP client or a browser, and read SDS files |
 | [formats.md](formats.md) | use hOCR, ALTO, TSV or PAGE XML |
+| [financial.md](financial.md) | check the amounts of financial statements |
 | [tesseract.md](tesseract.md) | move from Tesseract |
 | [models.md](models.md) | get models, write a manifest, install offline |
 | [benchmarks.md](benchmarks.md) | see measured accuracy, speed and memory, and repeat them |

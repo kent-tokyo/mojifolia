@@ -22,6 +22,7 @@ pub mod cjk;
 mod document;
 mod error;
 mod export;
+pub mod financial;
 pub mod geometry;
 mod language;
 mod layout;
@@ -60,3 +61,8 @@ pub use table::{find_rules, Cell, Rule, Rules, Table};
 pub use engine::{Engine, Limits, Options, Timings};
 #[cfg(feature = "pdf")]
 pub use intake::{read_document, Intake, IntakePage, TextSource, INTAKE_VERSION};
+
+/// Compile the example of docs/financial.md.
+#[cfg(doctest)]
+#[doc = include_str!("../docs/financial.md")]
+struct FinancialDoctests;

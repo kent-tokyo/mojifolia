@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Added
+
+- Experimental `mojifolia::financial`: Japanese account names, amounts and the
+  arithmetic checks of financial statements. See `docs/financial.md`.
+
 ## 0.2.0 - 2027-01-01
 
 ### Added

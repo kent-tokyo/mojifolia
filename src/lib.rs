@@ -65,6 +65,6 @@ pub use source::{
 pub use table::{find_rules, Cell, Rule, Rules, Table};
 
 #[cfg(feature = "inference")]
-pub use engine::{Engine, Limits, Options, Timings};
+pub use engine::{Engine, Limits, LineOutput, Options, Timings};
 #[cfg(feature = "pdf")]
 pub use intake::{read_document, Intake, IntakePage, TextSource, INTAKE_VERSION};

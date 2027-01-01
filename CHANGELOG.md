@@ -10,6 +10,12 @@ version may contain breaking changes.
 - Import declarations: tax lines and totals are read and checked
   (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
   `Position` exhaustively or builds `Template` by hand.
+- The manifest key `band_pixels` of `[detection]` detects a large page in
+  horizontal bands, which bounds the memory of detection.
+- `Engine::detection_parts`, `detect_part`, `read_lines` and `assemble`, so that
+  several engines can share the work on one page.
+- The npm package has `mojifolia-pool.js`, which reads one page on several Web
+  Workers, and a relaxed SIMD build of the module.
 - `scripts/order.py`: reading-order scores (order, continuity) from two texts.
 - `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
@@ -34,6 +40,10 @@ version may contain breaking changes.
 - On dense horizontal pages, drawn rules across most of the page separate
   articles and columns.
 - `IntakePage` has a new field, `stored`, with the positions of stored text.
+- The npm package stores the model weights as float16 and uses `band_pixels`:
+  about 14 MB to download instead of 27 MB, and about 150 MB of memory per
+  worker for most pages instead of 320 MB. A few characters can differ from
+  before.
 
 ### Fixed
 

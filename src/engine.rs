@@ -183,10 +183,14 @@ impl OrientationSlot {
     }
 }
 
-/// What reading one detected line produces.
-struct LineOutput {
+/// A line as read by [`Engine::read_lines`], to be handed to
+/// [`Engine::assemble`]. It can be serialized, so that the lines of one page
+/// can be read by several engines, such as one in each worker of a browser.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct LineOutput {
     line: RecognizedLine,
-    warnings: Vec<(Quad, &'static str, &'static str)>,
+    /// The line was wider than the input limit and was squeezed.
+    squeezed: bool,
     /// Extra recognizers that looked at the line.
     used: Vec<String>,
     old_forms: Vec<(usize, String)>,
@@ -413,18 +417,9 @@ impl Engine {
         options: &Options,
     ) -> Result<(Page, Timings), Error> {
         let mut timings = Timings::default();
-        check_size(width, height, options.limits)?;
-        if rgb.len() as u64 != u64::from(width) * u64::from(height) * 3 {
-            return Err(Error::ImageDecode(
-                "pixel buffer length does not match size".into(),
-            ));
-        }
+        check_buffer(width, height, rgb, options)?;
         let auto = options.language == Language::Auto;
-        let primary_language = if auto { Language::Ja } else { options.language };
-        let primary = self
-            .slot(primary_language)
-            .ok_or(Error::LanguageUnsupported(primary_language))?;
-        let korean = auto.then(|| self.slot(Language::Ko)).flatten();
+        let (primary, korean) = self.readers(options)?;
 
         let original = RgbImage {
             data: rgb,
@@ -472,8 +467,41 @@ impl Engine {
         timings.detection = since(start);
         let start = clock();
 
+        let outputs = self.read_all(image, detection.quads, options)?;
+        timings.recognition = since(start);
+        let start = clock();
+        let page = self.page(
+            (width, height),
+            image,
+            outputs,
+            options,
+            (quarters, turn, page_warnings),
+            detection.resize,
+        )?;
+        timings.analysis = since(start);
+        Ok((page, timings))
+    }
+
+    fn readers(&self, options: &Options) -> Result<(&Slot, Option<&Slot>), Error> {
+        let auto = options.language == Language::Auto;
+        let primary_language = if auto { Language::Ja } else { options.language };
+        let primary = self
+            .slot(primary_language)
+            .ok_or(Error::LanguageUnsupported(primary_language))?;
+        Ok((primary, auto.then(|| self.slot(Language::Ko)).flatten()))
+    }
+
+    /// Read the lines in `quads` of an upright page.
+    fn read_all(
+        &self,
+        image: RgbImage,
+        quads: Vec<Quad>,
+        options: &Options,
+    ) -> Result<Vec<LineOutput>, Error> {
+        let (primary, korean) = self.readers(options)?;
+        let auto = options.language == Language::Auto;
         let read_line = |quad: Quad| -> Result<LineOutput, Error> {
-            let mut warnings = Vec::new();
+            let mut squeezed = false;
             let mut used = Vec::new();
             let mut old_forms = Vec::new();
             let max_width = options.limits.max_line_width;
@@ -598,9 +626,7 @@ impl Engine {
                     });
                     line.chars = reading.chars;
                     line.candidates = candidates;
-                    if reading.squeezed {
-                        warnings.push((quad, "line_squeezed", "line wider than the input limit"));
-                    }
+                    squeezed = reading.squeezed;
                     line
                 }
                 // A model problem affects every line, so it is not per line.
@@ -614,30 +640,46 @@ impl Engine {
                 Err(e) => return Err(e),
             };
             line.direction = direction;
-            if direction == Direction::Vertical {
-                warnings.push((
-                    quad,
-                    "vertical_experimental",
-                    "vertical text is not validated",
-                ));
-            }
             Ok(LineOutput {
                 line,
-                warnings,
+                squeezed,
                 used,
                 old_forms,
             })
         };
         // One line per task on the inference thread pool; order is kept.
         let outputs: Vec<_> =
-            rten::thread_pool().run(|| detection.quads.into_par_iter().map(read_line).collect());
-        let mut outputs = outputs.into_iter().collect::<Result<Vec<_>, _>>()?;
+            rten::thread_pool().run(|| quads.into_par_iter().map(read_line).collect());
+        outputs.into_iter().collect()
+    }
+
+    /// Put read lines together as a page.
+    fn page(
+        &self,
+        (width, height): (u32, u32),
+        image: RgbImage,
+        mut outputs: Vec<LineOutput>,
+        options: &Options,
+        (quarters, turn, mut page_warnings): (u8, Transform, Vec<(&'static str, &'static str)>),
+        resize: Transform,
+    ) -> Result<Page, Error> {
+        let primary = self.readers(options)?.0;
         keep_old_forms(&mut outputs);
         let mut warnings = Vec::new();
         let mut used = vec![primary.spec.id.clone()];
         let mut lines = Vec::new();
         for output in outputs {
-            warnings.extend(output.warnings);
+            let quad = output.line.quad;
+            if output.squeezed {
+                warnings.push((quad, "line_squeezed", "line wider than the input limit"));
+            }
+            if output.line.direction == Direction::Vertical {
+                warnings.push((
+                    quad,
+                    "vertical_experimental",
+                    "vertical text is not validated",
+                ));
+            }
             for model in output.used {
                 if !used.contains(&model) {
                     used.push(model);
@@ -645,9 +687,6 @@ impl Engine {
             }
             lines.push(output.line);
         }
-
-        timings.recognition = since(start);
-        let start = clock();
 
         // Report everything in the coordinates of the input image.
         let back = turn
@@ -677,7 +716,7 @@ impl Engine {
                     .push(("deskew_skipped", "text angle is uncertain, page kept as is")),
             }
         }
-        transforms.push(detection.resize);
+        transforms.push(resize);
 
         let quads: Vec<Quad> = warnings.iter().map(|w| back.apply_quad(w.0)).collect();
         let rules = dark_rules(image);
@@ -740,8 +779,79 @@ impl Engine {
                     }),
             )
             .collect();
-        timings.analysis = since(start);
-        Ok((page, timings))
+        Ok(page)
+    }
+
+    /// Number of parts in which this page is detected, see
+    /// [`Engine::detect_part`].
+    pub fn detection_parts(&self, width: u32, height: u32, rgb: &[u8]) -> Result<usize, Error> {
+        let options = Options::default();
+        check_buffer(width, height, rgb, &options)?;
+        Ok(self.detector.parts(image(width, height, rgb)))
+    }
+
+    /// Detect one part of an upright page, or all of it if `part` is `None`.
+    /// The lines of all parts, in the order of the parts, are the ones
+    /// [`Engine::recognize_rgb`] finds. `None` means that this page cannot be
+    /// detected in parts and `part` has to be `None`.
+    ///
+    /// This and [`Engine::read_lines`] and [`Engine::assemble`] let several
+    /// engines share the work on one page. They do not turn pages
+    /// (`Options::orientation`).
+    pub fn detect_part(
+        &self,
+        width: u32,
+        height: u32,
+        rgb: &[u8],
+        part: Option<usize>,
+    ) -> Result<Option<Vec<Quad>>, Error> {
+        check_buffer(width, height, rgb, &Options::default())?;
+        self.detector.detect_part(image(width, height, rgb), part)
+    }
+
+    /// Read some of the detected lines of a page.
+    pub fn read_lines(
+        &self,
+        width: u32,
+        height: u32,
+        rgb: &[u8],
+        quads: Vec<Quad>,
+        options: &Options,
+    ) -> Result<Vec<LineOutput>, Error> {
+        check_buffer(width, height, rgb, options)?;
+        self.read_all(image(width, height, rgb), quads, options)
+    }
+
+    /// The page made of all its lines, in the order they were detected.
+    pub fn assemble(
+        &self,
+        width: u32,
+        height: u32,
+        rgb: &[u8],
+        lines: Vec<LineOutput>,
+        options: &Options,
+    ) -> Result<Page, Error> {
+        check_buffer(width, height, rgb, options)?;
+        check(
+            "detected line count",
+            lines.len() as u64,
+            options.limits.max_lines as u64,
+        )?;
+        if options.orientation {
+            return Err(Error::InvalidOptions(
+                "orientation is not available for a page read in parts".into(),
+            ));
+        }
+        let image = image(width, height, rgb);
+        let turn = Transform::IDENTITY;
+        self.page(
+            (width, height),
+            image,
+            lines,
+            options,
+            (0, turn, Vec::new()),
+            self.detector.resize(image),
+        )
     }
 
     /// Quarter turns clockwise that make the page upright. Keeps the page as
@@ -807,7 +917,7 @@ impl Engine {
         )?;
         let mut output = [LineOutput {
             line: RecognizedLine::text(quad, reading.text),
-            warnings: Vec::new(),
+            squeezed: false,
             used: Vec::new(),
             old_forms: reading.old_forms,
         }];
@@ -824,6 +934,24 @@ fn check(what: &'static str, actual: u64, limit: u64) -> Result<(), Error> {
             limit,
             actual,
         });
+    }
+    Ok(())
+}
+
+fn image(width: u32, height: u32, rgb: &[u8]) -> RgbImage<'_> {
+    RgbImage {
+        data: rgb,
+        width: width as usize,
+        height: height as usize,
+    }
+}
+
+fn check_buffer(width: u32, height: u32, rgb: &[u8], options: &Options) -> Result<(), Error> {
+    check_size(width, height, options.limits)?;
+    if rgb.len() as u64 != u64::from(width) * u64::from(height) * 3 {
+        return Err(Error::ImageDecode(
+            "pixel buffer length does not match size".into(),
+        ));
     }
     Ok(())
 }

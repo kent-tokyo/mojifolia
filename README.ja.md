@@ -1,0 +1,149 @@
+# mojifolia
+
+日本語、簡体字中国語、繁体字中国語、韓国語の印刷文書を読み取る、Rust製のOCRです。
+認識はすべて手元のマシンで行い、ネットワークには接続しません。
+
+[English README](README.md) | [ドキュメント(英語)](docs/README.md) | [変更履歴(英語)](CHANGELOG.md)
+
+- 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
+- 段組み、縦書き、ルビに対応しています
+- スキャンしたPDFを検索可能にします
+- 読めなかった行は隠さず、印を付けて出力に残します
+- コマンドとしても、Rustのライブラリとしても使えます
+
+まだ初期の版です。現代の印刷物が最も得意で、表、新聞、古い印刷物は苦手です。使う前に[精度](#精度)を確認してください。
+APIとJSONの形式は、1.0までに変わる可能性があります。
+
+この文書は[英語版](README.md)の翻訳です。内容が異なる場合は英語版を優先します。
+
+## インストール
+
+Rust 1.94以降が必要です。
+
+```sh
+cargo install mojifolia
+```
+
+モデルは別に取得します。次の手順で、現在のディレクトリの `models/` に約70 MBをダウンロードします。
+`curl` と `python3` が必要です。ネットワークを使うのはこの手順だけです。
+
+```sh
+base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.1.0
+mkdir -p models
+curl -fL -o fetch-models.sh "$base/scripts/fetch-models.sh"
+curl -fL -o models/local.toml "$base/models/local.toml"
+curl -fL -o models/local-v6.toml "$base/models/local-v6.toml"
+bash fetch-models.sh models
+```
+
+リポジトリをcloneした場合は、`scripts/fetch-models.sh` を実行するだけで済みます。
+ネットワークにつながらないマシンで使う場合は、[オフラインでの導入(英語)](docs/models.md#offline-install)を参照してください。
+
+## コマンド
+
+```sh
+# テキスト
+mojifolia recognize page.png --models models/local.toml --lang ja
+
+# 位置、読み順、認識状態、スコアを含むJSON
+mojifolia recognize page.png --models models/local.toml --lang ja --format json
+
+# 表をCSVで出力(実験的)
+mojifolia recognize form.png --models models/local.toml --lang ja --format csv
+
+# 画像またはスキャンPDFから検索可能PDFを作成(実験的)
+mojifolia pdf scan1.jpg scan2.jpg --models models/local-v6.toml --lang ja --output out.pdf
+
+# PDFに保存済みの文字を取り出す(モデル不要)
+mojifolia pdf-text document.pdf
+```
+
+`--lang` には `ja`、`zh-Hans`、`zh-Hant`、`ko`、`auto`(既定)を指定します。入力画像はPNG、JPEG、WebPです。
+
+| よく使うオプション | 効果 |
+|---|---|
+| `--orient` | 90度、180度、270度回転したページを正しい向きで読む |
+| `--deskew` | 傾いたページの行を、文字の傾きに沿って並べる |
+| `--text body` | ルビと余白の注を除く |
+| `--text annotated` | ルビを `東京《とうきょう》` の形で本文に入れる |
+| `--review` | 自信のない文字に印を付け、似た字の候補を出す(JSONのみ。本文は変えない) |
+
+全オプションと終了コードは[コマンドの説明(英語)](docs/cli.md)、出力の形式は[JSONの説明(英語)](docs/json.md)にあります。
+
+## ライブラリ
+
+```sh
+cargo add mojifolia --no-default-features --features inference
+```
+
+```rust
+use mojifolia::{Engine, Language, Options};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // エンジンはモデルを保持するので、一度だけ読み込んで使い回します。
+    let engine = Engine::from_manifest("models/local.toml")?;
+    let options = Options::default().with_language(Language::Ja);
+    let page = engine.recognize_bytes(&std::fs::read("page.png")?, &options)?;
+    println!("{}", page.plain_text());
+    for line in &page.lines {
+        println!("{} {:?} {}", line.id, line.quad.bounds(), line.text);
+    }
+    Ok(())
+}
+```
+
+| 機能フラグ | 追加される内容 |
+|---|---|
+| なし | 文書モデル、レイアウト、表、JSON(推論なし) |
+| `inference` | `Engine` |
+| `pdf` | 検索可能PDFと、保存済みの文字の取り出し。`inference` を含む |
+| `cli`(既定) | `mojifolia` コマンド。`pdf` を含む |
+
+## モデル
+
+| マニフェスト | 用途 |
+|---|---|
+| `models/local.toml` | PP-OCRv5 mobile。より多くの実資料で測定済み |
+| `models/local-v6.toml` | PP-OCRv6 small。JPEGのスキャンと古い日本語の印刷物に強い |
+
+韓国語にはどちらも同じPP-OCRv5のモデルを使います。ファイルは読み込む前に、マニフェストのSHA-256と照合します。
+詳しくは[モデルの説明(英語)](docs/models.md)を参照してください。
+
+## 精度
+
+書籍、新聞、帳票などの実際のスキャンを `local.toml` で測った結果です。
+
+| | ja(69ページ) | zh-Hans(83) | zh-Hant(23) | ko(41) |
+|---|---|---|---|---|
+| 読み取れた文字の割合。順序は問わない(高いほど良い) | 78.2% | 87.7% | 91.7% | 97.3% |
+| 読み順も含めた文字誤り率(低いほど良い) | 52.6% | 37.5% | 18.5% | 29.8% |
+
+きれいな合成画像100ページでの平均文字誤り率は、`local.toml` で4.05%、`local-v6.toml` で3.12%です。
+4コアでの処理時間は、小さなページで約0.3秒、大きなスキャンで約2.3秒です。
+測定方法、他の実装との比較、メモリ使用量は[ベンチマーク(英語)](docs/benchmarks.md)にあります。
+
+## 既知の制限
+
+- 手書きと注音には対応していません。
+- 韓国語のモデルは漢字を出力できません。
+- 和文と英数字の間の空白は、復元できないことがあります。
+- 縦書きは小さな合成画像でしか検証していないため、警告を出します。
+- PDFに文字を追加できるのは、正立した1枚の画像(JPEG、Flate、非圧縮)だけでできたページです。CCITTとJBIG2のスキャンには対応していません。
+- 検索可能PDFで行の一部を選択したとき、ハイライトの位置は目安です。
+
+## WebAssembly
+
+| ターゲット | 機能フラグ | 確認した範囲 |
+|---|---|---|
+| `wasm32-wasip1` | なし | 文書、レイアウト、表のテストをNodeで実行 |
+| `wasm32-wasip1` | `inference` | サンプル1ページをNodeで実行。結果はネイティブと同じで、約4.6秒 |
+| `wasm32-unknown-unknown` | なし、`inference` | コンパイルのみ。ブラウザ向けの接続部分はなし |
+
+## 開発への参加
+
+[CONTRIBUTING.md(英語)](CONTRIBUTING.md)を参照してください。IssueとPull Requestは日本語でも受け付けます。
+
+## ライセンス
+
+MIT OR Apache-2.0。[NOTICE](NOTICE)も参照してください。モデルとフォントは同梱していません。
+スクリプトで取得するPaddleOCRのモデルはApache-2.0です。

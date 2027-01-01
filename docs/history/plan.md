@@ -66,7 +66,7 @@
 ### Phase 0
 1. `tests/fixtures/pages/` に 4 言語各 1 枚の自作ページ。生成スクリプト、正解文字列、行矩形を同梱。フォントは画像化だけに使い同梱しない。
 2. `scripts/fetch-models.sh`: 固定リビジョンから取得し SHA-256 を検証。モデルは `models/` に置き Git 管理外。
-3. `scripts/baseline.sh`: 旧版を同じモデル、同じ画像で実行し、出力、時間、CER を `docs/baseline.md` に残す。
+3. `scripts/baseline.sh`: 旧版を同じモデル、同じ画像で実行し、出力、時間、CER を `docs/history/baseline.md` に残す。
    旧版の検出器は v5 DB に対応しているので、**比較は v5 同士**で行う。v6 の効果は別表。
 4. 移行元の関数一覧（入力、失われる情報、依存型、テスト、ライセンス）を `docs/migration.md` に書く。
 

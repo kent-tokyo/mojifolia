@@ -3,7 +3,7 @@
 ## 1. 完成した機能
 
 - 段階別の時間（`Engine::recognize_rgb_timed`）と、p50 / p95、最大 RSS、失敗数を測る `examples/bench.rs`。
-- README（英語と日本語の導入、言語とモデルの対応表、実測値、制約、ライセンス、オフライン導入、WASM の範囲）と [benchmarks.md](benchmarks.md)。
+- README（英語と日本語の導入、言語とモデルの対応表、実測値、制約、ライセンス、オフライン導入、WASM の範囲）と [benchmarks.md](../benchmarks.md)。
 - 配布物にモデル取得スクリプトとマニフェストを同梱。版は 0.1.0（未公開）。
 - 表と PDF は実験的機能と明記（表は `--tables` を付けたときだけ）。
 

@@ -1,0 +1,51 @@
+# Contributing
+
+Issues and pull requests are welcome in English or Japanese. Do not attach pages
+that contain personal or confidential data, or that you may not redistribute.
+
+## Build and test
+
+You need Rust 1.94 or later. Tests with real models also need `curl` and
+`python3` for the download.
+
+```sh
+cargo test                                            # no models needed
+scripts/fetch-models.sh
+cargo test --release --all-features -- --include-ignored   # with real models
+```
+
+CI also runs these:
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo check --no-default-features
+cargo check --no-default-features --features inference
+```
+
+CI does not run for changes to Markdown files only. The Rust examples in
+`README.md` are compiled by `cargo test --doc`, so run that after editing them.
+
+## Rules for changes
+
+- Read the decisions in [docs/design.md](docs/design.md) first. In particular,
+  recognized text is not corrected and failed lines are not hidden.
+- For changes to recognition or layout, give numbers from before and after. See
+  [docs/benchmarks.md](docs/benchmarks.md). Choose settings on `dev` pages only.
+- Test images must be drawn by a script in `scripts/`, or be free to
+  redistribute. Do not add models or fonts.
+- A change to the JSON output needs a new `SCHEMA_VERSION` and an update of
+  [docs/json.md](docs/json.md).
+
+## Documentation
+
+- English is the reference. `README.md` holds no Japanese text. When you change
+  it, change `README.ja.md` too.
+- crates.io shows `README.md` without the other files, so links in it must be
+  absolute.
+- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md).
+- Files in `docs/history/` are old records. Do not update them.
+
+## License
+
+Contributions are licensed under MIT OR Apache-2.0, like the project.

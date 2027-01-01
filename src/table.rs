@@ -273,6 +273,8 @@ fn grid(h: &[Rule], v: &[Rule], lines: &[Source]) -> Option<Table> {
     }
 
     let (left, right, top, bottom) = (xs[0], xs[cols], ys[0], ys[rows]);
+    // The lines put in each cell, in the order of `cells`.
+    let mut held: Vec<Vec<&Source>> = vec![Vec::new(); cells.len()];
     let mut unassigned = Vec::new();
     for line in lines {
         let (l, t, r, b) = line.quad.bounds();
@@ -280,7 +282,7 @@ fn grid(h: &[Rule], v: &[Rule], lines: &[Source]) -> Option<Table> {
         if !(left..=right).contains(&x) || !(top..=bottom).contains(&y) {
             continue;
         }
-        let cell = cells.iter_mut().find(|c| {
+        let cell = cells.iter().position(|c| {
             // The whole line has to fit, apart from the margin of the box.
             let slack = (b - t) / 2.0;
             x >= xs[c.col]
@@ -291,10 +293,11 @@ fn grid(h: &[Rule], v: &[Rule], lines: &[Source]) -> Option<Table> {
                 && r <= xs[c.col + c.col_span] + slack
         });
         match cell {
-            Some(c) => push(c, line),
+            Some(c) => held[c].push(line),
             None => unassigned.push(line.id.to_owned()),
         }
     }
+    let (rows, cells) = split_rows(rows, cells, held);
     Some(Table {
         id: String::new(),
         quad: Quad::from_rect(left, top, right - left, bottom - top),
@@ -306,6 +309,100 @@ fn grid(h: &[Rule], v: &[Rule], lines: &[Source]) -> Option<Table> {
     })
 }
 
+fn middle(s: &Source) -> f64 {
+    let (_, t, _, b) = s.quad.bounds();
+    (t + b) / 2.0
+}
+
+/// Fill the cells with their lines. A table ruled between columns but not
+/// between rows has one grid row that holds several records: split it where
+/// the white space is shared by its columns. A new row starts only after a
+/// clear gap at text in two or more columns, so wrapped lines stay with the
+/// row above, and some
+/// column has to have a digit in every row (a CAS number, an amount).
+fn split_rows(rows: usize, cells: Vec<Cell>, held: Vec<Vec<&Source>>) -> (usize, Vec<Cell>) {
+    let mut out: Vec<Cell> = Vec::new();
+    let mut total = 0;
+    for row in 0..rows {
+        let starting: Vec<usize> = (0..cells.len()).filter(|&i| cells[i].row == row).collect();
+        let merged = cells
+            .iter()
+            .any(|c| c.row_span > 1 && (c.row..c.row + c.row_span).contains(&row));
+        let groups = if merged {
+            Vec::new()
+        } else {
+            records(&starting, &held)
+        };
+        let parts = groups.len().max(1);
+        for part in 0..parts {
+            for &i in &starting {
+                let mut cell = cells[i].clone();
+                cell.row = total + part;
+                for line in &held[i] {
+                    if groups.is_empty() || groups[part].iter().any(|g| g.id == line.id) {
+                        push(&mut cell, line);
+                    }
+                }
+                out.push(cell);
+            }
+        }
+        total += parts;
+    }
+    (total, out)
+}
+
+/// The records of one grid row, top to bottom, or nothing when it is a single
+/// record.
+fn records<'a>(cells: &[usize], held: &[Vec<&'a Source<'a>>]) -> Vec<Vec<&'a Source<'a>>> {
+    let mut lines: Vec<(usize, &Source)> = cells
+        .iter()
+        .flat_map(|&i| held[i].iter().map(move |&l| (i, l)))
+        .collect();
+    lines.sort_by(|a, b| middle(a.1).total_cmp(&middle(b.1)));
+    // Lines at the same height.
+    let mut bands: Vec<Vec<(usize, &Source)>> = Vec::new();
+    for (i, line) in lines {
+        match bands.last_mut() {
+            Some(band) if middle(line) <= band[0].1.quad.bounds().3 => band.push((i, line)),
+            _ => bands.push(vec![(i, line)]),
+        }
+    }
+    let mut out: Vec<Vec<(usize, &Source)>> = Vec::new();
+    // Wrapped lines sit close together; records are set apart.
+    let mut floor = f64::MIN;
+    for band in bands {
+        let (_, top, _, bottom) = band[0].1.quad.bounds();
+        let apart = top - floor >= 0.5 * (bottom - top);
+        floor = band
+            .iter()
+            .map(|b| b.1.quad.bounds().3)
+            .fold(floor, f64::max);
+        let mut present: Vec<usize> = band.iter().map(|b| b.0).collect();
+        present.sort_unstable();
+        present.dedup();
+        match out.last_mut() {
+            // One column alone is a wrapped line. A record may still have
+            // empty cells, so it does not need every column.
+            Some(last) if present.len() < 2 || !apart => last.extend(band),
+            None if present.len() < 2 => return Vec::new(),
+            _ => out.push(band),
+        }
+    }
+    let numbered = |i: usize| {
+        out.iter().all(|record| {
+            record
+                .iter()
+                .any(|(c, l)| *c == i && l.text.chars().any(|c| c.is_ascii_digit()))
+        })
+    };
+    if out.len() < 2 || !cells.iter().any(|&i| numbered(i)) {
+        return Vec::new();
+    }
+    out.into_iter()
+        .map(|record| record.into_iter().map(|r| r.1).collect())
+        .collect()
+}
+
 fn push(cell: &mut Cell, line: &Source) {
     if !cell.line_ids.is_empty() {
         cell.text.push('\n');
@@ -315,7 +412,8 @@ fn push(cell: &mut Cell, line: &Source) {
 }
 
 /// Tables without rules: at least three consecutive rows whose boxes line up
-/// in two or more columns. Merged and multi-line cells are not detected.
+/// in two or more columns. A wrapped line joins the row above it. Merged cells
+/// are not detected.
 pub(crate) fn aligned(lines: &[Source]) -> Vec<Table> {
     let mut sorted: Vec<&Source> = lines.iter().collect();
     sorted.sort_by(|a, b| {
@@ -344,6 +442,12 @@ pub(crate) fn aligned(lines: &[Source]) -> Vec<Table> {
     let mut run: Vec<Vec<&Source>> = Vec::new();
     for mut row in rows.into_iter().chain([Vec::new()]) {
         row.sort_by(|a, b| a.quad.bounds().0.total_cmp(&b.quad.bounds().0));
+        if !row.is_empty() && wraps(&run, &row) {
+            if let Some(prev) = run.last_mut() {
+                prev.append(&mut row);
+                continue;
+            }
+        }
         if row.len() >= 2 && run.last().is_none_or(|prev| fits(&run, prev, &row)) {
             run.push(row);
             continue;
@@ -379,9 +483,35 @@ fn columns<'a>(boxes: impl Iterator<Item = &'a &'a Source<'a>>) -> Vec<(f64, f64
     out
 }
 
+/// Lowest edge of the boxes of a row.
+fn floor(row: &[&Source]) -> f64 {
+    row.iter()
+        .map(|s| s.quad.bounds().3)
+        .fold(f64::MIN, f64::max)
+}
+
+/// The boxes continue wrapped cells of the last row: tightly below it, inside
+/// the columns, and in no more than half of them.
+fn wraps<'a>(run: &[Vec<&'a Source<'a>>], row: &[&'a Source<'a>]) -> bool {
+    let Some(prev) = run.last() else {
+        return false;
+    };
+    let (_, top, _, bottom) = row[0].quad.bounds();
+    let cols = columns(run.iter().flatten());
+    let inside = row.iter().all(|s| {
+        let (l, _, r, _) = s.quad.bounds();
+        cols.iter().filter(|&&(a, b)| l <= b && r >= a).count() == 1
+    });
+    // With two columns, a lone box is as likely a row of its own.
+    inside
+        && cols.len() >= 3
+        && row.len() * 2 <= cols.len()
+        && top - floor(prev) <= 0.4 * (bottom - top)
+}
+
 /// A row fits when it adds no column joining or bridging the existing ones.
 fn fits<'a>(run: &[Vec<&'a Source<'a>>], prev: &[&Source], row: &[&'a Source<'a>]) -> bool {
-    let (_, _, _, prev_bottom) = prev[0].quad.bounds();
+    let prev_bottom = floor(prev);
     let (_, top, _, bottom) = row[0].quad.bounds();
     let before = columns(run.iter().flatten()).len();
     let after = columns(run.iter().flatten().chain(row)).len();

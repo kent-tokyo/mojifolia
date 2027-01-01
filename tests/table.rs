@@ -190,3 +190,57 @@ fn review_flags_without_changing_text() {
     assert_eq!(Page::corrected_text(&page.lines[0]), "入口 AB-012");
     assert!(page.validate().is_ok());
 }
+
+#[test]
+fn rows_without_rules_in_ruled_columns_are_split() {
+    let rules = mask(
+        &[(20, 20, 380), (60, 20, 380), (200, 20, 380)],
+        &[(20, 20, 200), (200, 20, 200), (380, 20, 200)],
+    );
+    let boxes = [
+        (40.0, 30.0, "CAS"),
+        (220.0, 30.0, "%"),
+        (40.0, 70.0, "111-76-2"),
+        (220.0, 70.0, "<1"),
+        // The amount wraps.
+        (220.0, 88.0, "(wt)"),
+        (40.0, 130.0, "67-63-0"),
+        (220.0, 130.0, "5"),
+    ];
+    assert_eq!(
+        csv(&rules, &boxes),
+        "CAS,%\r\n111-76-2,\"<1\n(wt)\"\r\n67-63-0,5\r\n"
+    );
+    // Wrapped text in one column is not a second row.
+    let boxes = [
+        (40.0, 30.0, "CAS"),
+        (220.0, 30.0, "%"),
+        (40.0, 70.0, "200 ppm"),
+        (220.0, 70.0, "日本産業衛生"),
+        (220.0, 90.0, "学会"),
+    ];
+    assert_eq!(
+        csv(&rules, &boxes),
+        "CAS,%\r\n200 ppm,\"日本産業衛生\n学会\"\r\n"
+    );
+}
+
+#[test]
+fn a_wrapped_cell_does_not_end_a_table_without_rules() {
+    let boxes = [
+        (20.0, 20.0, "name"),
+        (150.0, 20.0, "CAS"),
+        (280.0, 20.0, "GHS"),
+        (20.0, 60.0, "rosin"),
+        (150.0, 60.0, "8050-09-7"),
+        (280.0, 60.0, "H317"),
+        (280.0, 78.0, "H412"),
+        (20.0, 110.0, "toluene"),
+        (150.0, 110.0, "108-88-3"),
+        (280.0, 110.0, "H225"),
+    ];
+    assert_eq!(
+        csv(&Rules::default(), &boxes),
+        "name,CAS,GHS\r\nrosin,8050-09-7,\"H317\nH412\"\r\ntoluene,108-88-3,H225\r\n"
+    );
+}

@@ -83,6 +83,9 @@ impl Options {
     }
 }
 
+/// Readings that a dash is mistaken for.
+const DASH_LOOKALIKES: [&str; 10] = ["一", "1", "I", "l", "|", "ー", "—", "–", "−", "－"];
+
 const MIN_ORIENTATION_PROBABILITY: f32 = 0.8;
 /// Smaller angles do not affect the reading order.
 const MIN_SKEW: f64 = 0.005;
@@ -411,6 +414,26 @@ impl Engine {
                                     });
                                 }
                             }
+                        }
+                    }
+                    // A lone dash, as in an empty table cell, is easily read
+                    // as a digit or a letter. The shape of the ink decides.
+                    if direction == Direction::Horizontal
+                        && DASH_LOOKALIKES.contains(&reading.text.as_str())
+                        && image.is_flat_stroke(&quad)
+                    {
+                        candidates.push(Candidate {
+                            text: std::mem::replace(&mut reading.text, "-".into()),
+                            range: None,
+                            language,
+                            reason: "read before the dash rule".into(),
+                            score: reading.score.map(|value| Score {
+                                value,
+                                model: chosen.clone(),
+                            }),
+                        });
+                        for c in &mut reading.chars {
+                            (c.start, c.end) = (0, 1);
                         }
                     }
                     let mut line = RecognizedLine::text(quad, reading.text);

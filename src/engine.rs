@@ -8,8 +8,8 @@ use crate::backend::{Detector, Orienter, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana};
 use crate::models::{Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
-    add_tables, build_page_in, find_rules, Candidate, Direction, Error, Language, LineStatus,
-    ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
+    add_tables, build_page_with_rules, find_rules, Candidate, Direction, Error, Language,
+    LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
 };
 
 /// Bounds on the work a single input can cause.
@@ -524,7 +524,8 @@ impl Engine {
         transforms.push(detection.resize);
 
         let quads: Vec<Quad> = warnings.iter().map(|w| back.apply_quad(w.0)).collect();
-        let mut page = build_page_in(width, height, lines, to_layout);
+        let rules = dark_rules(image);
+        let mut page = build_page_with_rules(width, height, lines, to_layout, &rules);
         page.warnings = warnings
             .into_iter()
             .zip(quads)
@@ -546,7 +547,7 @@ impl Engine {
         page.transforms = transforms;
         if options.tables {
             if quarters == 0 {
-                add_tables(&mut page, &dark_rules(image));
+                add_tables(&mut page, &rules);
             } else {
                 page.warnings.push(Warning {
                     code: "tables_skipped".into(),

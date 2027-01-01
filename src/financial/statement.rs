@@ -3,6 +3,7 @@
 use mojifolia_forms::{parse_amount, unit_in, Document, Parsed, Piece, Value, ValueType};
 use serde::Serialize;
 
+use super::check::without_note_number;
 use super::{concept, Item};
 
 /// Which statement the title names.
@@ -129,6 +130,58 @@ fn two_numbers(text: &str) -> bool {
     words.windows(2).any(|w| {
         w[0].ends_with(|c: char| c.is_numeric()) && w[1].starts_with(|c: char| c.is_numeric())
     })
+}
+
+/// Marks the amounts whose box is too wide for their text as unreadable.
+///
+/// Recognition can join "※2" to an amount and lose the mark, which leaves
+/// "25,677,926" for "※2 5,677,926". The amounts of a statement are set in one
+/// size, so the width of a box follows from its characters, and what is left
+/// over is ink that the text does not account for.
+fn doubt_wide_amounts(items: &mut [Item]) {
+    let characters = |text: &str| -> f64 {
+        text.chars()
+            .map(|c| match c {
+                c if c.is_whitespace() => 0.0,
+                ',' | '.' => 0.5,
+                _ => 1.0,
+            })
+            .sum()
+    };
+    let cells: Vec<(f64, f64)> = items
+        .iter()
+        .flat_map(|i| i.values.iter().flatten())
+        .filter(|v| v.amount().is_some() && v.raw.contains(','))
+        .map(|v| (characters(&v.raw), v.rect.right - v.rect.left))
+        .collect();
+    let median = |mut all: Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        all.get(all.len() / 2).copied()
+    };
+    let slopes = cells.iter().flat_map(|a| {
+        cells
+            .iter()
+            .filter(|b| b.0 > a.0)
+            .map(|b| (b.1 - a.1) / (b.0 - a.0))
+    });
+    // With a few amounts the width of a character cannot be told.
+    let Some(width) = median(slopes.collect()).filter(|w| *w > 0.0 && cells.len() >= 8) else {
+        return;
+    };
+    let Some(padding) = median(cells.iter().map(|c| c.1 - width * c.0).collect()) else {
+        return;
+    };
+    for value in items.iter_mut().flat_map(|i| i.values.iter_mut().flatten()) {
+        let spare = (value.rect.right - value.rect.left - padding) / width - characters(&value.raw);
+        // Only a bare number can hold a lost mark.
+        if spare > 1.2 && value.raw.starts_with(|c: char| c.is_ascii_digit()) {
+            let others = without_note_number(&value.raw);
+            if !others.is_empty() {
+                value.parsed = Parsed::Unreadable;
+                value.alternatives.extend(others);
+            }
+        }
+    }
 }
 
 /// A row is a name followed by amounts. Period columns are told apart by the
@@ -260,7 +313,7 @@ pub fn read_statement(document: &Document) -> Statement {
         })
         .collect();
 
-    let items = rows
+    let mut items: Vec<Item> = rows
         .into_iter()
         .map(|(name, pieces)| {
             let label: String = name.iter().map(|p| p.text.trim()).collect();
@@ -282,6 +335,7 @@ pub fn read_statement(document: &Document) -> Statement {
             }
         })
         .collect();
+    doubt_wide_amounts(&mut items);
     Statement {
         kind: named.map(|n| n.0),
         consolidated: named.map(|n| n.1),
@@ -350,6 +404,34 @@ mod tests {
         assert_eq!(cost[0].as_ref().unwrap().amount(), Some(3_779_982));
         assert_eq!(cost[0].as_ref().unwrap().raw, "※ 1 3, 779, 982");
         assert_eq!(cost[1].as_ref().unwrap().amount(), None);
+    }
+
+    #[test]
+    fn a_box_too_wide_for_its_amount() {
+        // Ten pixels for a digit, five for a comma.
+        let mut pieces = Vec::new();
+        for (row, text) in ["1,000", "22,000", "333,000", "4,444,000"]
+            .iter()
+            .cycle()
+            .take(12)
+            .enumerate()
+        {
+            let digits = text.chars().filter(char::is_ascii_digit).count();
+            let width = 10.0 * digits as f64 + 5.0 * (text.len() - digits) as f64;
+            pieces.push(piece(60.0, 160.0, row as f64, "科目"));
+            pieces.push(piece(900.0 - width, 900.0, row as f64, text));
+        }
+        pieces.push(piece(60.0, 160.0, 12.0, "売上原価"));
+        pieces.push(piece(775.0, 900.0, 12.0, "25,677,926"));
+        let statement = read_statement(&Document::from_pieces(pieces));
+        let value = statement.items[12].values[0].as_ref().unwrap();
+        assert_eq!(value.amount(), None);
+        assert_eq!(value.raw, "25,677,926");
+        assert!(value.alternatives.contains(&"5,677,926".to_owned()));
+        assert_eq!(
+            statement.items[2].values[0].as_ref().unwrap().amount(),
+            Some(333_000)
+        );
     }
 
     #[test]

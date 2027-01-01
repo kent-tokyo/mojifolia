@@ -39,7 +39,8 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
   not read.
 - Each value keeps its text, page, position and line id. `△`, `▲` and brackets
   are negative, a dash is blank and not zero, and anything unclear is
-  `unreadable`.
+  `unreadable`. So is an amount whose box is too wide for its text, which
+  often holds a note mark read as a digit.
 - Account names are matched exactly against a list and mapped to EDINET element
   names, which were checked to exist in the EDINET account list (ESE140115).
 - Rows between the increase in cash and the closing balance, such as cash of a
@@ -88,15 +89,18 @@ balance sheet, income statement and cash flow pages were drawn at 200 dpi from
 the PDF, read as images, and compared with the XBRL values of the same filing.
 The files are not part of the repository. These are clean renderings, not scans.
 
-| set | amounts of known accounts, correct | failed rules | with a correct-looking suggestion |
-|---|---|---|---|
-| development | 883/920 (96.0%) | 19 | 19 |
-| held out | 912/970 (94.0%) | 16 | 13 |
-| held out, before the fixes made on the development set | 858/970 (88.5%) | 19 | 0 |
+| set | amounts of known accounts, correct | amounts not in the XBRL | failed rules | with a correct-looking suggestion |
+|---|---|---|---|---|
+| development | 883/920 (96.0%) | 135/2531 | 3 | 3 |
+| held out | 912/970 (94.0%) | 74/2447 | 6 | 3 |
+| held out, before the fixes made on the development set | 858/970 (88.5%) | - | 19 | 0 |
 
 The filings add up, so each failed rule is a misreading. The common one is a
 note mark such as ※2 read as a digit and joined to the amount
-(`※2 5,677,926` read as `25,677,926`). The rules find it and suggest the
-amount; the value as read is left unchanged, and an amount outside every rule
-goes unnoticed. The kind of statement and the unit were right on every held-out
-statement, and so were the period columns. IFRS statements are not supported.
+(`※2 5,677,926` read as `25,677,926`). A box that is too wide for its text now
+marks such an amount unreadable and offers the reading without the digit. This
+turned 54 of 189 wrong amounts on the development set and 42 of 116 on the held
+out set into unreadable ones. The others still pass unnoticed where no rule
+covers them. The held-out set had been measured once before this change, so it
+is no longer unseen. The kind of statement, the unit and the period columns
+were right on every held-out statement. IFRS statements are not supported.

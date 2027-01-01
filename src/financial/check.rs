@@ -162,7 +162,7 @@ const RULES: &[Rule] = &[
 /// What is left of an amount when up to two digits at its start are taken for
 /// note numbers. Recognition can join "※2" or "*1,3" to the amount and lose
 /// the marks.
-fn without_note_number(raw: &str) -> Vec<String> {
+pub(super) fn without_note_number(raw: &str) -> Vec<String> {
     let s: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
     let mut digits = 0;
     let mut out = Vec::new();
@@ -269,7 +269,8 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
                 for &(i, _) in &used {
                     let Some(value) = read(i) else { continue };
                     let others = without_note_number(&value.raw);
-                    for other in value.alternatives.iter().chain(&others) {
+                    let new = others.iter().filter(|o| !value.alternatives.contains(o));
+                    for other in value.alternatives.iter().chain(new) {
                         let fits = match parse_amount(other) {
                             Parsed::Amount(n) => sum(Some((i, n))).is_some_and(holds),
                             _ => false,

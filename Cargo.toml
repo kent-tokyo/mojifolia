@@ -8,21 +8,25 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/mojifolia"
 keywords = ["ocr", "cjk", "japanese", "chinese", "korean"]
 categories = ["computer-vision", "text-processing"]
-exclude = ["/bindings", "/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web"]
+exclude = ["/bindings", "/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web", "/crates"]
 readme = "README.md"
 
 [features]
 default = ["cli"]
 # Searchable PDF output and scanned PDF input (experimental).
 pdf = ["inference", "dep:lopdf"]
+# Japanese qualified invoices: `mojifolia::invoice` and `read --invoice`.
+invoice = ["dep:mojifolia-invoice"]
 # Model loading and inference with RTen.
 inference = ["dep:encoding_rs", "dep:rayon", "dep:rten", "dep:rten-tensor", "dep:rten-imageproc", "dep:image", "dep:toml", "dep:sha2"]
-cli = ["inference", "pdf", "dep:lexopt"]
+cli = ["inference", "pdf", "invoice", "dep:lexopt"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
+mojifolia-forms = { version = "0.2.0", path = "crates/mojifolia-forms" }
+mojifolia-invoice = { version = "0.2.0", path = "crates/mojifolia-invoice", optional = true }
 rten = { version = "0.28", default-features = false, features = ["onnx_format"], optional = true }
 rten-tensor = { version = "0.28", optional = true }
 rten-imageproc = { version = "0.28", optional = true }
@@ -47,6 +51,7 @@ name = "recognize"
 required-features = ["inference"]
 
 [workspace]
+members = ["crates/*"]
 exclude = ["bindings", "tools/compare", "web"]
 
 [dev-dependencies]

@@ -1,13 +1,14 @@
 //! Financial statements: amounts, account names and arithmetic checks.
 //!
-//! This module does not read images or tables. Give it the rows of a
-//! statement; it never rewrites the recognized text, and it reports what does
-//! not add up separately from what was read.
+//! [`read_statement`] takes the rows of a
+//! [`forms::Document`](mojifolia_forms::Document). The recognized text is never
+//! rewritten, and what does not add up is reported apart from what was read.
 
 mod accounts;
-mod amount;
 mod check;
+mod statement;
 
 pub use accounts::concept;
-pub use amount::{parse_amount, parse_unit, Amount, Unit, Value};
-pub use check::{check, check_trial_balance, Check, Item, Reading, Status, Suggestion};
+pub use check::{check, Check, Item};
+pub use mojifolia_forms::{Status, Suggestion, Value};
+pub use statement::{read_statement, Statement};

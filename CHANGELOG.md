@@ -7,8 +7,22 @@ version may contain breaking changes.
 
 ### Added
 
+- `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
+  TOML, with fields, tables, numbered sections and sum checks. `read --form`.
+- `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
+  Japanese qualified and simplified invoices with tax checks. `read --invoice`.
+- `Page::form_document` and `Intake::form_document`.
 - Experimental `mojifolia::financial`: Japanese account names, amounts and the
   arithmetic checks of financial statements. See `docs/financial.md`.
+
+### Changed
+
+- `IntakePage` has a new field, `stored`, with the positions of stored text.
+
+### Fixed
+
+- Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is
+  read correctly by `read`.
 
 ## 0.2.0 - 2027-01-01
 

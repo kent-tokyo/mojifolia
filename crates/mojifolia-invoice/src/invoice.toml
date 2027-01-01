@@ -1,0 +1,70 @@
+# Japanese qualified invoices (適格請求書) and simplified ones (適格簡易請求書).
+[document]
+id = "jp.invoice"
+title = "適格請求書"
+language = "ja"
+
+[detect]
+keywords = ["請求書", "領収書", "領収証", "レシート", "納品書", "登録番号"]
+minimum_matches = 1
+
+[[fields]]
+id = "invoice_number"
+labels = ["請求書番号", "請求番号", "伝票番号", "請求書No", "請求No", "領収書No", "No."]
+
+[[fields]]
+id = "issue_date"
+labels = ["発行日", "請求日", "発行年月日", "日付"]
+type = "date"
+
+[[fields]]
+id = "transaction_date"
+labels = ["取引年月日", "取引日", "ご利用日", "利用日", "納品日"]
+type = "date"
+
+[[fields]]
+id = "due_date"
+labels = ["お支払期限", "支払期限", "お支払期日", "支払期日", "振込期限", "お振込期限"]
+type = "date"
+
+[[fields]]
+id = "total"
+labels = ["ご請求金額", "御請求金額", "請求金額", "ご請求額", "領収金額", "お支払金額", "お支払い金額", "税込合計", "合計金額", "総合計", "総額", "合計"]
+type = "amount"
+
+[[tables]]
+id = "items"
+minimum_columns = 2
+end = ["小計", "合計", "総合計", "総額", "税率", "税込合計", "税抜合計", "消費税", "内消費税", "10%対象", "8%対象", "1%対象", "お振込", "振込先", "備考", "※", "請求金額"]
+
+[[tables.columns]]
+id = "date"
+labels = ["取引日", "月日", "日付"]
+type = "date"
+
+[[tables.columns]]
+id = "description"
+labels = ["品名", "品目", "内容", "摘要", "商品名", "項目"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["数量"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit"
+labels = ["単位"]
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["単価"]
+type = "amount"
+
+[[tables.columns]]
+id = "rate"
+labels = ["税率"]
+
+[[tables.columns]]
+id = "amount"
+labels = ["金額", "価格", "小計"]
+type = "amount"

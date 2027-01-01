@@ -474,17 +474,28 @@ impl Scan {
     }
 }
 
+/// A page's stored text as lines, and as runs with their positions.
+pub(crate) type PageLines = (String, Vec<mojifolia_forms::Piece>);
+
 /// The stored text of each page with its lines put back together, or `None`
 /// for a page where that fails.
 pub(crate) fn stored_lines(
     pdf: &[u8],
     limits: crate::Limits,
-) -> Result<BTreeMap<u32, Option<String>>, Error> {
+) -> Result<BTreeMap<u32, Option<PageLines>>, Error> {
     let doc = load(pdf, limits)?;
     Ok(doc
         .get_pages()
         .into_iter()
-        .map(|(number, id)| (number, lines::page_lines(&doc, id)))
+        .map(|(number, id)| {
+            // The top edge of the page, A4 if it is not stated.
+            let top = inherited(&doc, id, b"MediaBox")
+                .and_then(|o| o.as_array().ok())
+                .and_then(|a| a.get(3))
+                .and_then(self::number)
+                .unwrap_or(842.0);
+            (number, lines::page_lines(&doc, id, number, top))
+        })
         .collect())
 }
 

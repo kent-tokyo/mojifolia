@@ -1,23 +1,38 @@
 # Financial statements
 
-`mojifolia::financial` checks the amounts of a balance sheet, income statement
-or cash flow statement. It is experimental. It does not find the rows on a page:
-give it one `Item` per row.
+`mojifolia::financial` reads the rows of a balance sheet, income statement or
+cash flow statement and checks their totals. It is experimental.
 
 ```rust
-use mojifolia::financial::{check, Item, Status, Unit};
+use mojifolia::financial::{check, read_statement, Status};
+use mojifolia::forms::{Document, Piece, Rect};
 
-let items = [
-    Item::new("資産合計", &["35,000"]),
-    Item::new("負債合計", &["14,000"]),
-    Item::new("純資産合計", &["27,000"]),
-];
-let checks = check(&items, Some(Unit::MillionYen));
-assert!(checks.iter().any(|c| c.status == Status::Fail));
+let row = |y: f64, name: &str, amount: &str| {
+    [
+        Piece::new(1, Rect::new(60.0, y, 200.0, y + 24.0), name),
+        Piece::new(1, Rect::new(600.0, y, 700.0, y + 24.0), amount),
+    ]
+};
+// `Page::form_document` gives the same from a recognized page.
+let document = Document::from_pieces(
+    [
+        row(0.0, "資産合計", "35,000"),
+        row(40.0, "負債合計", "14,000"),
+        row(80.0, "純資産合計", "27,000"),
+    ]
+    .concat(),
+);
+let statement = read_statement(&document);
+let checks = check(&statement.items, statement.unit);
+assert!(checks.iter().any(|c| c.status == Status::Failed));
 ```
 
-- Amounts keep their text. `△`, `▲` and brackets are negative, a dash is blank
-  and not zero, and anything unclear is `unreadable`.
+- A row is a name followed by amounts. Period columns are told apart by the
+  right edges of the amounts; their headings are not read yet, nor is whether
+  the statement is consolidated.
+- Each value keeps its text, page, position and line id. `△`, `▲` and brackets
+  are negative, a dash is blank and not zero, and anything unclear is
+  `unreadable`.
 - Account names are matched exactly against a list and mapped to EDINET element
   names, which were checked to exist in the EDINET account list (ESE140115).
 - A failed rule means the numbers do not add up. The cause may be a misread or
@@ -48,5 +63,5 @@ The balance sheet misses are kanji read in the wrong form in Japanese text
 (資產 for 資産, 利益剩余金 for 利益剰余金). Account matching folds these. Amounts
 often come with a space after the comma (`888, 458`), which the parser accepts.
 
-With rows grouped by position (`examples/financial_check.rs`), every rule passed
+With `read_statement` (`examples/financial_check.rs`), every rule passed
 on all 24 pages: no false alarms.

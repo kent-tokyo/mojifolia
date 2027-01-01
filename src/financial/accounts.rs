@@ -1,7 +1,7 @@
 //! Account names of Japanese GAAP statements, mapped to the element names of
 //! the EDINET taxonomy. Only exact names are matched; others stay unknown.
 
-use super::amount::narrow;
+use mojifolia_forms::narrow;
 
 const NAMES: &[(&str, &[&str])] = &[
     // Balance sheet

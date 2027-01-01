@@ -1,61 +1,39 @@
 //! Arithmetic relations between the totals of a statement.
 
+use mojifolia_forms::{parse_amount, Parsed, Rect, Status, Suggestion, Value, ValueType};
 use serde::Serialize;
 
-use super::amount::{parse_amount, Amount, Unit};
 use super::concept;
 
-/// One amount of a row, with other readings of the same cell.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Reading {
-    pub amount: Amount,
-    pub others: Vec<Amount>,
-}
-
-/// One row of a statement: a name and one reading per period column.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// One row of a statement: a name and one value per period column.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Item {
     pub label: String,
     pub concept: Option<&'static str>,
-    pub readings: Vec<Reading>,
+    /// `None` where the row has nothing in that column.
+    pub values: Vec<Option<Value>>,
+    /// Left edge of the name, which keeps the indentation.
+    pub left: f64,
 }
 
 impl Item {
+    /// A row with amounts that did not come from a page.
     pub fn new(label: &str, amounts: &[&str]) -> Self {
+        let value = |a: &&str| {
+            let piece = mojifolia_forms::Piece::new(1, Rect::default(), *a);
+            Some(Value::from_piece(&piece, a, ValueType::Amount))
+        };
         Item {
             label: label.to_owned(),
             concept: concept(label),
-            readings: amounts
-                .iter()
-                .map(|a| Reading {
-                    amount: parse_amount(a),
-                    others: Vec::new(),
-                })
-                .collect(),
+            values: amounts.iter().map(value).collect(),
+            left: 0.0,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    Pass,
-    /// The numbers do not add up. The sheet itself may be wrong.
-    Fail,
-    /// A needed amount is missing or unreadable.
-    Unknown,
-}
-
-/// Another reading that would make a failed rule hold.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Suggestion {
-    /// Index of the item in the rows given to [`check`].
-    pub item: usize,
-    pub amount: Amount,
-}
-
 /// The result of one rule for one period column.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Check {
     pub rule: &'static str,
     pub column: usize,
@@ -64,7 +42,8 @@ pub struct Check {
     pub difference: Option<i64>,
     /// Indexes of the items used, the total first.
     pub items: Vec<usize>,
-    /// Never applied to the rows.
+    /// Other readings that would make the rule hold, named by the item's
+    /// label. Never applied.
     pub suggestions: Vec<Suggestion>,
 }
 
@@ -182,11 +161,13 @@ const RULES: &[Rule] = &[
 
 /// Apply every rule whose total is among the rows, for every period column.
 ///
-/// Amounts shown in thousands or more are usually cut off, not rounded, so a
-/// total may differ from its parts by up to one unit per added part. In yen,
-/// or with an unknown `unit`, the total has to match exactly.
-pub fn check(items: &[Item], unit: Option<Unit>) -> Vec<Check> {
-    let columns = items.iter().map(|i| i.readings.len()).max().unwrap_or(0);
+/// `unit` is the multiplier of the unit note, as from
+/// [`unit_in`](mojifolia_forms::unit_in). Amounts shown in thousands or more
+/// are usually cut off, not rounded, so a total may differ from its parts by up
+/// to one unit per added part. In yen, or with an unknown unit, the total has to
+/// match exactly.
+pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
+    let columns = items.iter().map(|i| i.values.len()).max().unwrap_or(0);
     // A concept named twice is ambiguous and is not used.
     let find = |wanted: &str| {
         let mut found = (0..items.len()).filter(|&i| items[i].concept == Some(wanted));
@@ -213,45 +194,46 @@ pub fn check(items: &[Item], unit: Option<Unit>) -> Vec<Check> {
         if used.len() == 1 {
             continue;
         }
-        let rounded = !matches!(unit, None | Some(Unit::Yen));
-        let tolerance = if rounded { used.len() as i64 - 2 } else { 0 };
+        let tolerance = match unit {
+            Some(u) if u > 1 => used.len() as u64 - 2,
+            _ => 0,
+        };
         for column in 0..columns {
-            let read = |i: usize| items[i].readings.get(column);
+            let read = |i: usize| items[i].values.get(column).and_then(Option::as_ref);
             let sum = |changed: Option<(usize, i64)>| -> Option<i64> {
                 used.iter().try_fold(0i64, |sum, &(i, sign)| {
                     let n = match changed {
                         Some((c, n)) if c == i => n,
-                        // A dash counts as nothing in a sum.
-                        _ => match read(i)?.amount.value {
-                            super::Value::Number(n) => n,
-                            super::Value::Blank => 0,
-                            super::Value::Unreadable => return None,
+                        _ => match read(i)?.parsed {
+                            Parsed::Amount(n) => n,
+                            // A dash counts as nothing in a sum, not as a total.
+                            Parsed::Blank if i != total => 0,
+                            _ => return None,
                         },
                     };
                     sum.checked_add(n.checked_mul(i64::from(sign))?)
                 })
             };
-            let holds = |d: i64| d.unsigned_abs() <= tolerance.max(0) as u64;
-            let total_read = read(total).and_then(|r| r.amount.number());
-            let difference = sum(None).filter(|_| complete && total_read.is_some());
+            let holds = |d: i64| d.unsigned_abs() <= tolerance;
+            let difference = sum(None).filter(|_| complete);
             let status = match difference {
-                Some(d) if holds(d) => Status::Pass,
-                Some(_) => Status::Fail,
+                Some(d) if holds(d) => Status::Passed,
+                Some(_) => Status::Failed,
                 None => Status::Unknown,
             };
             // Try one other reading at a time, also for an unreadable cell.
             let mut suggestions = Vec::new();
-            if complete && status != Status::Pass {
+            if complete && status != Status::Passed {
                 for &(i, _) in &used {
-                    for other in read(i).map_or(&[][..], |r| &r.others) {
-                        let fits = other
-                            .number()
-                            .and_then(|n| sum(Some((i, n))))
-                            .is_some_and(holds);
+                    for other in read(i).map_or(&[][..], |v| &v.alternatives) {
+                        let fits = match parse_amount(other) {
+                            Parsed::Amount(n) => sum(Some((i, n))).is_some_and(holds),
+                            _ => false,
+                        };
                         if fits {
                             suggestions.push(Suggestion {
-                                item: i,
-                                amount: other.clone(),
+                                field: items[i].label.clone(),
+                                text: other.clone(),
                             });
                         }
                     }
@@ -270,15 +252,6 @@ pub fn check(items: &[Item], unit: Option<Unit>) -> Vec<Check> {
     out
 }
 
-/// Debit and credit totals of a trial balance have to be equal.
-pub fn check_trial_balance(debit: &Amount, credit: &Amount) -> Status {
-    match (debit.number(), credit.number()) {
-        (Some(d), Some(c)) if d == c => Status::Pass,
-        (Some(_), Some(_)) => Status::Fail,
-        _ => Status::Unknown,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,18 +268,21 @@ mod tests {
     fn balance_sheet_and_a_misread() {
         assert!(check(&balance("21,000"), None)
             .iter()
-            .all(|c| c.status == Status::Pass));
+            .all(|c| c.status == Status::Passed));
         let mut items = balance("27,000");
-        items[2].readings[1].others = vec![parse_amount("21,000"), parse_amount("24,000")];
+        items[2].values[1].as_mut().unwrap().alternatives = vec!["21,000".into(), "24,000".into()];
         let checks = check(&items, None);
-        let bad: Vec<_> = checks.iter().filter(|c| c.status == Status::Fail).collect();
+        let bad: Vec<_> = checks
+            .iter()
+            .filter(|c| c.status == Status::Failed)
+            .collect();
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].column, 1);
         assert_eq!(bad[0].difference, Some(-6000));
         assert_eq!(bad[0].suggestions.len(), 1);
-        assert_eq!(bad[0].suggestions[0].item, 2);
-        assert_eq!(bad[0].suggestions[0].amount.text, "21,000");
-        assert_eq!(items[2].readings[1].amount.text, "27,000");
+        assert_eq!(bad[0].suggestions[0].field, "純資産合計");
+        assert_eq!(bad[0].suggestions[0].text, "21,000");
+        assert_eq!(items[2].values[1].as_ref().unwrap().raw, "27,000");
     }
 
     #[test]
@@ -316,11 +292,8 @@ mod tests {
             Item::new("流動資産合計", &["50"]),
             Item::new("固定資産合計", &["50"]),
         ];
-        assert_eq!(
-            check(&items, Some(Unit::MillionYen))[0].status,
-            Status::Pass
-        );
-        assert_eq!(check(&items, Some(Unit::Yen))[0].status, Status::Fail);
+        assert_eq!(check(&items, Some(1_000_000))[0].status, Status::Passed);
+        assert_eq!(check(&items, Some(1))[0].status, Status::Failed);
     }
 
     #[test]
@@ -344,10 +317,10 @@ mod tests {
             Item::new("現金及び現金同等物の期首残高", &["1,000"]),
             Item::new("現金及び現金同等物の期末残高", &["800"]),
         ];
-        let checks = check(&items, Some(Unit::ThousandYen));
+        let checks = check(&items, Some(1_000));
         assert_eq!(checks.len(), 2);
         assert!(
-            checks.iter().all(|c| c.status == Status::Pass),
+            checks.iter().all(|c| c.status == Status::Passed),
             "{checks:?}"
         );
     }

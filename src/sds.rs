@@ -1,102 +1,25 @@
 //! Safety data sheets: split text into the 16 sections and list CAS numbers.
 //! The text is not changed or interpreted.
 
+use std::sync::OnceLock;
+
+use mojifolia_forms::{narrow, split_sections, SectionRules, Template};
 use serde::Serialize;
 
 use crate::Error;
 
-/// Words expected in the heading of sections 1 to 16, without spaces and in
-/// lower case. Japanese, Chinese, Korean and English.
-const KEYWORDS: [&[&str]; 16] = [
-    &[
-        "会社情報",
-        "製品及び",
-        "製品および",
-        "化学品及",
-        "化学品と",
-        "化学品および",
-        "化學品及",
-        "化學品與",
-        "化学品及企业",
-        "企业标识",
-        "企業標識",
-        "廠商",
-        "화학제품",
-        "identification",
-    ],
-    &[
-        "危険有害性",
-        "危害性の要約",
-        "危害の要約",
-        "危険性の要約",
-        "危险性概述",
-        "危险性",
-        "危害辨識",
-        "危害辨识",
-        "危害性",
-        "유해성",
-        "위험성",
-        "hazard",
-    ],
-    &["組成", "组成", "成分", "구성성분", "함유량", "composition"],
-    &["応急", "急救", "응급", "first-aid", "firstaid"],
-    &[
-        "火災", "火灾", "消防", "灭火", "滅火", "화재", "폭발", "fire",
-    ],
-    &["漏出", "泄漏", "洩漏", "누출", "release"],
-    &[
-        "取扱",
-        "保管",
-        "操作处置",
-        "操作處置",
-        "安全處置",
-        "安全处置",
-        "취급",
-        "저장",
-        "handling",
-    ],
-    &[
-        "ばく露",
-        "暴露",
-        "曝露",
-        "接触控制",
-        "接觸控制",
-        "保護措置",
-        "防護措",
-        "个体防护",
-        "個人防護",
-        "노출",
-        "exposure",
-    ],
-    &["物理", "理化", "물리", "physical"],
-    &[
-        "安定性",
-        "反応性",
-        "稳定性",
-        "穩定性",
-        "安定性及",
-        "반응성",
-        "안정성",
-        "stability",
-    ],
-    &["有害性情報", "毒理", "毒性", "독성", "toxicolog"],
-    &["環境影響", "生态", "生態", "환경", "ecolog"],
-    &["廃棄", "废弃", "廢棄", "폐기", "disposal"],
-    &["輸送", "运输", "運送", "運輸", "운송", "transport"],
-    &[
-        "適用法令",
-        "法令",
-        "法规",
-        "法規",
-        "법적",
-        "규제",
-        "regulat",
-    ],
-    &["その他", "其他", "그밖", "기타", "otherinformation"],
-];
+/// Headings of the 16 sections, as a [`mojifolia_forms`] template.
+pub const TEMPLATE: &str = include_str!("sds.toml");
 
-/// A heading longer than this is a sentence, not a heading.
-const MAX_HEADING_CHARS: usize = 60;
+fn rules() -> &'static SectionRules {
+    static RULES: OnceLock<SectionRules> = OnceLock::new();
+    RULES.get_or_init(|| {
+        Template::from_toml(TEMPLATE)
+            .ok()
+            .and_then(|t| t.sections)
+            .expect("the built-in template is tested")
+    })
+}
 
 /// One numbered section of a sheet.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -135,75 +58,6 @@ pub struct Sds {
     pub cas_numbers: Vec<CasNumber>,
 }
 
-/// Full-width ASCII as ASCII, and the ideographic space as a space.
-fn narrow(c: char) -> char {
-    match c {
-        '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
-        '\u{3000}' => ' ',
-        '‐' | '‑' | '‒' | '–' | '—' | '−' => '-',
-        _ => c,
-    }
-}
-
-fn number_at(s: &str) -> Option<(u8, &str)> {
-    let digits = s.len() - s.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits > 0 {
-        return Some((s[..digits].parse().ok()?, &s[digits..]));
-    }
-    let value = |c| {
-        "一二三四五六七八九"
-            .chars()
-            .position(|k| k == c)
-            .map(|i| i as u8 + 1)
-    };
-    let mut chars = s.chars();
-    let first = chars.next()?;
-    let rest = chars.as_str();
-    if first == '十' {
-        let next = rest.chars().next();
-        return Some(match next.and_then(value) {
-            Some(v) => (10 + v, &rest[next.map_or(0, char::len_utf8)..]),
-            None => (10, rest),
-        });
-    }
-    value(first).map(|v| (v, rest))
-}
-
-/// The section number if `line` is a section heading.
-fn heading(line: &str) -> Option<u8> {
-    if line.chars().count() > MAX_HEADING_CHARS {
-        return None;
-    }
-    let text: String = line.chars().map(narrow).collect::<String>().to_lowercase();
-    let mut s = text.trim_start_matches(|c: char| " 【[(■□◆◇●○▶#*".contains(c));
-    for prefix in ["section", "第", "제"] {
-        if let Some(rest) = s.strip_prefix(prefix) {
-            s = rest.trim_start();
-            break;
-        }
-    }
-    let (number, mut rest) = number_at(s)?;
-    if !(1..=16).contains(&number) {
-        return None;
-    }
-    for suffix in ["部分", "部份", "項", "项", "節", "节", "章", "항", "장"] {
-        if let Some(r) = rest.strip_prefix(suffix) {
-            rest = r;
-            break;
-        }
-    }
-    let rest = rest.trim_start_matches(|c: char| " .、,:)】]-・".contains(c));
-    // "1.2 ..." is a subsection.
-    if rest.starts_with(|c: char| c.is_ascii_digit()) {
-        return None;
-    }
-    let packed: String = rest.chars().filter(|c| !c.is_whitespace()).collect();
-    KEYWORDS[usize::from(number) - 1]
-        .iter()
-        .any(|k| packed.contains(k))
-        .then_some(number)
-}
-
 fn check_digit_ok(number: &str) -> bool {
     let digits: Vec<u32> = number.chars().filter_map(|c| c.to_digit(10)).collect();
     let Some((check, body)) = digits.split_last() else {
@@ -234,36 +88,29 @@ impl Sds {
     pub fn from_pages<'a>(pages: impl IntoIterator<Item = (u32, &'a str)>) -> Self {
         let mut sds = Sds::default();
         let mut cas_seen = std::collections::BTreeSet::new();
-        for (page, text) in pages {
-            for line in text.lines() {
-                let current = sds.sections.last().map_or(0, |s| s.number);
-                if let Some(number) = heading(line).filter(|&n| n > current) {
-                    sds.sections.push(Section {
+        let (preamble, sections) = split_sections(rules(), pages, |line, page, section| {
+            for number in cas_in(line) {
+                if cas_seen.insert((number.clone(), page, section)) {
+                    sds.cas_numbers.push(CasNumber {
+                        valid: check_digit_ok(&number),
                         number,
-                        heading: line.trim().to_owned(),
-                        first_page: page,
-                        last_page: page,
-                        text: String::new(),
+                        page_number: page,
+                        section,
                     });
-                } else if let Some(section) = sds.sections.last_mut() {
-                    section.last_page = page;
-                    push_line(&mut section.text, line);
-                } else {
-                    push_line(&mut sds.preamble, line);
-                }
-                let section = sds.sections.last().map(|s| s.number);
-                for number in cas_in(line) {
-                    if cas_seen.insert((number.clone(), page, section)) {
-                        sds.cas_numbers.push(CasNumber {
-                            valid: check_digit_ok(&number),
-                            number,
-                            page_number: page,
-                            section,
-                        });
-                    }
                 }
             }
-        }
+        });
+        sds.preamble = preamble;
+        sds.sections = sections
+            .into_iter()
+            .map(|s| Section {
+                number: s.number,
+                heading: s.heading,
+                first_page: s.first_page,
+                last_page: s.last_page,
+                text: s.text,
+            })
+            .collect();
         sds.missing = (1..=16)
             .filter(|n| !sds.sections.iter().any(|s| s.number == *n))
             .collect();
@@ -275,16 +122,13 @@ impl Sds {
     }
 }
 
-fn push_line(text: &mut String, line: &str) {
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    text.push_str(line);
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{heading, Sds};
+    use super::{rules, Sds};
+
+    fn heading(line: &str) -> Option<u8> {
+        rules().heading(line)
+    }
 
     #[test]
     fn headings_in_five_languages() {

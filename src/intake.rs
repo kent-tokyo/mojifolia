@@ -31,6 +31,9 @@ pub struct IntakePage {
     pub warning: Option<String>,
     /// Lines and positions, for recognized pages only.
     pub page: Option<Page>,
+    /// Stored text with its positions. Not part of the JSON.
+    #[serde(skip)]
+    pub stored: Vec<mojifolia_forms::Piece>,
 }
 
 /// Every page of a document, including those that could not be read.
@@ -72,6 +75,16 @@ impl Intake {
         pages.join("\n\u{c}\n")
     }
 
+    /// The text with its positions, for [`crate::forms`] templates and
+    /// invoices. A page whose stored text has no positions is left out.
+    pub fn form_document(&self) -> mojifolia_forms::Document {
+        let pieces = self.pages.iter().flat_map(|p| match &p.page {
+            Some(page) => page.form_pieces(),
+            None => p.stored.clone(),
+        });
+        mojifolia_forms::Document::from_pieces(pieces.collect())
+    }
+
     /// Split the text into the sections of a safety data sheet.
     pub fn sds(&self) -> crate::sds::Sds {
         crate::sds::Sds::from_pages(self.pages.iter().map(|p| (p.page_number, p.text.as_str())))
@@ -87,6 +100,7 @@ fn ocr_page(number: u32, mut page: Page) -> IntakePage {
         warning: (page.status != crate::PageStatus::Ok && page.status != crate::PageStatus::Blank)
             .then(|| "some lines were not recognized".into()),
         page: Some(page),
+        stored: Vec::new(),
     }
 }
 
@@ -133,11 +147,11 @@ fn read_pdf(
     let mut wanted = Vec::new();
     let mut lines = stored_lines(pdf, options.limits)?;
     for stored in extract_text(pdf, options.limits)? {
-        let text = lines
+        let (text, pieces) = lines
             .remove(&stored.page_number)
             .flatten()
-            .filter(|t| !t.is_empty())
-            .unwrap_or(stored.text);
+            .filter(|(t, _)| !t.is_empty())
+            .unwrap_or((stored.text, Vec::new()));
         let warning = match stored.status {
             TextStatus::Text => None,
             TextStatus::Empty => Some("the page stores no text".into()),
@@ -156,6 +170,7 @@ fn read_pdf(
             text,
             warning,
             page: None,
+            stored: pieces,
         });
     }
     if wanted.is_empty() {

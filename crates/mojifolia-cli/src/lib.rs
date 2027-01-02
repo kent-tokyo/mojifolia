@@ -9,10 +9,11 @@ use std::process::ExitCode;
 use mojifolia_core::{Engine, Error, Language, Limits, Options};
 
 mod fetch;
+mod lookup;
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...";
+[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...\n       mojifolia lookup <registration number> [--day YYYY-MM-DD]";
 
 struct Args {
     image: String,
@@ -515,6 +516,9 @@ pub fn main(known: &[(&str, &str)]) -> ExitCode {
         .collect();
     if let Some(("fetch-models", manifests)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
         return fetch_models(manifests, known);
+    }
+    if let Some(("lookup", rest)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
+        return lookup::run(rest);
     }
     match parse() {
         Ok(None) => {

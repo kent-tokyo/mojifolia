@@ -35,6 +35,8 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   `check_account` to compare them with the accounts on file.
 - Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
   and `registration_on` for the registration number Web-API (nothing is sent).
+- `mojifolia lookup` asks the Web-API about one registration number. It sends
+  nothing unless `MOJIFOLIA_NTA_ID` holds your application ID.
 - Invoices: English total labels, totals written as `JPY`, company names ending
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
 - Receipts: `issuer.name` is the shop and branch and `issuer.company` the

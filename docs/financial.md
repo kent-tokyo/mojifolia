@@ -22,6 +22,7 @@ let document = Document::from_pieces(
     ]
     .concat(),
 );
+// In a longer report, `find_statements` gives each statement as a document.
 let statement = read_statement(&document);
 let checks = check(&statement.items, statement.unit);
 assert!(checks.iter().any(|c| c.status == Status::Failed));
@@ -104,3 +105,17 @@ out set into unreadable ones. The others still pass unnoticed where no rule
 covers them. The held-out set had been measured once before this change, so it
 is no longer unseen. The kind of statement, the unit and the period columns
 were right on every held-out statement. IFRS statements are not supported.
+
+The PDFs themselves store their text, which is exact. Read from it with
+`find_statements`, without OCR:
+
+| set | amounts of known accounts, correct | failed rules |
+|---|---|---|
+| development | 920/920 (100%) | 0 |
+| held out | 968/970 (99.8%) | 0 |
+
+Every statement of the sixteen reports was found except a consolidated balance
+sheet under IFRS, and nothing else was taken for one. On the first run on the
+held-out set 960 were correct; 8 of the other 10 had a note mark without a number
+(`※ 19,939`) or with two (`※1,2` directly before `1,259`), which are handled
+now. The remaining 2 are an account name that continues on a second line.

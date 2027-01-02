@@ -264,6 +264,34 @@ mod tests {
     }
 
     #[test]
+    fn text_stored_as_utf_16() {
+        let mut doc = Document::load_mem(&mixed()).unwrap();
+        for object in doc.objects.values_mut() {
+            match object {
+                Object::Dictionary(d) if d.has(b"BaseFont") => {
+                    d.set("Subtype", "Type0");
+                    d.set("Encoding", "UniJIS-UTF16-H");
+                }
+                Object::Stream(s) if s.content.starts_with(b"BT") => {
+                    // A small note mark, then its amount.
+                    s.set_plain_content(
+                        b"BT /F1 6 Tf 10 50 Td <203BFF11> Tj ET \
+                          BT /F1 9 Tf 22 50 Td <003300390036> Tj ET"
+                            .to_vec(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+        let read = read_document(None, &pdf, &Options::default()).unwrap();
+        assert_eq!(read.pages[0].source, TextSource::Stored);
+        assert_eq!(read.pages[0].text, "※１ 396");
+        assert_eq!(read.pages[0].warning, None);
+    }
+
+    #[test]
     fn an_image_needs_models() {
         assert!(read_document(None, b"\x89PNG", &Options::default()).is_err());
     }

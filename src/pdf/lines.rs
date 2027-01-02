@@ -36,6 +36,13 @@ fn ems(text: &str) -> f64 {
         .sum()
 }
 
+/// Whether `text` ends with a small note mark such as "※1,2" and what follows
+/// is larger. Without a space "※1,2" and "1,259" would become one number.
+fn note_mark(text: &str, size: f64, next: f64) -> bool {
+    let number = |c: char| c.is_numeric() || matches!(c, ',' | '，' | '、');
+    next > 1.2 * size && text.trim_end_matches(number).ends_with('※')
+}
+
 #[derive(Default)]
 struct Lines {
     text: String,
@@ -49,7 +56,9 @@ impl Lines {
             let unit = size.min(last_size);
             if (y - last_y).abs() > 0.5 * unit || x < end - 2.0 * unit {
                 self.text.push('\n');
-            } else if x > end + 0.6 * unit && !self.text.ends_with(' ') {
+            } else if (x > end + 0.6 * unit || note_mark(&self.text, last_size, size))
+                && !self.text.ends_with(' ')
+            {
                 self.text.push(' ');
             }
         }
@@ -73,7 +82,7 @@ fn pieces(runs: &[(f64, f64, f64, String)], page: u32, top: f64) -> Vec<Piece> {
                     && *x - piece.rect.right < 0.8 * size
                     && *x > piece.rect.right - 2.0 * size =>
             {
-                if *x - piece.rect.right > 0.3 * size {
+                if *x - piece.rect.right > 0.3 * size || note_mark(&piece.text, last.1, *size) {
                     piece.text.push(' ');
                 }
                 piece.text.push_str(run);

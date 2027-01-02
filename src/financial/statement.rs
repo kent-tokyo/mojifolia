@@ -45,7 +45,7 @@ pub struct Statement {
 }
 
 /// The kind named by a title line, and whether it says 連結.
-fn title(text: &str) -> Option<(Kind, bool)> {
+pub(super) fn title(text: &str) -> Option<(Kind, bool)> {
     let s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     // A sentence that mentions a statement is not its title.
     if s.chars().count() > 30 {
@@ -102,6 +102,12 @@ fn after_note_mark(text: &str) -> &str {
     let Some(mut rest) = text.trim().strip_prefix(['※', '*', '＊']) else {
         return text;
     };
+    // A statement with a single note may leave its mark without a number.
+    let bare = rest.trim_start();
+    let first = bare.split_whitespace().next().unwrap_or("");
+    if bare.len() < rest.len() && first.contains(',') && parse_amount(bare) != Parsed::Unreadable {
+        return bare;
+    }
     loop {
         rest = rest.trim_start();
         let digits = rest.find(|c: char| !c.is_numeric()).unwrap_or(rest.len());
@@ -111,8 +117,12 @@ fn after_note_mark(text: &str) -> &str {
         let after = &rest[digits..];
         let next = after.trim_start();
         match next.strip_prefix([',', '，', '、']) {
-            // Another mark follows the separator.
-            Some(more) if more.trim_start().starts_with(['※', '*', '＊']) => {
+            // Another mark follows the separator, as in "※1,※2" or "※1,2".
+            Some(more)
+                if more
+                    .trim_start()
+                    .starts_with(|c: char| matches!(c, '※' | '*' | '＊') || c.is_numeric()) =>
+            {
                 rest = more.trim_start().trim_start_matches(['※', '*', '＊']);
             }
             _ if next.len() < after.len() && parse_amount(next) != Parsed::Unreadable => {
@@ -404,6 +414,18 @@ mod tests {
         assert_eq!(cost[0].as_ref().unwrap().amount(), Some(3_779_982));
         assert_eq!(cost[0].as_ref().unwrap().raw, "※ 1 3, 779, 982");
         assert_eq!(cost[1].as_ref().unwrap().amount(), None);
+    }
+
+    #[test]
+    fn note_mark_without_number() {
+        use super::after_note_mark;
+        assert_eq!(after_note_mark("※  19,939"), "19,939");
+        assert_eq!(after_note_mark("※ 1 3,779"), "3,779");
+        assert_eq!(after_note_mark("※1,2 1,259"), "1,259");
+        assert_eq!(after_note_mark("※1,259"), "※1,259");
+        // Could be note 19 or the amount.
+        assert_eq!(after_note_mark("※19,939"), "※19,939");
+        assert_eq!(after_note_mark("※ 19"), "※ 19");
     }
 
     #[test]

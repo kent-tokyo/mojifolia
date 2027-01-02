@@ -69,12 +69,18 @@ stored PDF text.
 | `read_document` | `path`, optional `positions` | `text`, `source` and `warning` of each page |
 | `read_invoice` | `path` | [Japanese invoice](forms.md#qualified-invoices) with checked arithmetic |
 | `read_trade` | `path` | [Trade document](forms.md#trade-documents): commercial invoice, packing list, export or import declaration |
+| `read_tax_invoice` | `path` | [Tax invoice](forms.md#tax-invoices-of-other-countries) of Korea, China or Taiwan, or a VAT invoice in English, German or French |
+| `read_financial_statement` | `path`, optional `number` | Rows, amounts and checked totals of a [Japanese financial statement](financial.md), experimental |
 | `read_form` | `path`, `template` | Fields, tables and checks of your [template](forms.md#templates) |
 | `read_sds` | `path` | [Sections and CAS numbers](bindings.md#safety-data-sheets) |
 
 - Paths are relative to the folder you chose. A template is a `.toml` file in it.
 - Every tool but `list_files` also takes `language` (`ja`, `zh-Hans`, `zh-Hant`,
   `ko` or `auto`) and `orient`, for pages that lie on their side or upside down.
+- A report with several financial statements gives a list of them, `found`, with
+  their pages. The assistant then asks for one by its `number`. In a scanned
+  report every page is recognized each time, so a file with only the pages you
+  need is much faster.
 - `read_document` with `positions` gives the whole
   [document JSON](bindings.md#document-json). It is about a hundred times longer,
   which can be more than an assistant accepts.

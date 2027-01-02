@@ -127,6 +127,10 @@ impl Client {
         assert!(!failed && text.contains("\"validation\""), "{text}");
         let (failed, text) = self.call("read_trade", "text.pdf");
         assert!(failed && text.contains("not one of these"), "{text}");
+        let (failed, text) = self.call("read_tax_invoice", "text.pdf");
+        assert!(failed && text.contains("not one of these"), "{text}");
+        let (failed, text) = self.call("read_financial_statement", "text.pdf");
+        assert!(failed && text.contains("no financial statement"), "{text}");
         let mut form = |template| {
             self.call_with(
                 "read_form",

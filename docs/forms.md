@@ -121,6 +121,41 @@ the template, fields, item table and checks, or `null`.
 mojifolia read invoice.pdf --trade
 ```
 
+## Tax invoices of other countries
+
+`--tax-invoice` picks one of six built-in templates
+([`src/tax_invoice/`](../src/tax_invoice)) and prints the template, fields, item
+table and checks, or `null`. In Rust it is `mojifolia::tax_invoice::read`.
+Japanese invoices have their own command, [`--invoice`](#qualified-invoices).
+
+```sh
+mojifolia read invoice.pdf --tax-invoice
+mojifolia read scan.png --tax-invoice --models models/local-v6.toml --lang ko
+```
+
+| Template | Document | Registration number checked |
+|---|---|---|
+| `kr.tax_invoice` | Korean 세금계산서 | Business registration number |
+| `cn.fapiao` | Chinese 数电发票 and 增值税发票 | Unified social credit code |
+| `tw.uniform_invoice` | Taiwanese 統一發票 | 統一編號 |
+| `vat.en` | English VAT invoice (UK, EU) | GB, DE and FR VAT numbers |
+| `vat.de` | German Rechnung | Same |
+| `vat.fr` | French facture | Same |
+
+Checks: the tax is a rate of its base, net plus tax makes the total, the items
+add up, quantity × unit price is the amount, and on Chinese and Taiwanese
+invoices the total in formal numerals agrees with the figures. A check digit is
+reported as `<field>_check_digit`, and is `unknown` for a number with no rule
+here, such as VAT numbers of other countries.
+
+**Limits.** Nothing is looked up at a tax office and nothing says whether an
+invoice is valid for tax purposes. The VAT checks accept any of the listed rates
+of a country group, and a total taxed at several rates is `unknown`. In PDF text
+that is stored with spaces inside words, such as `M ay`, a date written with a
+month name is not read. Receipts without a heading row give no items. Measured
+on sample documents
+([`scripts/make-tax-invoices.py`](../scripts/make-tax-invoices.py)) only.
+
 Templates also have these keys:
 
 | Key | Meaning |
@@ -134,6 +169,16 @@ Templates also have these keys:
 | `[[column_sums]]` | A field is the sum of a column |
 | `[[at_least]]` | Field `large` is not below field `small` |
 | `position = "left"` | Left of the label |
+| `[format]` | `decimal_comma`, `day_first`, `currency` of `¥`, `元` and `$`, `roc_year`, `months` |
+| `type = "number_words"` | An amount in Chinese formal numerals, such as `壹佰圆整` |
+| `patterns` | A code of a fixed form: `#` digit, `@` letter, `*` either |
+| `check_digit` | `kr_business`, `cn_credit_code`, `tw_business` or `vat` |
+| `at_start`, `except` | The label starts its piece of text, or is not in a piece with these words |
+| `nth = { nth = 2, of = 2 }` | The second of exactly two equal labels, as for a buyer |
+| `value = 2` | The second value right of the label |
+| `anywhere` | Without a label, the first value of this form |
+| `outside_tables` | Not in the heading row of a table |
+| `[[tax_checks]]` | A tax is a rate of its base, per field or per row |
 | `[[rate_lines]]` | Lines of base, rate and tax found around each rate, with their totals |
 
 **Limits.** Nothing is judged under customs law and no code is looked up. The

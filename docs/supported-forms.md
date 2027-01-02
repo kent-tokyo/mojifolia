@@ -8,6 +8,8 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 |---|---|---|---|
 | [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Sample documents | Not yet |
 | [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書), without items | `read --invoice` | Sample documents | Not yet |
+| [Tax invoices of Korea, China and Taiwan](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
+| [VAT invoices in English, German and French](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
 | [Commercial invoice](#trade-documents) | `read --trade` | Sample documents | Not yet |
 | [Packing list](#trade-documents) | `read --trade` | Sample documents | Not yet |
 | [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | Not yet |
@@ -36,6 +38,20 @@ corrected: a sum that does not add up is reported next to it.
   invoice at all: other documents give a result with most entries empty.
 
 Details: [forms.md](forms.md#qualified-invoices)
+
+## Tax invoices of other countries
+
+`--tax-invoice` chooses the kind by itself and prints `null` if none fits.
+
+- **Read:** number, date, seller and buyer names where labelled, registration
+  numbers, net amount, tax, total, items.
+- **Checked:** tax rate, sums, total, the total in formal numerals (China,
+  Taiwan) and the check digit of registration numbers (Korea, China, Taiwan,
+  British, German and French VAT numbers).
+- **Not done:** looking up a number or deciding whether an invoice is valid for
+  tax purposes. Other languages than those listed are not read.
+
+Details: [forms.md](forms.md#tax-invoices-of-other-countries)
 
 ## Trade documents
 
@@ -92,7 +108,7 @@ needs no change to the program.
 
 There is no built-in support for:
 
-- tax invoices of other countries
+- invoices of other countries than those above
 - the items of receipts
 - bills of lading, air waybills, certificates of origin and customs permits
 

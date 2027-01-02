@@ -74,6 +74,8 @@ mojifolia read sds.pdf --models models/local-v6.toml --sds
 mojifolia read invoice.pdf --invoice
 # Commercial Invoice、Packing List、輸出入申告書
 mojifolia read shipment.pdf --trade
+# 韓国・中国・台湾・欧州の税務請求書
+mojifolia read invoice.pdf --tax-invoice
 ```
 
 `--lang` には `ja`、`zh-Hans`、`zh-Hant`、`ko`、`auto`(既定)を指定します。入力画像はPNG、JPEG、WebPです。
@@ -89,7 +91,7 @@ mojifolia read shipment.pdf --trade
 全オプションと終了コードは[コマンドの説明(英語)](docs/cli.md)、出力の形式は[JSONの説明(英語)](docs/json.md)にあります。
 [他の出力形式](docs/formats.md)と[Tesseractからの移行](docs/tesseract.md)の説明(英語)もあります。
 
-`--invoice`、`--trade`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。どちらもmainブランチの機能で、0.2.0には含まれません。
+`--invoice`、`--tax-invoice`、`--trade`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。どちらもmainブランチの機能で、0.2.0には含まれません。
 
 ## 対応帳票
 
@@ -97,6 +99,7 @@ mojifolia read shipment.pdf --trade
 |---|---|---|
 | 適格請求書 | `read --invoice` | サンプル書類 |
 | 適格簡易請求書、領収書(明細は未対応) | `read --invoice` | サンプル書類 |
+| 韓国・中国・台湾の税務請求書、英語・ドイツ語・フランス語のVATインボイス | `read --tax-invoice` | サンプル書類 |
 | Commercial Invoice、Packing List(英語の見出し) | `read --trade` | サンプル書類 |
 | 輸出申告書(C-5010) | `read --trade` | 税関の記入例1件 |
 | 輸入(納税)申告書(C-5020) | `read --trade` | サンプル書類、税関の記入例1件 |

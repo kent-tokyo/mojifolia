@@ -1,0 +1,148 @@
+# Chinese fully digital invoices (数电发票) and value added tax invoices.
+[document]
+id = "cn.fapiao"
+title = "发票"
+language = "zh-Hans"
+
+[format]
+currency = "CNY"
+
+[detect]
+keywords = ["增值税", "发票号码", "价税合计", "开票日期", "纳税人识别号", "电子发票"]
+minimum_matches = 2
+
+[[fields]]
+id = "invoice_number"
+labels = ["发票号码"]
+patterns = ["####################", "########"]
+
+[[fields]]
+id = "date"
+labels = ["开票日期"]
+type = "date"
+
+[[fields]]
+id = "buyer_name"
+labels = ["名称"]
+at_start = true
+nth = { nth = 1, of = 2 }
+
+[[fields]]
+id = "seller_name"
+labels = ["名称"]
+at_start = true
+nth = { nth = 2, of = 2 }
+
+[[fields]]
+id = "buyer_id"
+labels = ["统一社会信用代码/纳税人识别号", "纳税人识别号"]
+patterns = ["******************", "***************"]
+nth = { nth = 1, of = 2 }
+check_digit = "cn_credit_code"
+
+[[fields]]
+id = "seller_id"
+labels = ["统一社会信用代码/纳税人识别号", "纳税人识别号"]
+patterns = ["******************", "***************"]
+nth = { nth = 2, of = 2 }
+check_digit = "cn_credit_code"
+
+[[fields]]
+id = "amount"
+labels = ["合计"]
+type = "money"
+at_start = true
+value = 1
+
+[[fields]]
+id = "tax"
+labels = ["合计"]
+type = "money"
+at_start = true
+value = 2
+
+[[fields]]
+id = "total"
+labels = ["(小写)"]
+type = "money"
+required = true
+
+[[fields]]
+id = "total_words"
+labels = ["(大写)"]
+type = "number_words"
+
+[[fields]]
+id = "drawer"
+labels = ["开票人"]
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["合计", "价税合计", "备注"]
+
+[[tables.columns]]
+id = "description"
+labels = ["项目名称", "货物或应税劳务、服务名称"]
+
+[[tables.columns]]
+id = "specification"
+labels = ["规格型号"]
+
+[[tables.columns]]
+id = "unit"
+labels = ["单位"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["数量"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["单价"]
+type = "decimal"
+
+[[tables.columns]]
+id = "amount"
+labels = ["金额"]
+type = "money"
+
+[[tables.columns]]
+id = "rate"
+labels = ["税率"]
+
+[[tables.columns]]
+id = "tax"
+labels = ["税额"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["amount", "tax"]
+
+[[checks]]
+id = "total_in_words"
+equals = "total"
+sum = ["total_words"]
+
+[[tax_checks]]
+id = "item_tax"
+table = "items"
+base = "amount"
+tax = "tax"
+rate = "rate"
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "amount"
+
+[[column_sums]]
+id = "items_tax_sum"
+table = "items"
+column = "tax"
+equals = "tax"

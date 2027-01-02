@@ -42,6 +42,7 @@ mod models;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod sds;
+pub mod tax_invoice;
 pub mod trade;
 
 /// Template-driven extraction of fields, tables and sections.

@@ -1,0 +1,112 @@
+# Taiwanese uniform invoices (統一發票), electronic and triplicate.
+[document]
+id = "tw.uniform_invoice"
+title = "統一發票"
+language = "zh-Hant"
+
+[format]
+currency = "TWD"
+roc_year = true
+
+[detect]
+keywords = ["電子發票", "統一發票", "發票號碼", "營業稅", "統一編號", "隨機碼"]
+minimum_matches = 2
+
+[[fields]]
+id = "invoice_number"
+labels = ["發票號碼"]
+patterns = ["@@########"]
+anywhere = true
+
+[[fields]]
+id = "date"
+labels = ["發票日期", "開立日期", "日期", "中華民國"]
+type = "date"
+anywhere = true
+
+[[fields]]
+id = "seller_id"
+labels = ["賣方統一編號", "賣方"]
+patterns = ["########"]
+check_digit = "tw_business"
+
+[[fields]]
+id = "buyer_id"
+labels = ["買方統一編號", "買方", "統一編號"]
+patterns = ["########"]
+check_digit = "tw_business"
+
+[[fields]]
+id = "sales_amount"
+labels = ["銷售額合計", "銷售額"]
+type = "money"
+
+[[fields]]
+id = "tax"
+labels = ["營業稅"]
+type = "money"
+
+[[fields]]
+id = "total"
+labels = ["總計"]
+type = "money"
+except = ["新臺幣", "新台幣", "大寫"]
+required = true
+
+[[fields]]
+id = "total_words"
+labels = ["新臺幣", "新台幣"]
+type = "number_words"
+
+[[tables]]
+id = "items"
+minimum_columns = 2
+require = "amount"
+end = ["銷售額", "總計", "合計", "營業稅"]
+
+[[tables.columns]]
+id = "description"
+labels = ["品名"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["數量"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["單價"]
+type = "money"
+
+[[tables.columns]]
+id = "amount"
+labels = ["金額"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["sales_amount", "tax"]
+
+[[checks]]
+id = "total_in_words"
+equals = "total"
+sum = ["total_words"]
+
+[[tax_checks]]
+id = "tax_rate"
+base = "sales_amount"
+tax = "tax"
+rates = ["5%", "0%"]
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "sales_amount"

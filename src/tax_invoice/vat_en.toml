@@ -1,0 +1,113 @@
+# VAT invoices written in English, of the United Kingdom or a member of the EU.
+[document]
+id = "vat.en"
+title = "VAT invoice"
+language = "en"
+
+[format]
+day_first = true
+
+[detect]
+keywords = ["invoice", "VAT", "VAT Reg", "VAT No", "total VAT", "tax invoice"]
+minimum_matches = 2
+exclude = ["commercial invoice", "packing list", "Rechnung", "facture"]
+
+[[fields]]
+id = "invoice_number"
+labels = ["Invoice Number", "Invoice No.", "Invoice No", "Invoice #"]
+
+[[fields]]
+id = "date"
+labels = ["Invoice Date", "Date of Issue", "Tax Point", "Date"]
+type = "date"
+
+[[fields]]
+id = "customer"
+labels = ["Bill To", "Invoice To", "Sold To", "Customer"]
+lines = 4
+except = ["VAT"]
+
+[[fields]]
+id = "supplier_vat_id"
+labels = ["VAT Registration Number", "VAT Registration No", "VAT Reg No", "VAT Reg. No", "VAT Number", "VAT No", "VAT ID"]
+except = ["customer", "client"]
+patterns = ["ATU########", "NL#########B##", "IE#######@@", "IE#######@", "FR**#########", "ES*#######*", "@@############", "@@###########", "@@##########", "@@#########", "@@########"]
+check_digit = "vat"
+
+[[fields]]
+id = "customer_vat_id"
+labels = ["Customer VAT Number", "Customer VAT No", "Customer VAT ID", "Client VAT"]
+patterns = ["ATU########", "NL#########B##", "IE#######@@", "IE#######@", "FR**#########", "ES*#######*", "@@############", "@@###########", "@@##########", "@@#########", "@@########"]
+check_digit = "vat"
+
+[[fields]]
+id = "net_total"
+labels = ["Total excl. VAT", "Total ex VAT", "Total excluding VAT", "Net Total", "Subtotal", "Sub Total", "Net Amount"]
+type = "money"
+
+[[fields]]
+id = "vat_total"
+labels = ["Total VAT", "VAT Total", "VAT Amount", "VAT"]
+except = ["reg", "number", "rate", "invoice", "excl", "incl", "ex vat", "ID", "no."]
+type = "money"
+
+[[fields]]
+id = "total"
+labels = ["Total Due", "Amount Due", "Total incl. VAT", "Total inc VAT", "Total including VAT", "Invoice Total", "Grand Total", "Total"]
+except = ["excl", "ex vat", "sub", "total vat", "net"]
+type = "money"
+required = true
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["Subtotal", "Sub Total", "Net Total", "Total", "VAT"]
+
+[[tables.columns]]
+id = "description"
+labels = ["Description", "Item"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["Quantity", "Qty"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["Unit Price", "Price"]
+type = "money"
+
+[[tables.columns]]
+id = "rate"
+labels = ["VAT Rate", "VAT %", "Tax Rate", "VAT"]
+
+[[tables.columns]]
+id = "amount"
+labels = ["Net Amount", "Amount", "Net"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["net_total", "vat_total"]
+
+[[tax_checks]]
+id = "tax_rate"
+base = "net_total"
+tax = "vat_total"
+rates = ["0%", "4%", "5%", "5.5%", "6%", "7%", "8%", "9%", "10%", "12%", "13%", "13.5%", "14%", "17%", "18%", "19%", "20%", "21%", "22%", "23%", "24%", "25%", "25.5%", "27%"]
+mixed = true
+rounded_by = "items"
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "net_total"

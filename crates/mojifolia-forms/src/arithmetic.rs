@@ -69,7 +69,130 @@ fn check(rule: String, fields: Vec<String>, result: Option<(bool, Option<i64>)>)
     check
 }
 
+/// `total` equals the sum of `parts` within `tolerance`, for values with
+/// decimals.
+pub(crate) fn decimal_sum(
+    total: Option<&Value>,
+    parts: &[Option<&Value>],
+    tolerance: i64,
+) -> Option<(bool, Option<i64>)> {
+    let sum = parts
+        .iter()
+        .try_fold(Number(0, 1), |sum, p| sum.plus(Number::of(*p)?))?;
+    let difference = Number::of(total)?.plus(Number(-sum.0, sum.1))?;
+    let within = difference.0.unsigned_abs()
+        <= difference.1.unsigned_abs() * u128::from(tolerance.unsigned_abs());
+    let whole = (difference.1 == 1)
+        .then(|| i64::try_from(difference.0).ok())
+        .flatten();
+    Some((within, whole))
+}
+
+/// Whether `tax` is `rate` of `base`, off by less than `units` of its last
+/// digit. Also gives whether it is above that.
+fn taxed(tax: &Value, base: &Value, rate: (i64, i64), units: usize) -> Option<(bool, bool)> {
+    let scale = match &tax.parsed {
+        Parsed::Money { scale, .. } | Parsed::Decimal { scale, .. } => *scale,
+        _ => 0,
+    };
+    let stated = Number::of(Some(tax))?;
+    let expected = Number::of(Some(base))?.times(Number(i128::from(rate.0), i128::from(rate.1)))?;
+    let difference = stated.plus(Number(-expected.0, expected.1))?;
+    let size = difference.0.unsigned_abs() * 10_u128.checked_pow(scale)?;
+    let within = size < difference.1.unsigned_abs() * units as u128;
+    Some((
+        within,
+        !within && difference.0.signum() == stated.0.signum(),
+    ))
+}
+
 impl Template {
+    fn taxes(&self, out: &Extraction, checks: &mut Vec<Check>) {
+        let table = |id: &str| -> Option<&Table> { out.tables.iter().find(|t| t.id == id) };
+        for rule in &self.tax_checks {
+            let units = rule
+                .rounded_by
+                .as_deref()
+                .and_then(table)
+                .map_or(1, |t| t.rows.len().max(1));
+            let one = |rule_id: String, get: &dyn Fn(&str) -> Option<Value>, prefix: &str| {
+                let result = (|| {
+                    let (tax, base) = (get(&rule.tax)?, get(&rule.base)?);
+                    let stated = rule
+                        .rate
+                        .as_deref()
+                        .and_then(get)
+                        .and_then(|v| crate::rate::rate(&v.raw));
+                    let rates: Vec<(i64, i64)> = match (&rule.rate, stated) {
+                        (_, Some(r)) => vec![r],
+                        (Some(_), None) if rule.rates.is_empty() => return None,
+                        _ => rule
+                            .rates
+                            .iter()
+                            .filter_map(|r| crate::rate::rate(r))
+                            .collect(),
+                    };
+                    let found: Vec<(bool, bool)> = rates
+                        .iter()
+                        .map(|&r| taxed(&tax, &base, r, units))
+                        .collect::<Option<_>>()?;
+                    if found.iter().any(|f| f.0) {
+                        Some((true, None))
+                    } else if rule.mixed && !found.iter().all(|f| f.1) {
+                        None
+                    } else {
+                        Some((false, None))
+                    }
+                })();
+                let fields = vec![
+                    format!("{prefix}{}", rule.tax),
+                    format!("{prefix}{}", rule.base),
+                ];
+                check(rule_id, fields, result)
+            };
+            match &rule.table {
+                Some(id) => {
+                    let rows = table(id).map_or(&[][..], |t| &t.rows);
+                    for (i, row) in rows.iter().enumerate() {
+                        if !row.cells.contains_key(&rule.tax) {
+                            continue;
+                        }
+                        let get = |c: &str| row.cells.get(c).cloned();
+                        checks.push(one(
+                            format!("{}_{}", rule.id, i + 1),
+                            &get,
+                            &format!("{id}."),
+                        ));
+                    }
+                }
+                None => {
+                    let get = |f: &str| out.fields.get(f).cloned();
+                    checks.push(one(rule.id.clone(), &get, ""));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn code_checks(&self, out: &Extraction) -> Vec<Check> {
+        let mut checks = Vec::new();
+        for field in &self.fields {
+            let Some(kind) = field.check_digit else {
+                continue;
+            };
+            let Some(Value {
+                parsed: Parsed::Text(code),
+                ..
+            }) = out.fields.get(&field.id)
+            else {
+                continue;
+            };
+            let result = kind.verify(code).map(|ok| (ok, None));
+            let id = format!("{}_check_digit", field.id);
+            checks.push(check(id, vec![field.id.clone()], result));
+        }
+        checks
+    }
+
     pub(crate) fn more_checks(&self, out: &Extraction) -> Vec<Check> {
         let mut checks = Vec::new();
         let table = |id: &str| -> Option<&Table> { out.tables.iter().find(|t| t.id == id) };
@@ -118,6 +241,7 @@ impl Template {
             let fields = vec![rule.large.clone(), rule.small.clone()];
             checks.push(check(rule.id.clone(), fields, result));
         }
+        self.taxes(out, &mut checks);
         checks
     }
 }

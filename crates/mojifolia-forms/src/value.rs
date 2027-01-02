@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::{narrow, Piece, Rect, ValueType};
+use crate::{narrow, parse_formatted, Format, Piece, Rect, ValueType};
 
 /// What a value means, next to the text it was read from.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -55,6 +55,14 @@ impl Value {
         }
     }
 
+    /// [`Value::from_piece`] for a document with its own way of writing.
+    pub fn from_piece_as(piece: &Piece, raw: &str, kind: ValueType, format: &Format) -> Self {
+        let mut value = Self::from_piece(piece, "", kind);
+        value.raw = raw.trim().to_owned();
+        value.parsed = parse_formatted(raw, kind, format);
+        value
+    }
+
     pub fn amount(&self) -> Option<i64> {
         match self.parsed {
             Parsed::Amount(v) => Some(v),
@@ -72,11 +80,15 @@ pub fn parse_value(raw: &str, kind: ValueType) -> Parsed {
         ValueType::Date => parse_date(raw).map_or(Parsed::Unreadable, Parsed::Date),
         ValueType::Money => parse_money(raw),
         ValueType::Thousands => parse_thousands(raw),
+        ValueType::NumberWords => crate::parse_formatted(raw, kind, &crate::Format::default()),
     }
 }
 
 /// Written currencies, longest first where one contains another.
-const CURRENCIES: [(&str, &str); 17] = [
+const CURRENCIES: [(&str, &str); 20] = [
+    ("NT$", "TWD"),
+    ("원", "KRW"),
+    ("元", "CNY"),
     ("US$", "USD"),
     ("HK$", "HKD"),
     ("S$", "SGD"),
@@ -99,15 +111,39 @@ const CURRENCIES: [(&str, &str); 17] = [
 /// An amount with an optional currency and decimals. A comma must separate
 /// groups of three, so `1.200,50` is unreadable. A bare `$` gives no currency.
 fn parse_money(raw: &str) -> Parsed {
+    parse_money_marked(raw, None)
+}
+
+/// [`parse_money`] where `shared` is the currency of `¥`, `元` and `$`.
+pub(crate) fn parse_money_marked(raw: &str, shared: Option<&str>) -> Parsed {
     let mut s = compact(raw).to_uppercase();
     if s == "-" {
         return Parsed::Blank;
     }
+    // A minus sign may stand before the currency.
+    let mut negative = false;
+    if let Some(rest) = s.strip_prefix(['-', '△', '▲']) {
+        (negative, s) = (true, rest.to_owned());
+    }
     let mut currency = None;
-    for (mark, code) in CURRENCIES {
-        if let Some(rest) = s.strip_prefix(mark).or_else(|| s.strip_suffix(mark)) {
-            (s, currency) = (rest.to_owned(), Some(code.to_owned()));
-            break;
+    let either = |s: &str, mark: &str| {
+        s.strip_prefix(mark)
+            .or_else(|| s.strip_suffix(mark))
+            .map(str::to_owned)
+    };
+    if let Some(shared) = shared {
+        if let Some(rest) = ["¥", "元"].iter().find_map(|m| either(&s, m)) {
+            (s, currency) = (rest, Some(shared.to_owned()));
+        } else if let Some(rest) = s.strip_prefix('$') {
+            (s, currency) = (rest.to_owned(), Some(shared.to_owned()));
+        }
+    }
+    if currency.is_none() {
+        for (mark, code) in CURRENCIES {
+            if let Some(rest) = either(&s, mark) {
+                (s, currency) = (rest, Some(code.to_owned()));
+                break;
+            }
         }
     }
     let s = s.strip_prefix('$').unwrap_or(&s);
@@ -117,7 +153,7 @@ fn parse_money(raw: &str) -> Parsed {
         Parsed::Decimal { digits, scale } if s.ends_with(|c: char| c.is_ascii_digit()) => {
             Parsed::Money {
                 currency,
-                digits,
+                digits: if negative { -digits } else { digits },
                 scale,
             }
         }
@@ -201,7 +237,7 @@ pub fn parse_amount(raw: &str) -> Parsed {
     }
 }
 
-fn parse_decimal(raw: &str) -> Parsed {
+pub(crate) fn parse_decimal(raw: &str) -> Parsed {
     let s = compact(raw);
     if s == "-" {
         return Parsed::Blank;
@@ -290,7 +326,7 @@ fn english_date(raw: &str) -> Option<String> {
     })
 }
 
-fn date(year: u32, month: u32, day: u32) -> Option<String> {
+pub(crate) fn date(year: u32, month: u32, day: u32) -> Option<String> {
     if !(1990..2100).contains(&year) {
         return None;
     }
@@ -349,9 +385,9 @@ fn date_at(s: &str) -> Option<String> {
         2018 if (1..100).contains(&year) => base + year,
         _ => return None,
     };
-    let s = s.strip_prefix(['年', '/', '-', '.'])?;
+    let s = s.strip_prefix(['年', '년', '/', '-', '.'])?;
     let (month, s) = number(s)?;
-    let s = s.strip_prefix(['月', '/', '-', '.'])?;
+    let s = s.strip_prefix(['月', '월', '/', '-', '.'])?;
     let (day, _) = number(s)?;
     date(year, month, day)
 }

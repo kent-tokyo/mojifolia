@@ -108,6 +108,168 @@ The v5 and v6 rows are from 0.1.0, before the reading order change noted under
 Tesseract is used as installed. Preprocessing such as rescaling or binarizing
 the scans was not tried and could improve its results.
 
+## Comparison with other engines
+
+mojifolia 0.2.0 (tag `v0.2.0`), PaddleOCR 3.8.0 (paddlepaddle 3.2.2), oar-ocr
+0.12.1 (ONNX Runtime 1.31.1) and Tesseract 5.3.4, measured on 2027-01-02 on the
+same 4-vCPU Linux container (Intel Xeon, 2.10 GHz). Pages, settings, metrics and
+commands are in [bench/](../bench/README.md); totals and per-page counts are in
+`bench/results/`.
+
+Read these with three limits in mind. mojifolia's developers have looked at
+results on the private pages and the `dev` pages before, while the other engines
+were run as shipped. The table and CAS pages are synthetic and clean. Each
+engine was told the language of each page.
+
+`same` is PaddleOCR with the detection and recognition models of mojifolia v6;
+oar-ocr ran the same ONNX files. `default` is PaddleOCR's own model choice.
+
+### Synthetic text pages (100)
+
+CER without spaces, lower is better:
+
+| | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| mojifolia v6 | 1.60% | 1.80% | 1.22% | 0.22% |
+| mojifolia v5 | 3.97% | 2.16% | 1.48% | 0.22% |
+| Tesseract fast | 2.06% | 3.61% | 2.65% | 9.84% |
+| Tesseract best | 1.87% | 3.76% | 2.86% | 10.01% |
+| PaddleOCR same | 2.10% | 1.86% | 1.17% | 0.35% |
+| PaddleOCR default | 1.91% | **1.44%** | **0.85%** | 0.31% |
+| oar-ocr | 1.99% | 1.86% | 1.38% | 0.31% |
+
+PaddleOCR's default models are better than mojifolia on the two Chinese scripts
+(the 95% interval of the difference excludes zero).
+
+### Public real pages
+
+Downloaded with `bench/fetch-public.py`. `ja` is mostly vertical books of
+1870-1940 (48 pages), `zh-Hans` government documents (17), `ko` public-sector
+documents (59, scored only by whether reviewed sentences are found). The public
+`zh-Hant` pages are one `test` page and 15 `dev` pages, nearly all from one
+vertical book.
+
+Characters found, ignoring order (`ko`: sentences found), higher is better:
+
+| | ja | zh-Hans | zh-Hant dev | ko |
+|---|---|---|---|---|
+| mojifolia v6 | 82.4% | 97.2% | 84.9% | **84.5%** |
+| mojifolia v5 | 63.0% | 96.7% | 82.4% | 84.4% |
+| Tesseract fast | 41.6% | 93.7% | 64.6% | 54.9% |
+| Tesseract best | 52.4% | 93.5% | 68.0% | 56.6% |
+| PaddleOCR same | 82.8% | 97.0% | 84.4% | 78.9% |
+| PaddleOCR default | 82.6% | 97.3% | 83.7% | 77.6% |
+| oar-ocr | 73.8% | 97.1% | 84.8% | 74.8% |
+
+CER without spaces, including reading order:
+
+| | ja | zh-Hans | zh-Hant dev |
+|---|---|---|---|
+| mojifolia v6 | **37.7%** | 3.1% | **16.2%** |
+| mojifolia v5 | 52.7% | 3.6% | 18.8% |
+| Tesseract fast | 71.5% | 7.0% | 37.8% |
+| Tesseract best | 62.2% | 7.1% | 33.5% |
+| PaddleOCR same | 88.3% | 3.3% | 85.9% |
+| PaddleOCR default | 88.6% | **3.0%** | 85.8% |
+| oar-ocr | 87.6% | 3.2% | 85.9% |
+
+On the vertical pages PaddleOCR and oar-ocr find about as many characters as
+mojifolia but return the columns in another order, which is most of their CER.
+On the single `zh-Hant` test page PaddleOCR default (1.9%) is well ahead of
+mojifolia v6 (7.7%).
+
+### Private real pages (150)
+
+The `test` pages of a private set (books, newspapers, forms, reports); the pages
+can not be redistributed, so only totals are given. PaddleOCR default was not
+run on them.
+
+| Characters found | ja (21) | zh-Hans (66) | zh-Hant (22) | ko (41) |
+|---|---|---|---|---|
+| mojifolia v6 | 94.5% | 90.0% | 94.6% | 98.0% |
+| Tesseract fast | 84.8% | 52.8% | 71.9% | 80.4% |
+| Tesseract best | 85.5% | 39.9% | 70.6% | 81.7% |
+| PaddleOCR same | 94.3% | **95.7%** | 93.8% | 97.7% |
+| oar-ocr | 91.1% | 79.4% | 93.7% | 94.6% |
+
+| CER without spaces | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| mojifolia v6 | 43.7% | **32.7%** | **12.6%** | **26.2%** |
+| Tesseract fast | 46.4% | 66.5% | 40.0% | 56.2% |
+| Tesseract best | 45.4% | 75.3% | 40.1% | 56.3% |
+| PaddleOCR same | 72.8% | 49.2% | 23.4% | 43.7% |
+| oar-ocr | 71.7% | 49.9% | 22.9% | 44.2% |
+
+PaddleOCR with the same models finds more of the `zh-Hans` characters.
+
+### Line detection
+
+F1 of lines matched at IoU 0.5 was 1.00 or close for every engine on the
+synthetic pages. On the historical Japanese pages, whose truth is line by line,
+it was low for all: PaddleOCR same 0.47, default 0.45, mojifolia v6 0.37, v5
+0.31, Tesseract 0.17-0.18, oar-ocr 0.12. The CER of the matched lines alone was
+17% for oar-ocr (on far fewer lines), 22% for mojifolia v6, 24-25% for PaddleOCR
+and 52-60% for Tesseract.
+
+### Tables and CAS numbers (48 synthetic pages)
+
+TEDS with cell text (higher is better) and CAS numbers found:
+
+| | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| mojifolia v6 `--tables`, TEDS | **0.99** | **0.98** | **0.99** | **0.98** |
+| PP-StructureV3 (PaddleOCR), TEDS | 0.83 | 0.83 | 0.83 | 0.50 |
+| PP-StructureV3 parts (oar-ocr), TEDS | 0.83 | 0.84 | 0.80 | 0.59 |
+| mojifolia v6, CAS recall | 100% | 100% | 100% | 100% |
+| PaddleOCR same and oar-ocr, CAS recall (no tables) | 100% | 100% | 100% | 100% |
+| PP-StructureV3 (PaddleOCR), CAS recall | 88% | 88% | 92% | 55% |
+| PP-StructureV3 parts (oar-ocr), CAS recall | 93% | 93% | 96% | 69% |
+| Tesseract fast `--psm 3`, CAS recall | 82% | 78% | 61% | 41% |
+
+CAS precision was 100% everywhere: no engine produced a wrong number that passes
+the check digit. The table pages come from `bench/make-sds.py`, which was
+written for this comparison and draws simple grids; real data sheets are harder.
+On them Tesseract with `--psm 6` found about half of the CAS numbers, so the
+better mode is shown.
+
+### Time and memory
+
+Five pages per language. `one process` includes loading the models; `loaded` is
+the time per page in a running process.
+
+| Synthetic pages | one process p50 | peak MB | loaded p50 / p95 | peak MB |
+|---|---|---|---|---|
+| mojifolia v6 | 0.40 s | 203 | 0.37 / 0.54 s | 290 |
+| mojifolia v5 | 0.37 s | 169 | 0.32 / 0.53 s | 232 |
+| oar-ocr | 0.37 s | 322 | **0.23 / 0.28 s** | 353 |
+| Tesseract fast | **0.24 s** | **73** | - | - |
+| Tesseract best | 0.51 s | 132 | - | - |
+| PaddleOCR same | 3.8 s | 787 | 0.33 / 0.64 s | 1155 |
+| PaddleOCR default | 5.3 s | 1198 | 1.0 / 1.6 s | 1845 |
+
+| Public real pages | one process p50 | peak MB | loaded p50 / p95 | peak MB |
+|---|---|---|---|---|
+| mojifolia v6 | 1.9 s | 340 | 2.2 / 4.7 s | 470 |
+| mojifolia v5 | 2.4 s | 313 | 2.1 / 5.8 s | 417 |
+| oar-ocr | **1.3 s** | 455 | **1.1 / 2.1 s** | 528 |
+| Tesseract fast | 2.0 s | **177** | - | - |
+| Tesseract best | 5.1 s | 272 | - | - |
+| PaddleOCR same | 7.3 s | 2325 | 3.6 / 8.0 s | 3228 |
+| PaddleOCR default | 16 s | 4845 | 14 / 25 s | 5632 |
+
+oar-ocr is faster than mojifolia with the models loaded, by about a third on the
+synthetic pages and half on the real ones. Engines ran with their default
+settings, which differ in the detector's input size, so this is not a comparison
+of the inference runtimes alone. PaddleOCR's other backends (ONNX Runtime,
+high-performance inference) were not tried.
+
+### Not measured
+
+- YomiToku: its usage guideline forbids benchmarking aimed at developing
+  competing products.
+- Tables of real documents, and CAS numbers on real data sheets.
+- A GPU, and any preprocessing of the scans.
+
 ## Fixed sample pages
 
 One small page per row, from `tests/fixtures`. This is a regression check, not

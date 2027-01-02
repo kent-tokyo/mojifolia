@@ -1,5 +1,7 @@
 use mojifolia_forms::{Document, Parsed, Piece, Rect, Status};
-use mojifolia_invoice::{check_account, read, AccountStatus, Invoice, Kind, KnownAccount};
+use mojifolia_invoice::{
+    check_account, read, to_jp_pint, AccountStatus, Invoice, Kind, KnownAccount, PintSettings,
+};
 
 /// Rows of `(x, text)`, 30 apart.
 fn document(rows: &[&[(f64, &str)]]) -> Document {
@@ -479,4 +481,135 @@ fn a_name_set_one_character_at_a_time() {
         .collect();
     let invoice = read(&document(&[&[(40.0, "注文書")], &row]));
     assert_eq!(text(&invoice.issuer.name), "見本商事株式会社");
+}
+
+#[test]
+fn a_receipt_is_headed_by_the_shop_and_branch() {
+    let invoice = read(&document(&[
+        &[(40.0, "SAMPLE MART")],
+        &[(40.0, "領収書")],
+        &[(40.0, "見本駅前店")],
+        &[(40.0, "見本商事株式会社")],
+        &[(40.0, "合計"), (300.0, "¥110")],
+    ]));
+    assert_eq!(text(&invoice.issuer.name), "SAMPLE MART 見本駅前店");
+    assert_eq!(text(&invoice.issuer.company), "見本商事株式会社");
+    let review = &invoice.validation.review;
+    assert!(review.contains(&"issuer_not_confirmed".to_owned()));
+}
+
+#[test]
+fn a_total_apart_from_its_label_needs_a_second_place() {
+    let rows: [&[(f64, &str)]; 3] = [
+        &[(40.0, "サンプルマート中央店")],
+        &[(40.0, "合計")],
+        &[(300.0, "¥990")],
+    ];
+    let total = |i: &Invoice| i.total.as_ref().and_then(|v| v.amount());
+    assert_eq!(total(&read(&document(&rows))), None);
+    let mut paid = rows.to_vec();
+    paid.push(&[(40.0, "クレジット"), (300.0, "¥990")]);
+    assert_eq!(total(&read(&document(&paid))), Some(990));
+}
+
+#[test]
+fn a_tax_without_its_rate_takes_the_rate_the_total_shows() {
+    let invoice = read(&document(&[
+        &[(40.0, "サンプルマート中央店")],
+        &[(40.0, "合計"), (300.0, "¥1,100")],
+        &[(40.0, "内消費税等"), (300.0, "¥100")],
+    ]));
+    assert_eq!(invoice.tax_summary[0].rate, 10);
+    assert_eq!(
+        invoice.tax_summary[0].tax.as_ref().and_then(|v| v.amount()),
+        Some(100)
+    );
+}
+
+#[test]
+fn items_without_a_sum_are_to_be_compared() {
+    let invoice = read(&document(&[
+        &[(40.0, "ノート"), (300.0, "¥330")],
+        &[(40.0, "合計"), (300.0, "¥990")],
+    ]));
+    let review = &invoice.validation.review;
+    assert!(review.contains(&"items_not_confirmed".to_owned()));
+}
+
+fn pint_invoice(total: &str) -> Invoice {
+    read(&document(&[
+        &[(300.0, "請求書")],
+        &[
+            (40.0, "サンプル物産株式会社 御中"),
+            (500.0, "請求書番号: INV-002"),
+        ],
+        &[(500.0, "発行日 2027年5月10日")],
+        &[(500.0, "見本商事株式会社")],
+        &[(500.0, "登録番号 T7000012050002")],
+        &[
+            (40.0, "取引日"),
+            (160.0, "品名"),
+            (400.0, "数量"),
+            (500.0, "単価"),
+            (620.0, "金額"),
+        ],
+        &[
+            (40.0, "2027/4/2"),
+            (160.0, "りんご ※"),
+            (410.0, "10"),
+            (500.0, "500"),
+            (620.0, "5,000"),
+        ],
+        &[
+            (40.0, "2027/4/9"),
+            (160.0, "紙 <A4> & 封筒"),
+            (410.0, "5"),
+            (500.0, "2,200"),
+            (620.0, "11,000"),
+        ],
+        &[
+            (160.0, "10%対象"),
+            (400.0, "11,000"),
+            (500.0, "消費税"),
+            (620.0, "1,100"),
+        ],
+        &[
+            (160.0, "8%対象"),
+            (400.0, "5,000"),
+            (500.0, "消費税"),
+            (620.0, "400"),
+        ],
+        &[(40.0, "ご請求金額"), (220.0, total)],
+    ]))
+}
+
+fn endpoints() -> PintSettings {
+    let mut settings = PintSettings::default();
+    settings.seller.endpoint = Some("0221:T7000012050002".into());
+    settings.buyer.endpoint = Some("0188:1234567890123".into());
+    settings
+}
+
+#[test]
+fn an_invoice_is_written_as_jp_pint() {
+    let xml = to_jp_pint(&pint_invoice("¥17,500"), &endpoints()).unwrap();
+    for part in [
+        "<cbc:CustomizationID>urn:peppol:pint:billing-1@jp-1</cbc:CustomizationID>",
+        "<cbc:ID>INV-002</cbc:ID>",
+        "<cbc:StartDate>2027-04-02</cbc:StartDate><cbc:EndDate>2027-04-09</cbc:EndDate>",
+        "<cbc:CompanyID>T7000012050002</cbc:CompanyID>",
+        "<cbc:TaxAmount currencyID=\"JPY\">1500</cbc:TaxAmount>",
+        "<cbc:PayableAmount currencyID=\"JPY\">17500</cbc:PayableAmount>",
+        "&lt;A4&gt; &amp;",
+    ] {
+        assert!(xml.contains(part), "{part}\n{xml}");
+    }
+}
+
+#[test]
+fn jp_pint_is_not_written_from_what_is_missing_or_wrong() {
+    let missing = to_jp_pint(&pint_invoice("¥17,600"), &PintSettings::default()).unwrap_err();
+    for what in ["seller_endpoint", "buyer_endpoint", "total_does_not_match"] {
+        assert!(missing.contains(&what.to_owned()), "{missing:?}");
+    }
 }

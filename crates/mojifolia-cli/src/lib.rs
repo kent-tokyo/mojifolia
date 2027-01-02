@@ -9,10 +9,11 @@ use std::process::ExitCode;
 use mojifolia_core::{Engine, Error, Language, Limits, Options};
 
 mod fetch;
+mod lookup;
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...";
+[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml> | --jp-pint <parties.json>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...\n       mojifolia lookup <registration number> [--day YYYY-MM-DD]";
 
 struct Args {
     image: String,
@@ -46,6 +47,8 @@ enum Extract {
     Form(String),
     TaxInvoice,
     Trade,
+    /// A file with what the invoice does not show.
+    JpPint(String),
 }
 
 struct PdfArgs {
@@ -139,6 +142,7 @@ fn parse() -> Result<Option<Args>, String> {
             Long("invoice") => extract.push(Extract::Invoice),
             Long("tax-invoice") => extract.push(Extract::TaxInvoice),
             Long("trade") => extract.push(Extract::Trade),
+            Long("jp-pint") => extract.push(Extract::JpPint(text(&mut parser)?)),
             Long("form") => extract.push(Extract::Form(text(&mut parser)?)),
             Long("review") => review = true,
             Long("format") => {
@@ -205,11 +209,13 @@ fn parse() -> Result<Option<Args>, String> {
         models.get_or_insert_with(String::new);
     } else if !extract.is_empty() || format == Format::Jsonl {
         return Err(
-            "--sds, --invoice, --tax-invoice, --trade, --form and jsonl belong to 'read'".into(),
+            "--sds, --invoice, --tax-invoice, --trade, --form, --jp-pint and jsonl belong to 'read'".into(),
         );
     }
     if extract.len() > 1 {
-        return Err("choose one of --sds, --invoice, --tax-invoice, --trade and --form".into());
+        return Err(
+            "choose one of --sds, --invoice, --tax-invoice, --trade, --form and --jp-pint".into(),
+        );
     }
     let extract = extract.pop().unwrap_or(Extract::Text);
     let pdf = match command.as_deref() {
@@ -335,6 +341,20 @@ fn fill(path: &str, document: &mojifolia_forms::Document) -> Result<String, Erro
         .map_err(|e| Error::InvalidDocument(e.to_string()))
 }
 
+/// The invoice of a document as JP PINT XML.
+fn jp_pint(path: &str, document: &mojifolia_forms::Document) -> Result<String, Error> {
+    let settings: mojifolia_invoice::PintSettings = serde_json::from_slice(&read(path)?)
+        .map_err(|e| Error::InvalidOptions(format!("{path}: {e}")))?;
+    mojifolia_invoice::to_jp_pint(&mojifolia_invoice::read(document), &settings).map_err(
+        |missing| {
+            Error::InvalidDocument(format!(
+                "no JP PINT invoice was written: {}",
+                missing.join(", ")
+            ))
+        },
+    )
+}
+
 /// The `read` command.
 fn write_document(
     args: &Args,
@@ -378,6 +398,7 @@ fn write_document(
             serde_json::to_string(&read).map_err(|e| Error::InvalidDocument(e.to_string()))?
         }
         (Extract::Form(path), _) => fill(path, &document.form_document())?,
+        (Extract::JpPint(path), _) => jp_pint(path, &document.form_document())?,
     };
     writeln!(std::io::stdout(), "{}", output.trim_end_matches('\n')).map_err(|source| Error::Io {
         path: "<stdout>".into(),
@@ -515,6 +536,9 @@ pub fn main(known: &[(&str, &str)]) -> ExitCode {
         .collect();
     if let Some(("fetch-models", manifests)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
         return fetch_models(manifests, known);
+    }
+    if let Some(("lookup", rest)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
+        return lookup::run(rest);
     }
     match parse() {
         Ok(None) => {

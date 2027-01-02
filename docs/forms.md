@@ -233,10 +233,34 @@ and `tax_in_yen` of each rate is read. With an exchange rate on the page (TTM,
 レート, `1USD=…`) the rule `tax_in_yen_10` checks it within one yen. Check
 differences of such an invoice are in hundredths.
 
+### JP PINT
+
+`to_jp_pint` (`mojifolia read invoice.pdf --jp-pint parties.json`) writes an
+invoice as a Peppol PINT invoice for Japan. The file states what a paper invoice
+does not show; the electronic addresses of both parties are required:
+
+```json
+{
+  "seller": { "endpoint": "0221:T7000012050002" },
+  "buyer": { "endpoint": "0188:1234567890123" }
+}
+```
+
+`seller` and `buyer` also take `name` and `country` (`JP` by default), and the
+top level `number`, `issue_date`, `period_start` and `period_end`, which replace
+what was read. Nothing is written, and the reasons are listed, when something
+required is missing or the items, taxes and total do not add up. Only invoices
+in yen with prices before tax at 10% and 8% are written: not receipts with tax
+included, returns or other currencies. Every unit is `C62` (one), and the tax
+category is `S`. Output from sample invoices passed the two rule sets of JP
+PINT 1.1.3 and the UBL 2.1 schema; it has not been sent through a Peppol
+network.
+
 To look up a registration number, `lookup_url` builds the address of the
 National Tax Agency's Web-API for a day and `registration_on` reads the
-response. Neither sends anything: you need your own application ID and fetch
-the address yourself.
+response. Neither sends anything. The command
+[`mojifolia lookup`](cli.md#mojifolia-lookup) does the request, with your own
+application ID.
 
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
@@ -257,10 +281,17 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 `arithmetic` is `passed` only when the total agrees with other figures (the
 `total` or `change` rule) and no sum failed. `review` lists what to compare with
 the original: `total_not_confirmed`, `tax_10_not_checked`,
-`conflicting_amounts_10` (two figures are stated for a rate) and failed rules
-such as `items_sum_failed`.
+`conflicting_amounts_10` (two figures are stated for a rate),
+`items_not_confirmed` (no sum agrees with the items), `issuer_not_confirmed`
+(a shop's name read from the head of a receipt) and failed rules such as
+`items_sum_failed`.
 Dollars beside yen totals are not read and give `foreign_currency`. An empty list does not mean that every character was
 read right.
+
+On a receipt, `issuer.name` is the shop and branch at its head and
+`issuer.company` the line naming a company. A total set apart from its label is
+taken only when the payment or the change agrees with it. A tax printed without
+its rate gets the rate the total shows.
 
 Returns and discounts stated per rate beside the sales, as on a payment notice,
 are in `returns` and are taken off the total. A document titled 返還請求書 is a
@@ -279,5 +310,6 @@ on sample invoices and receipts
 ([`scripts/make-invoices.py`](../scripts/make-invoices.py),
 [`scripts/make-receipts.py`](../scripts/make-receipts.py) and 10 sample images of
 [Japan OCR Mini Benchmark](https://huggingface.co/datasets/K10124/japan-ocr-mini-benchmark),
-CC BY 4.0) and four receipt examples in National Tax Agency guidance, not on
-photographs of paper receipts.
+CC BY 4.0) and four receipt examples in National Tax Agency guidance. On
+photographed receipts of the public JaWildText set, only a little over half of
+the fields were read right.

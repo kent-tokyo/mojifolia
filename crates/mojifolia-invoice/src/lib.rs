@@ -6,6 +6,7 @@
 mod account;
 mod currency;
 mod number;
+mod pint;
 mod rates;
 mod read;
 mod registry;
@@ -16,6 +17,7 @@ use serde::Serialize;
 
 pub use account::{check_account, Account, AccountStatus, KnownAccount};
 pub use number::{corporate_check_digit_ok, find_registration_number};
+pub use pint::{to_jp_pint, PintParty, PintSettings};
 pub use rates::rate_applies;
 pub use read::read;
 pub use registry::{lookup_url, registration_on};
@@ -38,7 +40,10 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Issuer {
+    /// On a receipt, the shop and branch at its head.
     pub name: Option<Value>,
+    /// The line naming a company, if there is one.
+    pub company: Option<Value>,
     /// `T` and 13 digits, with `raw` as written.
     pub registration_number: Option<Value>,
 }

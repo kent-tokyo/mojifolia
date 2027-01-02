@@ -4,7 +4,7 @@ name: coverage
 # a merge, and on pull requests that change this file.
 on:
   push:
-    branches: [main, claude/project-thread-4rk594]
+    branches: [main]
     paths: [".github/workflows/coverage.yml", "Cargo.toml", "Cargo.lock", "src/**", "crates/mojifolia-core/**", "crates/mojifolia-cli/**", "tests/**", "models/*.toml", "!**.md"]
   pull_request:
     paths: [".github/workflows/coverage.yml"]

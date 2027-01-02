@@ -37,8 +37,9 @@ cargo install mojifolia
 ```
 
 The models are separate. This downloads them (about 70 MB) to `models/` in the
-current directory. It runs the `curl` of your system, and is the only step that
-uses the network.
+current directory. It runs the `curl` of your system. The only other command that
+uses the network is `lookup`, which asks about a registration number when you run
+it with your own application ID.
 
 ```sh
 mojifolia fetch-models models/local-v6.toml

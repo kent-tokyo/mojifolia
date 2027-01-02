@@ -8,6 +8,12 @@ version may contain breaking changes.
 `mojifolia` is now an umbrella crate: the library is in `mojifolia-core` and the
 command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
+### Performance
+
+- The bias and softmax at the end of each recognizer are run in place, one time
+  step at a time. Pages are read about 3% faster on an AVX-512 machine, with the
+  same text.
+
 ### Added
 
 - `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small
@@ -29,8 +35,15 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   `check_account` to compare them with the accounts on file.
 - Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
   and `registration_on` for the registration number Web-API (nothing is sent).
+- `mojifolia lookup` asks the Web-API about one registration number. It sends
+  nothing unless `MOJIFOLIA_NTA_ID` holds your application ID.
+- `to_jp_pint` and `read --jp-pint` write an invoice in yen as a JP PINT XML
+  invoice.
 - Invoices: English total labels, totals written as `JPY`, company names ending
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
+- Receipts: `issuer.name` is the shop and branch and `issuer.company` the
+  company; totals set apart from their label; taxes printed without a rate; and
+  `items_not_confirmed` and `issuer_not_confirmed` in `review`.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
 - `mojifolia_desktop::Backend::matching`, which has a default.
@@ -39,9 +52,15 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
 ### Changed
 
+- `models/local-handwriting.toml` reads Japanese with a recognizer trained further
+  on handwriting-like fonts (`scripts/train-handwriting.py`). Character errors on
+  28 real memos went from 20.7% to 10.5%. Run `fetch-models` again to get it.
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.
+- `mojifolia-desktop` finds text boxes again only if a pixel of the searched
+  region changed: a search after the window moved or changed elsewhere takes
+  about half as long or less.
 - `mojifolia-desktop` on macOS: a search through the accessibility interface
   takes about a fifth of the time in a window with 1,200 controls, and one
   through OCR about two thirds. Texts and coordinates are the same.

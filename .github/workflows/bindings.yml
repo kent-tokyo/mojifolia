@@ -28,7 +28,7 @@ on:
   # A cache saved on the default branch is the only one every pull request can
   # restore.
   push:
-    branches: [claude/project-thread-4rk594]
+    branches: [main]
     paths: *paths
   workflow_dispatch:
 

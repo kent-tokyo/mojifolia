@@ -9,6 +9,16 @@ use crate::{Element, Error, Frame, Hit, Kind, Rect, SearchResult, Source, Status
 
 /// Lines read at a time, so that a search can stop early and keep its deadline.
 const BATCH: usize = 8;
+/// Regions whose boxes are remembered.
+const REGIONS: usize = 8;
+
+/// The boxes of a region of the last picture.
+struct Found {
+    /// Whether they are for their position alone.
+    position: bool,
+    region: Option<[u32; 4]>,
+    boxes: Vec<TextRegion>,
+}
 
 /// The id of a window and where its contents are on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,7 +162,7 @@ pub struct TextFinder {
     started: Instant,
     generation: u64,
     frame: Option<Frame>,
-    boxes: Vec<(Option<[u32; 4]>, Vec<TextRegion>)>,
+    found: Vec<Found>,
     cache: Option<Cached>,
 }
 
@@ -165,7 +175,7 @@ impl TextFinder {
             started: Instant::now(),
             generation: 0,
             frame: None,
-            boxes: Vec::new(),
+            found: Vec::new(),
             cache: None,
         }
     }
@@ -210,7 +220,7 @@ impl TextFinder {
             else {
                 return Ok(());
             };
-            for found in reader.regions(frame, region)? {
+            for found in boxes_of(&mut self.found, reader.as_mut(), frame, region, true)? {
                 let mut hit = self::hit(frame, &found, String::new(), found.score, window.id);
                 hit.captured_at = self.started.elapsed().as_secs_f64();
                 hit.generation = self.generation;
@@ -401,14 +411,7 @@ impl TextFinder {
         else {
             return Ok(Outcome::Searched { timed_out });
         };
-        let boxes = match self.boxes.iter().find(|(r, _)| *r == region) {
-            Some((_, boxes)) => boxes.clone(),
-            None => {
-                let boxes = reader.detect(frame, region)?;
-                self.boxes.push((region, boxes.clone()));
-                boxes
-            }
-        };
+        let boxes = boxes_of(&mut self.found, reader.as_mut(), frame, region, false)?;
         for batch in boxes.chunks(BATCH) {
             if Instant::now() >= deadline {
                 return Ok(Outcome::Searched { timed_out: true });
@@ -442,6 +445,17 @@ impl TextFinder {
         Ok(Outcome::Searched { timed_out })
     }
 
+    /// Forget the boxes of the regions whose pixels differ in the new picture.
+    /// A window that only moved keeps them.
+    fn forget_changed(&mut self, new: &Frame) {
+        let size = (new.width, new.height);
+        let Some(old) = self.frame.as_ref().filter(|f| (f.width, f.height) == size) else {
+            self.found.clear();
+            return;
+        };
+        self.found.retain(|f| same_pixels(old, new, f.region));
+    }
+
     /// Capture the window into `self.frame`. Returns the region in its pixels
     /// (`Some(None)`: all of it; `None`: nothing) and the area of the screen.
     #[allow(clippy::type_complexity)]
@@ -454,8 +468,8 @@ impl TextFinder {
         paint_over(&mut frame, &secrets);
         if self.frame.as_ref() != Some(&frame) {
             self.generation += 1;
-            self.boxes.clear();
             self.cache = None;
+            self.forget_changed(&frame);
         }
         let rect = frame.rect;
         let (width, height) = (frame.width, frame.height);
@@ -485,6 +499,46 @@ impl TextFinder {
             Some(area),
         ))
     }
+}
+
+/// The boxes of a region of the picture, found before if nothing in it changed.
+fn boxes_of(
+    known: &mut Vec<Found>,
+    reader: &mut dyn TextReader,
+    frame: &Frame,
+    region: Option<[u32; 4]>,
+    position: bool,
+) -> Result<Vec<TextRegion>, Error> {
+    if let Some(found) = known
+        .iter()
+        .find(|f| f.position == position && f.region == region)
+    {
+        return Ok(found.boxes.clone());
+    }
+    let boxes = if position {
+        reader.regions(frame, region)?
+    } else {
+        reader.detect(frame, region)?
+    };
+    if known.len() == REGIONS {
+        known.remove(0);
+    }
+    known.push(Found {
+        position,
+        region,
+        boxes: boxes.clone(),
+    });
+    Ok(boxes)
+}
+
+/// Whether two pictures of one size have the same pixels in `region`.
+fn same_pixels(a: &Frame, b: &Frame, region: Option<[u32; 4]>) -> bool {
+    let [left, top, width, height] = region.unwrap_or([0, 0, a.width, a.height]);
+    let (row, from) = (a.width as usize * 3, left as usize * 3);
+    (top as usize..(top + height) as usize).all(|y| {
+        let line = y * row + from..y * row + from + width as usize * 3;
+        a.rgb[line.clone()] == b.rgb[line]
+    })
 }
 
 enum Outcome {

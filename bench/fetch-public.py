@@ -174,9 +174,11 @@ def wikisource(entry, folder):
     data = json.loads(get("https://zh.wikisource.org/w/api.php?" + query))
     text = data["query"]["pages"][0]["revisions"][0]["slots"]["main"]["content"]
     lines = [{"text": x} for x in wikitext_lines(text)]
+    # The image first, so that a refused download leaves no half page behind.
+    time.sleep(20)
+    image = get(entry["image"])
     if write(folder, entry, ".json", page_record(entry, lines), "\n".join(x["text"] for x in lines)):
-        time.sleep(20)
-        (folder / (entry["name"] + ".jpg")).write_bytes(get(entry["image"]))
+        (folder / (entry["name"] + ".jpg")).write_bytes(image)
 
 
 # --- cjk-ocr-benchmark (CC0) --------------------------------------------------

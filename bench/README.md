@@ -38,6 +38,9 @@ symbolic links of the images and their `.json` files). The results separate the
 Traditional Chinese pages are ones that were used for tuning (almost all from
 one book).
 
+A page that fails (Wikimedia often answers 429) is fetched by running the same
+command again.
+
 Sources and terms of the public pages:
 
 | Set | Source | Terms |

@@ -285,6 +285,9 @@ fn take_head(
     if bias.dims.len() != 1 || constants.contains_key(add.input[0].as_str()) {
         return None;
     }
+    // A bias in another form, as in the float16 models of the web package, is
+    // left to RTen.
+    let bias = floats(bias)?;
     let mut output = &add.output[0];
     // `taken` counts the `Add` and the node itself.
     for (taken, node) in (2..).zip(&nodes[1..]) {
@@ -300,7 +303,7 @@ fn take_head(
             "Softmax" => {
                 let axis = attribute(node, "axis").and_then(|a| a.i);
                 return matches!(axis, Some(2 | -1)).then(|| Taken {
-                    op: Own::Head(floats(bias).unwrap_or_default()),
+                    op: Own::Head(bias.clone()),
                     inputs: vec![add.input[0].clone()],
                     output: output.clone(),
                     nodes: taken,

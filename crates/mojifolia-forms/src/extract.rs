@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::item_lines::item_lines;
 use crate::rate::rate_lines;
 use crate::{
     check_equals, narrow, unit_in, Check, Document, Field, Normalized, Parsed, Piece, Position,
@@ -60,6 +61,9 @@ impl Template {
             .iter()
             .filter_map(|t| find_table(t, document))
             .collect();
+        for lines in &self.item_lines {
+            out.tables.push(item_lines(lines, document));
+        }
         out.checks = self
             .checks
             .iter()

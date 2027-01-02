@@ -95,6 +95,19 @@ pub struct Invoice {
     pub items: Vec<Item>,
     pub tax_summary: Vec<TaxLine>,
     pub total: Option<Value>,
+    /// The sum before tax or discounts, as stated.
+    pub subtotal: Option<Value>,
+    /// Money handed over, and the change, on a receipt paid in cash.
+    pub tendered: Option<Value>,
+    pub change: Option<Value>,
+    /// The stated number of items.
+    pub item_count: Option<Value>,
+    /// `cash`, `credit_card`, `debit_card`, `electronic_money`, `code` or
+    /// `voucher`, with the line that says so as `raw`.
+    pub payment_method: Option<Value>,
+    /// `HH:MM`.
+    pub transaction_time: Option<Value>,
+    pub phone: Option<Value>,
     /// Lines naming the account to pay into, as written.
     pub bank_account: Vec<String>,
     pub validation: Validation,

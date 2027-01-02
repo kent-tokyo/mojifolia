@@ -70,7 +70,7 @@ mojifolia read document.pdf --models models/local-v6.toml --lang ja --format jso
 # 安全データシート(SDS)の項目とCAS番号
 mojifolia read sds.pdf --models models/local-v6.toml --sds
 
-# 適格請求書(消費税の検算つき)
+# 適格請求書とレシート(検算つき)
 mojifolia read invoice.pdf --invoice
 # Commercial Invoice、Packing List、輸出入申告書
 mojifolia read shipment.pdf --trade
@@ -96,7 +96,7 @@ mojifolia read shipment.pdf --trade
 | 帳票 | 使い方 | 確認したデータ |
 |---|---|---|
 | 適格請求書 | `read --invoice` | サンプル書類 |
-| 適格簡易請求書、領収書(明細は未対応) | `read --invoice` | サンプル書類 |
+| 適格簡易請求書、領収書、レシート(明細を含む) | `read --invoice` | サンプル書類 |
 | Commercial Invoice、Packing List(英語の見出し) | `read --trade` | サンプル書類 |
 | 輸出申告書(C-5010) | `read --trade` | 税関の記入例1件 |
 | 輸入(納税)申告書(C-5020) | `read --trade` | サンプル書類、税関の記入例1件 |

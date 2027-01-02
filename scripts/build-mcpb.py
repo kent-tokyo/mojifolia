@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Build mojifolia-mcp-<system>.mcpb for the system this runs on: the MCP server,
 the models and the licenses in one file that Claude Desktop installs. On macOS it
-runs on both Apple silicon and Intel. Needs Rust, Node.js and the models from
+runs on both Apple silicon and Intel. Needs Rust and the models from
 scripts/fetch-models.sh, and the two macOS targets on a Mac.
 
     build-mcpb.py [out-dir]        # default: out
 """
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile, tomllib, zipfile
 
-PACKER = "@anthropic-ai/mcpb@2.1.2"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAMES = {"darwin": "macos", "win32": "windows-x64", "linux": "linux-x64"}
 MACS = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
@@ -90,9 +89,10 @@ def main():
             encoding="utf-8")
         (bundle / "THIRD-PARTY.txt").write_text(crate_licenses(), encoding="utf-8")
         file = out / f"mojifolia-mcp-{NAMES[sys.platform]}.mcpb"
-        # Found through PATH because npx is a script on Windows.
-        subprocess.run([shutil.which("npx"), "--yes", PACKER, "pack", bundle, file], check=True,
-                       stdout=subprocess.DEVNULL)
+        # A bundle is a zip file. Python keeps the mode that makes the server executable.
+        with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for path in sorted(p for p in bundle.rglob("*") if p.is_file()):
+                z.write(path, path.relative_to(bundle))
     print(file)
 
 

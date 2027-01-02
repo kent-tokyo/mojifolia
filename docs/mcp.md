@@ -86,7 +86,7 @@ guarantee.
 
 ## Build a bundle
 
-You need Rust 1.94 or later, Python 3.11 or later, Node.js, and `curl`. On a Mac,
+You need Rust 1.94 or later, Python 3.11 or later, and `curl`. On a Mac,
 first run `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 
 ```sh

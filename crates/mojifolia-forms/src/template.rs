@@ -161,6 +161,10 @@ pub struct TableSpec {
     /// A column every row has. A row without a readable value in it continues
     /// the text of the row above, or is not part of the table.
     pub require: Option<String>,
+    /// A column that lets the table go on to a following page that does not
+    /// repeat the heading row. Only rows with a readable value in it are taken
+    /// there.
+    pub continue_with: Option<String>,
 }
 
 fn two() -> usize {

@@ -404,3 +404,13 @@ fn a_changed_account_is_noticed() {
         AccountStatus::UnknownIssuer
     );
 }
+
+#[test]
+fn another_currency_is_flagged() {
+    let invoice = read(&document(&[&[(40.0, "合計金額 $265.10")]]));
+    assert!(invoice
+        .validation
+        .review
+        .contains(&"foreign_currency".to_owned()));
+    assert_ne!(invoice.validation.arithmetic, Status::Passed);
+}

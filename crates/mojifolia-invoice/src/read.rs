@@ -101,8 +101,22 @@ pub fn read(document: &Document) -> Invoice {
         .iter()
         .map(|rate| format!("conflicting_amounts_{rate}"))
         .collect();
+    // Figures in another currency are not read yet; say so.
+    if document.pieces().any(|p| foreign_currency(&p.text)) {
+        invoice.validation.review.push("foreign_currency".into());
+    }
     crate::verify::verify(&mut invoice);
     invoice
+}
+
+/// Whether a piece of text states an amount in a currency other than yen.
+fn foreign_currency(text: &str) -> bool {
+    let text: String = text.chars().map(narrow).collect::<String>().to_uppercase();
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    ['$', '€', '£'].iter().any(|&sign| {
+        text.match_indices(sign)
+            .any(|(at, _)| digit(text[at + sign.len_utf8()..].trim_start().chars().next()))
+    }) || ["USD", "EUR", "GBP"].iter().any(|code| text.contains(code))
 }
 
 fn titled_return(document: &Document) -> bool {

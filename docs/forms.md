@@ -247,7 +247,9 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 `total` or `change` rule) and no sum failed. `review` lists what to compare with
 the original: `total_not_confirmed`, `tax_10_not_checked`,
 `conflicting_amounts_10` (two figures are stated for a rate) and failed rules
-such as `items_sum_failed`. An empty list does not mean that every character was
+such as `items_sum_failed`.
+Amounts in dollars, euros or pounds are not read yet and give
+`foreign_currency`. An empty list does not mean that every character was
 read right.
 
 Returns and discounts stated per rate beside the sales, as on a payment notice,

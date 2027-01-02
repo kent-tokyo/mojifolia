@@ -31,6 +31,9 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   and `registration_on` for the registration number Web-API (nothing is sent).
 - Invoices: English total labels, totals written as `JPY`, company names ending
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
+- Receipts: `issuer.name` is the shop and branch and `issuer.company` the
+  company; totals set apart from their label; taxes printed without a rate; and
+  `items_not_confirmed` and `issuer_not_confirmed` in `review`.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
 - `mojifolia_desktop::Backend::matching`, which has a default.

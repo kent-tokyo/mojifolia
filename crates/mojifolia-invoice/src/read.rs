@@ -19,7 +19,11 @@ fn template() -> &'static Template {
 /// Read an invoice from positioned text. Nothing found is `None`.
 pub fn read(document: &Document) -> Invoice {
     let mut extraction = template().extract(document);
-    let items_table = extraction.tables.pop();
+    // Items under a heading row, otherwise the lines of a receipt.
+    let mut tables = std::mem::take(&mut extraction.tables);
+    tables.retain(|t| !t.rows.is_empty());
+    tables.sort_by_key(|t| t.id != "items");
+    let items_table = tables.into_iter().next();
     let mut take = |id: &str| extraction.fields.remove(id);
     let (invoice_number, mut issue_date, transaction_date, due_date, total) = (
         take("invoice_number"),
@@ -28,9 +32,19 @@ pub fn read(document: &Document) -> Invoice {
         take("due_date"),
         take("total"),
     );
+    let (subtotal, tendered, change, item_count) = (
+        take("subtotal"),
+        take("tendered"),
+        take("change"),
+        take("item_count"),
+    );
     let registration = registration(document);
     let recipient = recipient(document);
-    let issuer_name = issuer_name(document, registration.as_ref(), recipient.as_ref());
+    let mut issuer_name = issuer_name(document, registration.as_ref(), recipient.as_ref());
+    // A receipt starts with the name of the shop, often without a company form.
+    if issuer_name.is_none() && recipient.is_none() {
+        issuer_name = shop_name(document);
+    }
     let items = items_table.as_ref().map_or_else(Vec::new, items);
     // A date standing alone, as on most receipts.
     if issue_date.is_none() && transaction_date.is_none() {
@@ -65,6 +79,13 @@ pub fn read(document: &Document) -> Invoice {
         items,
         tax_summary,
         total,
+        subtotal,
+        tendered,
+        change,
+        item_count,
+        payment_method: payment_method(document),
+        transaction_time: time(document),
+        phone: phone(document),
         bank_account,
         validation: crate::verify::empty(),
     };
@@ -170,6 +191,124 @@ fn first_date(document: &Document, due: Option<&Value>) -> Option<Value> {
         })
 }
 
+/// The first line near the top that can be a name.
+fn shop_name(document: &Document) -> Option<Value> {
+    const NOT_A_NAME: [&str; 14] = [
+        "領収",
+        "レシート",
+        "請求",
+        "明細",
+        "御中",
+        "様",
+        "ありがとう",
+        "TEL",
+        "電話",
+        "登録番号",
+        "No.",
+        "日",
+        "時刻",
+        "番号",
+    ];
+    let piece = document.rows().iter().take(4).find_map(|row| {
+        row.pieces.iter().find(|p| {
+            let text = Normalized::new(&p.text);
+            let letters = text.text.chars().filter(|c| c.is_alphabetic()).count();
+            letters >= 2
+                && !NOT_A_NAME.iter().any(|w| text.contains(w))
+                && parse_date(&p.text).is_none()
+                // "車番 S-083" and the like are not names.
+                && !p.text.chars().any(|c| narrow(c).is_ascii_digit())
+        })
+    })?;
+    Some(Value::from_piece(piece, &piece.text, ValueType::Text))
+}
+
+const PAYMENTS: [(&str, &str); 14] = [
+    ("クレジット", "credit_card"),
+    ("クレカ", "credit_card"),
+    ("デビット", "debit_card"),
+    ("電子マネー", "electronic_money"),
+    ("交通系", "electronic_money"),
+    ("コード決済", "code"),
+    ("QR決済", "code"),
+    ("バーコード決済", "code"),
+    ("PayPay", "code"),
+    ("楽天ペイ", "code"),
+    ("d払い", "code"),
+    ("商品券", "voucher"),
+    ("現金", "cash"),
+    ("お釣り", "cash"),
+];
+
+/// How it was paid, if a line says so.
+fn payment_method(document: &Document) -> Option<Value> {
+    PAYMENTS.iter().find_map(|(word, method)| {
+        document.pieces().find_map(|p| {
+            Normalized::new(&p.text).contains(word).then(|| {
+                let mut value = Value::from_piece(p, &p.text, ValueType::Text);
+                value.parsed = Parsed::Text((*method).to_owned());
+                value
+            })
+        })
+    })
+}
+
+/// `HH:MM` after the date of the sale.
+fn time(document: &Document) -> Option<Value> {
+    document.rows().iter().find_map(|row| {
+        let text: String = row.text().chars().map(narrow).collect();
+        parse_date(&text)?;
+        let text = text.replace('時', ":");
+        let time = text.match_indices(':').find_map(|(at, _)| {
+            let hour: String = text[..at]
+                .chars()
+                .rev()
+                .take_while(char::is_ascii_digit)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let minute: String = text[at + 1..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            let (h, m): (u32, u32) = (hour.parse().ok()?, minute.parse().ok()?);
+            (minute.len() == 2 && h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
+        })?;
+        let piece = row
+            .pieces
+            .iter()
+            .find(|p| p.text.contains([':', '：', '時']))?;
+        let mut value = Value::from_piece(piece, &piece.text, ValueType::Text);
+        value.parsed = Parsed::Text(time);
+        Some(value)
+    })
+}
+
+/// A telephone number of ten or eleven digits starting with 0.
+fn phone(document: &Document) -> Option<Value> {
+    document.rows().iter().find_map(|row| {
+        let text: String = row.text().chars().map(narrow).collect();
+        let upper = text.to_uppercase();
+        let at = ["TEL", "電話"]
+            .iter()
+            .find_map(|w| upper.find(w).map(|at| at + w.len()))?;
+        let number: String = upper[at..]
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit() || " -()".contains(*c))
+            .collect();
+        let digits = number.chars().filter(char::is_ascii_digit).count();
+        if !number.starts_with('0') || !(10..=11).contains(&digits) {
+            return None;
+        }
+        let piece = row.pieces.last()?;
+        let mut value = Value::from_piece(piece, &piece.text, ValueType::Text);
+        value.parsed = Parsed::Text(number.trim().replace(' ', "-"));
+        Some(value)
+    })
+}
+
 /// The percentages written in a text, with the byte offset after each.
 fn percentages(text: &str) -> Vec<(usize, u8)> {
     let mut out = Vec::new();
@@ -269,7 +408,10 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Vec<TaxLine> {
             };
             let mut previous = after;
             // "消費税(10%) 800" names the tax before the rate.
-            let mut names = if lead.contains("消費税") && !lead.contains("対象") {
+            // "外税8% 64" and "内税 8% 47" state a tax; "外税8%対象額" an amount.
+            let of_tax = ["消費税", "外税", "内税"].iter().any(|w| lead.contains(w));
+            let of_amount = lead.contains("対象") || tail.contains("対象");
+            let mut names = if of_tax && !of_amount {
                 Names::Tax
             } else {
                 Names::Amount

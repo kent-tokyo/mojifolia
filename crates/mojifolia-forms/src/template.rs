@@ -149,6 +149,26 @@ pub struct AtLeast {
     pub small: String,
 }
 
+/// Items listed without a heading row, as on receipts: a name and a price in
+/// a row, with an optional count and unit price near it. The result is a table
+/// with `description`, `amount` and, where stated, `quantity`, `unit` and
+/// `unit_price`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ItemLines {
+    pub id: String,
+    /// A row with one of these ends the items.
+    pub end: Vec<String>,
+    /// A row with one of these is not an item.
+    #[serde(default)]
+    pub skip: Vec<String>,
+    /// An item with one of these in its name is taken off.
+    #[serde(default)]
+    pub discount: Vec<String>,
+    /// Units of a count, as in `2コ`.
+    pub units: Vec<String>,
+}
+
 /// Tax lines found around their rate: the base on its left and the tax on its
 /// right. Each tax must be the rate of the base, the base cut to `base_unit`
 /// first and the tax to the yen or to `tax_unit`. The result is a table with
@@ -200,6 +220,8 @@ pub struct Template {
     pub at_least: Vec<AtLeast>,
     #[serde(default)]
     pub rate_lines: Vec<RateLines>,
+    #[serde(default)]
+    pub item_lines: Vec<ItemLines>,
     pub sections: Option<SectionRules>,
 }
 
@@ -260,6 +282,14 @@ impl Template {
             .iter()
             .flat_map(|l| &l.totals)
             .all(|t| field(&t.equals));
+        let words = |l: &[String]| l.iter().any(|w| Normalized::new(w).text.is_empty());
+        if template
+            .item_lines
+            .iter()
+            .any(|l| empty(&l.end) || empty(&l.units) || words(&l.skip) || words(&l.discount))
+        {
+            return Err(Error::Template("item_lines has an empty word".into()));
+        }
         if !(rows && sums && order && totals) {
             return Err(Error::Template("a check names an unknown value".into()));
         }

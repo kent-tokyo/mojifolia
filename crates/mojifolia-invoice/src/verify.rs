@@ -199,6 +199,56 @@ fn total_check(invoice: &Invoice) -> Option<Check> {
     })
 }
 
+/// The sums a receipt states beside its total.
+fn receipt_checks(invoice: &Invoice) -> Vec<Check> {
+    let mut checks = Vec::new();
+    let items: Vec<Term> = invoice
+        .items
+        .iter()
+        .enumerate()
+        .map(|(n, i)| term(format!("items[{n}].amount"), i.amount.as_ref()))
+        .collect();
+    if invoice.subtotal.is_some() && !items.is_empty() {
+        let subtotal = term("subtotal".into(), invoice.subtotal.as_ref());
+        checks.push(check_equals("subtotal", subtotal, &items, 0));
+    }
+    if invoice.tendered.is_some() && invoice.change.is_some() && invoice.total.is_some() {
+        let tendered = term("tendered".into(), invoice.tendered.as_ref());
+        let parts = [
+            term("total".into(), invoice.total.as_ref()),
+            term("change".into(), invoice.change.as_ref()),
+        ];
+        checks.push(check_equals("change", tendered, &parts, 0));
+    }
+    if let Some(Parsed::Decimal { digits, scale: 0 }) =
+        invoice.item_count.as_ref().map(|v| &v.parsed)
+    {
+        let counted: i64 = invoice
+            .items
+            .iter()
+            .filter(|i| i.amount.as_ref().and_then(Value::amount) >= Some(0))
+            .map(|i| match i.quantity.as_ref().map(|q| &q.parsed) {
+                Some(Parsed::Decimal { digits, scale: 0 }) => *digits,
+                _ => 1,
+            })
+            .sum();
+        if counted > 0 {
+            let mut check = Check::new(
+                "item_count",
+                if counted == *digits {
+                    Status::Passed
+                } else {
+                    Status::Failed
+                },
+            );
+            check.difference = Some(digits - counted);
+            check.fields = vec!["item_count".into(), "items".into()];
+            checks.push(check);
+        }
+    }
+    checks
+}
+
 pub(crate) fn verify(invoice: &mut Invoice) {
     let mut checks: Vec<Check> = invoice.tax_summary.iter_mut().map(tax_check).collect();
     // One invoice states all its totals the same way.
@@ -223,6 +273,7 @@ pub(crate) fn verify(invoice: &mut Invoice) {
     );
     checks.extend(item_sums(invoice));
     checks.extend(total_check(invoice));
+    checks.extend(receipt_checks(invoice));
 
     let mut warnings = Vec::new();
     let when = date(invoice.transaction_date.as_ref())
@@ -268,7 +319,8 @@ pub(crate) fn verify(invoice: &mut Invoice) {
     }
     let arithmetic_rules: Vec<&Check> = checks
         .iter()
-        .filter(|c| !c.rule.starts_with("rate_"))
+        // Shops count weighed or bundled goods in their own ways.
+        .filter(|c| !c.rule.starts_with("rate_") && c.rule != "item_count")
         .collect();
     let arithmetic = if arithmetic_rules.iter().any(|c| c.status == Status::Failed) {
         Status::Failed

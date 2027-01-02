@@ -191,3 +191,73 @@ fn nothing_is_invented_for_other_text() {
     assert!(invoice.total.is_none() && invoice.tax_summary.is_empty());
     assert!(invoice.validation.missing_simplified.len() >= 5);
 }
+
+fn amounts(invoice: &Invoice) -> Vec<i64> {
+    invoice
+        .items
+        .iter()
+        .filter_map(|i| i.amount.as_ref()?.amount())
+        .collect()
+}
+
+#[test]
+fn a_receipt_lists_its_items_without_headings() {
+    let invoice = read(&document(&[
+        &[(100.0, "サンプルマート中央店")],
+        &[(100.0, "TEL 000-0000-0000")],
+        &[(100.0, "2026年8月3日 18:38")],
+        &[(40.0, "牛乳※"), (300.0, "¥420")],
+        &[(60.0, "2コ × 単210")],
+        &[(40.0, "3点×@¥100")],
+        &[(40.0, "食パン※"), (300.0, "¥300")],
+        &[(40.0, "値引"), (300.0, "-¥20")],
+        &[(40.0, "洗剤")],
+        &[(60.0, "2個 X 150円"), (300.0, "300円")],
+        &[(40.0, "小計"), (300.0, "¥1,000")],
+        &[(40.0, "合計"), (300.0, "¥1,000")],
+        &[(40.0, "お預り"), (300.0, "¥2,000")],
+        &[(40.0, "お釣り"), (300.0, "¥1,000")],
+        &[(40.0, "お買上点数"), (300.0, "8点")],
+    ]));
+    assert_eq!(amounts(&invoice), [420, 300, -20, 300]);
+    let counts: Vec<_> = invoice
+        .items
+        .iter()
+        .map(|i| match i.quantity.as_ref().map(|q| &q.parsed) {
+            Some(Parsed::Decimal { digits, .. }) => *digits,
+            _ => 1,
+        })
+        .collect();
+    assert_eq!(counts, [2, 3, 1, 2]);
+    assert!(invoice.items[0].reduced);
+    assert_eq!(text(&invoice.issuer.name), "サンプルマート中央店");
+    assert_eq!(text(&invoice.payment_method), "cash");
+    assert_eq!(text(&invoice.transaction_time), "18:38");
+    assert_eq!(text(&invoice.phone), "000-0000-0000");
+    for rule in ["subtotal", "change", "item_1", "item_2", "item_4"] {
+        assert_eq!(status(&invoice, rule), Status::Passed, "{rule}");
+    }
+}
+
+#[test]
+fn a_wrong_change_and_a_missing_item_are_found() {
+    let invoice = read(&document(&[
+        &[(40.0, "ノート"), (300.0, "¥330")],
+        &[(40.0, "小計"), (300.0, "¥660")],
+        &[(40.0, "合計"), (300.0, "¥660")],
+        &[(40.0, "お預り"), (300.0, "¥1,000")],
+        &[(40.0, "お釣り"), (300.0, "¥240")],
+    ]));
+    assert_eq!(status(&invoice, "subtotal"), Status::Failed);
+    assert_eq!(status(&invoice, "change"), Status::Failed);
+}
+
+#[test]
+fn a_slip_number_is_not_a_price() {
+    let invoice = read(&document(&[
+        &[(40.0, "標準洗濯 7kg"), (300.0, "300円")],
+        &[(40.0, "機械"), (200.0, "1234")],
+        &[(40.0, "合計"), (300.0, "300円")],
+    ]));
+    assert_eq!(amounts(&invoice), [300]);
+}

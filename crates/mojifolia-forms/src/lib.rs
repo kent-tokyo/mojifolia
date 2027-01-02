@@ -31,6 +31,7 @@ mod arithmetic;
 mod check;
 mod extract;
 mod input;
+mod item_lines;
 mod rate;
 mod sections;
 mod template;
@@ -42,7 +43,7 @@ pub use extract::{Extraction, Table, TableRow};
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
 pub use template::{
-    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, Position, RateLines, RateTotal,
+    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, ItemLines, Position, RateLines, RateTotal,
     RowProduct, Sum, TableSpec, Template, ValueType,
 };
 pub use text::{narrow, Normalized};

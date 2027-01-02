@@ -15,7 +15,8 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   and the cash flows share. The MCP server returns the latter as `between`.
 - Financial statements: statements of changes in equity
   (`Kind::ChangesInEquity`) and IFRS account names and rules
-  (`Statement::ifrs`), which are less reliable than Japanese GAAP.
+  (`Statement::ifrs`). IFRS is experimental: checks can fail on correct
+  amounts, and the MCP server adds a `warning`.
 - Invoices: returns and discounts stated per rate are read into `returns` and
   taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
   list of what to compare with the original.

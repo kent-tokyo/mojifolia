@@ -106,6 +106,9 @@ struct FinancialStatement {
     columns: Vec<Column>,
     rows: Vec<FinancialRow>,
     checks: Vec<financial::Check>,
+    /// Set for an IFRS statement, whose reading is experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -131,6 +134,9 @@ struct Listing {
     /// There are more than are listed.
     truncated: bool,
 }
+
+const IFRS_WARNING: &str = "IFRS support is experimental: failed checks may be false \
+    alarms, and amounts may be missed. Confirm them against the document.";
 
 const MAX_LISTED: usize = 500;
 
@@ -276,6 +282,7 @@ fn read_financial(document: &Intake, number: Option<usize>) -> Result<String, St
             rows: rows.collect(),
             columns: statement.columns,
             checks,
+            warning: statement.ifrs.then_some(IFRS_WARNING),
         }),
     })
 }
@@ -445,7 +452,7 @@ impl Server {
         into rows of amounts, as JSON, and check its totals. For a report with several statements, \
         `statement` is null: choose from `found` and call again with its `number`. Multiply each \
         `value` by `unit`. An amount that is blank or unreadable has no `value`. Tell the user about \
-        `checks` and `between` that failed: `items` in them are row indexes from 0. For IFRS statements the checks are less reliable.",
+        `checks` and `between` that failed: `items` in them are row indexes from 0. IFRS support is experimental: tell the user any `warning`.",
         annotations(
             title = "Read a financial statement",
             read_only_hint = true,

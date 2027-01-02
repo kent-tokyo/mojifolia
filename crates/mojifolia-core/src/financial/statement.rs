@@ -40,7 +40,8 @@ pub struct Statement {
     pub kind: Option<Kind>,
     /// `true` when the title says 連結, `false` for a title without it.
     pub consolidated: Option<bool>,
-    /// The account names are those of IFRS.
+    /// The account names are those of IFRS. Reading such statements is
+    /// experimental: checks can fail on amounts that are correct.
     pub ifrs: bool,
     /// Multiplier of the first unit note, such as 1000 for 千円.
     pub unit: Option<i64>,

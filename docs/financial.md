@@ -2,7 +2,11 @@
 
 `mojifolia::financial` reads the rows of a balance sheet, income statement,
 cash flow statement or statement of changes in equity and checks their totals,
-under Japanese GAAP and, less reliably, IFRS. It is experimental.
+under Japanese GAAP and IFRS. It is experimental.
+
+**IFRS support is experimental.** On reports not used to build it, many amounts
+were missed and checks failed on correct numbers. See
+[IFRS and changes in equity](#ifrs-and-changes-in-equity).
 
 ```rust
 use mojifolia::financial::{check, read_statement, Status};

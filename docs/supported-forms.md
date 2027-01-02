@@ -90,7 +90,8 @@ There is no command for these yet. Use `mojifolia::financial` in Rust or the
   amounts of known accounts were right with the stored text of the PDF, and 94.0%
   with OCR. The pages were clean renderings, not
   scans. Trial balances were tested on sample pages only.
-- **Not reliable yet:** IFRS statements, where checks can raise false alarms.
+- **Experimental:** IFRS statements. On reports not used to build it, 91.7% of
+  the amounts of known accounts were right and checks raised false alarms.
 - **Not done:** trial balances with the account names in the middle.
 
 Details: [financial.md](financial.md)

@@ -1,0 +1,100 @@
+# German invoices (Rechnungen) of Germany and Austria.
+[document]
+id = "vat.de"
+title = "Rechnung"
+language = "de"
+
+[format]
+decimal_comma = true
+day_first = true
+months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+
+[detect]
+keywords = ["Rechnung", "Rechnungsnummer", "USt-IdNr", "MwSt", "Umsatzsteuer", "Rechnungsdatum"]
+minimum_matches = 2
+
+[[fields]]
+id = "invoice_number"
+labels = ["Rechnungsnummer", "Rechnungs-Nr.", "Rechnung Nr."]
+
+[[fields]]
+id = "date"
+labels = ["Rechnungsdatum", "Datum"]
+type = "date"
+
+[[fields]]
+id = "supplier_vat_id"
+labels = ["USt-IdNr.", "USt-IdNr", "USt-ID", "Umsatzsteuer-Identifikationsnummer", "UID-Nummer", "UID"]
+patterns = ["ATU########", "NL#########B##", "IE#######@@", "IE#######@", "FR**#########", "ES*#######*", "@@############", "@@###########", "@@##########", "@@#########", "@@########"]
+check_digit = "vat"
+
+[[fields]]
+id = "net_total"
+labels = ["Nettobetrag", "Zwischensumme", "Summe netto"]
+type = "money"
+
+[[fields]]
+id = "vat_total"
+labels = ["Umsatzsteuer", "Mehrwertsteuer", "MwSt.", "MwSt", "USt."]
+except = ["idnr", "id-nr", "nummer", "steuersatz", "USt-ID"]
+type = "money"
+
+[[fields]]
+id = "total"
+labels = ["Rechnungsbetrag", "Gesamtbetrag", "Bruttobetrag", "Gesamtsumme"]
+type = "money"
+required = true
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["Nettobetrag", "Zwischensumme", "Summe", "Gesamtbetrag", "Rechnungsbetrag"]
+
+[[tables.columns]]
+id = "description"
+labels = ["Beschreibung", "Bezeichnung", "Leistung", "Artikel"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["Menge", "Anzahl"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["Einzelpreis"]
+type = "money"
+
+[[tables.columns]]
+id = "rate"
+labels = ["MwSt.", "MwSt", "USt."]
+
+[[tables.columns]]
+id = "amount"
+labels = ["Gesamtpreis", "Betrag", "Netto"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["net_total", "vat_total"]
+
+[[tax_checks]]
+id = "tax_rate"
+base = "net_total"
+tax = "vat_total"
+rates = ["0%", "7%", "10%", "13%", "19%", "20%"]
+mixed = true
+rounded_by = "items"
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "net_total"

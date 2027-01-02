@@ -1,0 +1,101 @@
+# French invoices (factures) of France, Belgium and Luxembourg.
+[document]
+id = "vat.fr"
+title = "Facture"
+language = "fr"
+
+[format]
+decimal_comma = true
+day_first = true
+months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+[detect]
+keywords = ["facture", "TVA", "Total HT", "Total TTC", "Montant HT"]
+minimum_matches = 2
+
+[[fields]]
+id = "invoice_number"
+labels = ["Numéro de facture", "Facture n°", "Facture N°", "N° de facture"]
+
+[[fields]]
+id = "date"
+labels = ["Date de facture", "Date d'émission", "Date"]
+type = "date"
+
+[[fields]]
+id = "supplier_vat_id"
+labels = ["TVA intracommunautaire", "N° TVA", "Numéro de TVA", "N° de TVA"]
+except = ["client"]
+patterns = ["ATU########", "NL#########B##", "IE#######@@", "IE#######@", "FR**#########", "ES*#######*", "@@############", "@@###########", "@@##########", "@@#########", "@@########"]
+check_digit = "vat"
+
+[[fields]]
+id = "net_total"
+labels = ["Total HT", "Montant total HT"]
+type = "money"
+
+[[fields]]
+id = "vat_total"
+labels = ["Total TVA", "Montant TVA", "TVA"]
+except = ["intracommunautaire", "n°", "numéro", "taux"]
+type = "money"
+
+[[fields]]
+id = "total"
+labels = ["Total TTC", "Net à payer", "Montant TTC"]
+type = "money"
+required = true
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["Total", "Montant total", "Net à payer", "TVA"]
+
+[[tables.columns]]
+id = "description"
+labels = ["Désignation", "Description"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["Quantité", "Qté"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["Prix unitaire", "P.U."]
+type = "money"
+
+[[tables.columns]]
+id = "rate"
+labels = ["TVA"]
+
+[[tables.columns]]
+id = "amount"
+labels = ["Montant HT", "Total HT", "Montant"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["net_total", "vat_total"]
+
+[[tax_checks]]
+id = "tax_rate"
+base = "net_total"
+tax = "vat_total"
+rates = ["0%", "2.1%", "3%", "5.5%", "6%", "8%", "10%", "12%", "14%", "16%", "17%", "20%", "21%"]
+mixed = true
+rounded_by = "items"
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "net_total"

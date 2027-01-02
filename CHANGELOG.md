@@ -33,6 +33,12 @@ version may contain breaking changes.
 - Experimental `mojifolia::financial`: Japanese account names, amounts and the
   arithmetic checks of financial statements, measured on annual securities
   reports from EDINET. See `docs/financial.md`.
+- `mojifolia::tax_invoice` and `read --tax-invoice`: tax invoices of Korea,
+  China and Taiwan and VAT invoices in English, German and French, with tax,
+  total and registration number checks.
+- `mojifolia-forms`: `[format]`, code patterns and check digits, `nth`,
+  `[[tax_checks]]`, the `number_words` type, and radicals in PDF text read as
+  ideographs. **Breaking** for code that matches `ValueType` exhaustively.
 - `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
   Japanese export (C-5010) and import (C-5020, header only) declarations.
 - `mojifolia-forms`: `money` and `thousands` value types, values of several

@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// A rate as `(numerator, denominator)`: `7.8%`, `22/78` or `FREE`.
-fn rate(text: &str) -> Option<(i64, i64)> {
+pub(crate) fn rate(text: &str) -> Option<(i64, i64)> {
     let s: String = text
         .chars()
         .map(narrow)

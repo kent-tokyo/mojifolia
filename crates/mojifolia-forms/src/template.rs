@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::{Document, Error, Normalized, SectionRules};
+use crate::{CheckDigit, Document, Error, Format, Normalized, SectionRules};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -17,6 +17,8 @@ pub enum ValueType {
     /// A column in thousands, optionally followed by the three digits below
     /// a thousand, as on declaration forms: `2,500 000` is 2500000.
     Thousands,
+    /// An amount in the formal numerals of Chinese.
+    NumberWords,
 }
 
 /// Where the value of a field stands.
@@ -66,6 +68,7 @@ fn one() -> usize {
 pub struct Field {
     pub id: String,
     /// Tried in this order.
+    #[serde(default)]
     pub labels: Vec<String>,
     #[serde(default, rename = "type")]
     pub kind: ValueType,
@@ -76,6 +79,61 @@ pub struct Field {
     /// Rows a text value may span below its label, such as a name and address.
     #[serde(default = "one")]
     pub lines: usize,
+    /// The value is a code of one of these forms, as in
+    /// [`find_code`](crate::find_code).
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Adds the check `<id>_check_digit`.
+    pub check_digit: Option<CheckDigit>,
+    /// The label starts its piece of text.
+    #[serde(default)]
+    pub at_start: bool,
+    /// The label stands `of` times, as for a seller and a buyer, and this is
+    /// the `nth`. Nothing is read when it is found another number of times.
+    pub nth: Option<Nth>,
+    /// Which value to the right of the label, starting at 1.
+    pub value: Option<usize>,
+    /// A label in the heading row of one of the tables is not used, as where
+    /// a column and a field share a name.
+    #[serde(default)]
+    pub outside_tables: bool,
+    /// A label in a piece with one of these words is not used.
+    #[serde(default)]
+    pub except: Vec<String>,
+    /// Without a label, take the first value in the document that has the form
+    /// of `patterns` or of the type.
+    #[serde(default)]
+    pub anywhere: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Nth {
+    pub nth: usize,
+    pub of: usize,
+}
+
+/// The tax is a rate of its base, within one of its last digit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaxCheck {
+    pub id: String,
+    /// Check each row of this table instead of the fields.
+    pub table: Option<String>,
+    pub base: String,
+    pub tax: String,
+    /// The column or field that states the rate, such as `13%`.
+    pub rate: Option<String>,
+    /// Rates of which one has to fit, where none is stated.
+    #[serde(default)]
+    pub rates: Vec<String>,
+    /// The base may be taxed at several rates: a tax that fits no single rate
+    /// is `unknown`, and `failed` only above the highest.
+    #[serde(default)]
+    pub mixed: bool,
+    /// The tax was rounded in every row of this table, so it may be off by
+    /// one per row.
+    pub rounded_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -207,6 +265,8 @@ pub struct Template {
     pub document: Info,
     pub detect: Option<Detect>,
     #[serde(default)]
+    pub format: Format,
+    #[serde(default)]
     pub fields: Vec<Field>,
     #[serde(default)]
     pub tables: Vec<TableSpec>,
@@ -220,6 +280,8 @@ pub struct Template {
     pub at_least: Vec<AtLeast>,
     #[serde(default)]
     pub rate_lines: Vec<RateLines>,
+    #[serde(default)]
+    pub tax_checks: Vec<TaxCheck>,
     #[serde(default)]
     pub item_lines: Vec<ItemLines>,
     pub sections: Option<SectionRules>,
@@ -237,7 +299,15 @@ impl Template {
             }
         }
         let columns = template.tables.iter().flat_map(|t| &t.columns);
-        if template.fields.iter().any(|f| empty(&f.labels))
+        let unlabeled = |f: &Field| {
+            f.anywhere
+                && f.labels.is_empty()
+                && (!f.patterns.is_empty() || f.kind != ValueType::Text)
+        };
+        if template
+            .fields
+            .iter()
+            .any(|f| !unlabeled(f) && empty(&f.labels))
             || columns.into_iter().any(|c| empty(&c.labels))
         {
             return Err(Error::Template("a field or column has no label".into()));
@@ -282,6 +352,17 @@ impl Template {
             .iter()
             .flat_map(|l| &l.totals)
             .all(|t| field(&t.equals));
+        let taxes = template.tax_checks.iter().all(|c| match &c.table {
+            Some(t) => [Some(&c.base), Some(&c.tax), c.rate.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|id| column(t, id)),
+            None => [Some(&c.base), Some(&c.tax), c.rate.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|id| field(id)),
+        } && (c.rate.is_some() || !c.rates.is_empty())
+            && c.rates.iter().all(|r| crate::rate::rate(r).is_some()));
         let words = |l: &[String]| l.iter().any(|w| Normalized::new(w).text.is_empty());
         if template
             .item_lines
@@ -290,7 +371,7 @@ impl Template {
         {
             return Err(Error::Template("item_lines has an empty word".into()));
         }
-        if !(rows && sums && order && totals) {
+        if !(rows && sums && order && totals && taxes) {
             return Err(Error::Template("a check names an unknown value".into()));
         }
         Ok(template)

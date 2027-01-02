@@ -24,6 +24,7 @@
 | `src/source.rs` | Builds a `Page` from recognized lines, without any model |
 | `src/layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
 | `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
+| `src/backend/net.rs`, `conv.rs` | Cuts a model around its slow convolutions and runs those itself |
 | `src/engine.rs` | Runs the steps above |
 | `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
 | `src/pdf.rs`, `src/pdf/` | Text layer, scanned PDF input, stored text |

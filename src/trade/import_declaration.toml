@@ -1,5 +1,6 @@
-# Import declarations, customs form C-5020. Only the header is read: the item
-# and tax block of the form is not a table this engine can follow.
+# Import declarations, customs form C-5020. Item names and codes are not read;
+# the tax lines and totals are. Customs duty, consumption tax and local
+# consumption tax are each cut to 100 yen per declaration.
 [document]
 id = "jp.customs.import_declaration"
 title = "輸入(納税)申告書"
@@ -28,7 +29,7 @@ position = "beside"
 [[fields]]
 id = "shipper"
 labels = ["仕出人住所氏名", "仕出人"]
-lines = 3
+lines = 2
 position = "beside"
 
 [[fields]]
@@ -38,7 +39,7 @@ position = "beside"
 
 [[fields]]
 id = "vessel"
-labels = ["積載船(機)名"]
+labels = ["積載船(機)名", "積載船(機)"]
 position = "beside"
 
 [[fields]]
@@ -66,3 +67,25 @@ position = "beside"
 id = "storage_place"
 labels = ["蔵置場所"]
 position = "beside"
+
+[[fields]]
+id = "consumption_tax_total"
+labels = ["△消費税"]
+type = "amount"
+position = "left"
+
+[[fields]]
+id = "local_tax_total"
+labels = ["△地方消費税", "地方消費税"]
+type = "amount"
+position = "left"
+
+[[rate_lines]]
+id = "taxes"
+base_unit = 1000
+tax_unit = 100
+base_units = [{ rate = "22/78", unit = 100 }]
+totals = [
+  { equals = "consumption_tax_total", rates = ["7.8%", "6.24%"] },
+  { equals = "local_tax_total", rates = ["22/78"] },
+]

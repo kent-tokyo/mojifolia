@@ -7,6 +7,15 @@ version may contain breaking changes.
 
 ### Added
 
+- Import declarations: tax lines and totals are read and checked
+  (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
+  `Position` exhaustively or builds `Template` by hand.
+- The manifest key `band_pixels` of `[detection]` detects a large page in
+  horizontal bands, which bounds the memory of detection.
+- `Engine::detection_parts`, `detect_part`, `read_lines` and `assemble`, so that
+  several engines can share the work on one page.
+- The npm package has `mojifolia-pool.js`, which reads one page on several Web
+  Workers, and a relaxed SIMD build of the module.
 - `scripts/order.py`: reading-order scores (order, continuity) from two texts.
 - `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
@@ -29,6 +38,10 @@ version may contain breaking changes.
 
 - The MCP tool `read_document` returns positions only with `positions`. They made
   a page too long for most assistants.
+- Reading is faster: depthwise and small dense convolutions, which RTen 0.28
+  runs without SIMD or slowly, are computed by mojifolia. On 216 real pages on
+  a 4-core x86 machine the total time fell by 20% with the same text, and peak
+  memory rose by about 10%.
 - The two pages of an opened book set vertically are read one after the other,
   right page first.
 - On dense vertical pages such as newspapers, reading continues with the
@@ -36,9 +49,15 @@ version may contain breaking changes.
 - On dense horizontal pages, drawn rules across most of the page separate
   articles and columns.
 - `IntakePage` has a new field, `stored`, with the positions of stored text.
+- The npm package stores the model weights as float16 and uses `band_pixels`:
+  about 14 MB to download instead of 27 MB, and about 150 MB of memory per
+  worker for most pages instead of 320 MB. A few characters can differ from
+  before.
 
 ### Fixed
 
+- `read` takes the stored text of a PDF page that is drawn by a form XObject.
+  A little text in forms, such as a watermark, is left out as before.
 - Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is
   read correctly by `read`.
 

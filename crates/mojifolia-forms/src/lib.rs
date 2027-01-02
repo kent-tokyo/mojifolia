@@ -32,6 +32,7 @@ mod check;
 mod extract;
 mod filled;
 mod input;
+mod rate;
 mod sections;
 mod template;
 mod text;
@@ -43,8 +44,8 @@ pub use filled::Filled;
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
 pub use template::{
-    AtLeast, Column, ColumnSum, Detect, Field, Position, RowProduct, Sum, TableSpec, Template,
-    ValueType,
+    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, Position, RateLines, RateTotal,
+    RowProduct, Sum, TableSpec, Template, ValueType,
 };
 pub use text::{narrow, Normalized};
 pub use value::{amounts_in, parse_amount, parse_date, parse_value, unit_in, Parsed, Value};

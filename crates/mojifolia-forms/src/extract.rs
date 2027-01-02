@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::rate::rate_lines;
 use crate::{
     check_equals, narrow, unit_in, Check, Document, Field, Normalized, Parsed, Piece, Position,
     Rect, Row, TableSpec, Template, Term, Value, ValueType,
@@ -69,6 +70,9 @@ impl Template {
             })
             .collect();
         out.checks.extend(self.more_checks(&out));
+        for lines in &self.rate_lines {
+            rate_lines(lines, document, &mut out);
+        }
         out
     }
 }
@@ -101,12 +105,29 @@ fn readable(value: Value) -> Option<Value> {
 
 fn find_field(field: &Field, document: &Document) -> Option<Value> {
     let rows = document.rows();
+    // Labels spread over a box are stored or recognized a character at a time.
+    let spread: Vec<Row>;
+    let rows = if field.position == Position::Beside {
+        spread = rows
+            .iter()
+            .map(|r| Row {
+                page: r.page,
+                pieces: merge_spaced(r),
+            })
+            .collect();
+        &spread[..]
+    } else {
+        rows
+    };
     field.labels.iter().find_map(|label| {
         let label = Normalized::new(label).text;
         rows.iter().enumerate().find_map(|(r, row)| {
             row.pieces.iter().enumerate().find_map(|(i, piece)| {
                 let normalized = Normalized::new(&piece.text);
                 let at = find_label(&piece.text, &normalized, &label)?;
+                if field.position == Position::Left {
+                    return left_of(field, rows, piece);
+                }
                 if field.position == Position::Beside {
                     // A label of a printed form starts its box, not a sentence.
                     if at > 0 {
@@ -167,6 +188,30 @@ fn find_label(text: &str, normalized: &Normalized, label: &str) -> Option<usize>
     })
 }
 
+/// The nearest value to the left of a label, level with it.
+fn left_of(field: &Field, rows: &[Row], label: &Piece) -> Option<Value> {
+    let height = label.rect.height();
+    rows.iter()
+        .flat_map(|row| &row.pieces)
+        .filter(|p| {
+            p.page == label.page
+                && p.rect.right <= label.rect.left + 0.5 * height
+                && label.rect.left - p.rect.right <= 16.0 * height
+                && (p.rect.center_y() - label.rect.center_y()).abs() <= height
+        })
+        .filter_map(|p| {
+            // Some Japanese fonts store the yen sign as a backslash.
+            let text = match p.text.trim().strip_prefix('\\') {
+                Some(rest) => format!("¥{rest}"),
+                None => p.text.clone(),
+            };
+            let value = Value::from_piece(p, &text, field.kind);
+            Some((p.rect.right, readable(value)?))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, value)| value)
+}
+
 /// The value to the right of a label, its middle near that of the label.
 fn beside(field: &Field, rows: &[Row], label: &Piece, rest: &str) -> Option<Value> {
     if let Some(value) = readable(Value::from_piece(label, rest, field.kind)) {
@@ -182,7 +227,7 @@ fn beside(field: &Field, rows: &[Row], label: &Piece, rest: &str) -> Option<Valu
         .filter(|p| {
             p.page == label.page
                 && p.rect.left >= label.rect.right - 0.5 * height
-                && p.rect.left <= label.rect.right + 8.0 * height
+                && p.rect.left <= label.rect.right + 16.0 * height
                 && (p.rect.center_y() - middle).abs() <= slack * height.max(p.rect.height())
         })
         .collect();
@@ -192,8 +237,10 @@ fn beside(field: &Field, rows: &[Row], label: &Piece, rest: &str) -> Option<Valu
             .iter()
             .find_map(|p| readable(Value::from_piece(p, &p.text, field.kind)));
     }
-    found.sort_by(|a, b| a.rect.top.total_cmp(&b.rect.top));
+    let off = |p: &Piece| (p.rect.center_y() - middle).abs();
+    found.sort_by(|a, b| off(a).total_cmp(&off(b)));
     found.truncate(field.lines);
+    found.sort_by(|a, b| a.rect.top.total_cmp(&b.rect.top));
     let texts: Vec<&str> = found.iter().map(|p| p.text.trim()).collect();
     joined(found.first()?, texts.join("\n"))
 }
@@ -328,7 +375,7 @@ fn merge_spaced(row: &Row) -> Vec<Piece> {
             {
                 last.text.push_str(piece.text.trim());
                 last.rect.right = piece.rect.right;
-                open = false;
+                open = true;
             }
             _ => {
                 open = single(piece);

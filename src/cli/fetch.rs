@@ -13,7 +13,11 @@ use toml::{Table, Value};
 pub const USAGE: &str = "usage: mojifolia fetch-models <manifest.toml>...";
 
 /// Written to the given path when it does not exist, by file name.
-const MANIFESTS: [(&str, &str); 4] = [
+const MANIFESTS: [(&str, &str); 5] = [
+    (
+        "local-v6-accurate.toml",
+        include_str!("../../models/local-v6-accurate.toml"),
+    ),
     (
         "local-detect.toml",
         include_str!("../../models/local-detect.toml"),

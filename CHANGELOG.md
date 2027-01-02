@@ -11,8 +11,14 @@ version may contain breaking changes.
   It replaces `scripts/fetch-models.sh` and needs neither Python nor a shell. The
   manifest key `dict_source` names a dictionary that is a file of its own.
 - A test that the library, the desktop search, the bindings and the browser package
-  depend on no crate
-  that builds or links C, C++ or assembly code.
+  depend on no crate that builds or links C, C++ or assembly code.
+- `models/local-v6-accurate.toml`: the larger PP-OCRv6 models, which find
+  more text at about five times the time.
+- `local-v6.toml` detects a low-resolution page with small text a second time,
+  enlarged (`small_text` in the manifest).
+- Japanese and Chinese lines keep ordinary digits, letters and `%` where the
+  recognizer read their wide forms by a hair, and Traditional Chinese keeps the
+  usual form of a character.
 - `mojifolia-desktop`: a Rust crate and command that finds a text in the window
   of a Windows or macOS application, through the accessibility interface and
   else through OCR. In Python, `mojifolia.TextFinder`. Experimental; not run on

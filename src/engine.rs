@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rayon::prelude::*;
 
-use crate::backend::{incomplete, merge, Detector, Orienter, Reading, Recognizer, RgbImage};
+use crate::backend::{incomplete, merge, Detector, Forms, Orienter, Reading, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
 use crate::models::{Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
@@ -137,6 +137,15 @@ impl Options {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+}
+
+/// The character forms to prefer in the text of a language.
+fn forms(language: Language) -> Forms {
+    match language {
+        Language::Ja => Forms::Japanese,
+        Language::ZhHant => Forms::Traditional,
+        _ => Forms::Any,
     }
 }
 
@@ -673,8 +682,7 @@ impl Engine {
             };
             let read = |slot: &Slot| {
                 let r = slot.get()?;
-                let japanese = options.language == Language::Ja;
-                let reading = r.read(image, &reading_quad, max_width, japanese)?;
+                let reading = r.read(image, &reading_quad, max_width, forms(options.language))?;
                 Ok::<_, Error>((reading, r.id().to_owned()))
             };
             let mut line = match read(primary) {
@@ -1085,7 +1093,7 @@ impl Engine {
             image,
             &quad,
             Limits::default().max_line_width,
-            language == Language::Ja,
+            forms(language),
         )?;
         let mut output = [LineOutput {
             line: RecognizedLine::text(quad, reading.text),

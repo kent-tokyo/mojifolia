@@ -12,6 +12,10 @@ use crate::{Error, Point, Quad, Transform};
 /// Input sides must be a multiple of the network stride.
 const STRIDE: usize = 32;
 const MIN_BOX_SIDE: f64 = 3.0;
+/// A page with small text is enlarged by at most this factor, and not at all
+/// if the factor would be close to one.
+const MAX_ENLARGE: f64 = 2.0;
+const MIN_ENLARGE: f64 = 1.25;
 /// Rows of the detector input that neighboring bands share on each side of a
 /// cut. Text lines up to this height are read whole.
 const BAND_OVERLAP: usize = 96;
@@ -41,22 +45,29 @@ impl Detector {
         &self.spec
     }
 
-    /// `max_side` replaces the one of the manifest.
+    /// `max_side` replaces the one of the manifest. Only with the one of the
+    /// manifest is a page with small text enlarged.
     pub fn detect(
         &self,
         image: RgbImage,
         max_boxes: usize,
         max_side: Option<u32>,
     ) -> Result<Detection, Error> {
-        let (width, height) = self.input_size(image, max_side);
-        let found = match self.band_list(image, width, height) {
-            Some(bands) => match self.detect_bands(image, width, height, &bands)? {
-                Some(found) => found,
-                None => self.run_band(image, width, height, 0, height)?,
-            },
-            None => self.run_band(image, width, height, 0, height)?,
-        };
-        let resize = self.resize(image, max_side);
+        let (mut width, mut height) = self.input_size(image, max_side);
+        let mut found = self.find(image, width, height)?;
+        if let Some(limit) = self.spec.small_text.filter(|_| max_side.is_none()) {
+            let long = image.width.max(image.height) as f64;
+            let scale = (self.spec.max_side as f64 / long).min(MAX_ENLARGE);
+            let small = median_height(&found).is_some_and(|h| h < f64::from(limit));
+            if scale >= MIN_ENLARGE && small {
+                (width, height) = rounded(image, scale);
+                found = self.find(image, width, height)?;
+            }
+        }
+        let resize = Transform::scale(
+            width as f64 / image.width as f64,
+            height as f64 / image.height as f64,
+        );
         let back = inverse(resize)?;
         let found = found
             .into_iter()
@@ -82,9 +93,21 @@ impl Detector {
     fn input_size(&self, image: RgbImage, max_side: Option<u32>) -> (usize, usize) {
         let max_side = max_side.map_or(self.spec.max_side, |m| m as usize);
         let scale = (max_side as f64 / image.width.max(image.height) as f64).min(1.0);
-        let round =
-            |v: usize| ((v as f64 * scale / STRIDE as f64).round() as usize * STRIDE).max(STRIDE);
-        (round(image.width), round(image.height))
+        rounded(image, scale)
+    }
+
+    fn find(
+        &self,
+        image: RgbImage,
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<(Quad, f32)>, Error> {
+        if let Some(bands) = self.band_list(image, width, height) {
+            if let Some(found) = self.detect_bands(image, width, height, &bands)? {
+                return Ok(found);
+            }
+        }
+        self.run_band(image, width, height, 0, height)
     }
 
     /// Maps original image coordinates to detector input coordinates.
@@ -219,6 +242,23 @@ impl Detector {
         }
         Ok(Some(found))
     }
+}
+
+/// The image scaled, with both sides multiples of the network stride.
+fn rounded(image: RgbImage, scale: f64) -> (usize, usize) {
+    let round =
+        |v: usize| ((v as f64 * scale / STRIDE as f64).round() as usize * STRIDE).max(STRIDE);
+    (round(image.width), round(image.height))
+}
+
+/// Median of the short sides of the boxes: the height of a line of text.
+fn median_height(boxes: &[(Quad, f32)]) -> Option<f64> {
+    let mut heights: Vec<f64> = boxes
+        .iter()
+        .map(|(q, _)| q.width().min(q.height()))
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    heights.get(heights.len() / 2).copied()
 }
 
 fn inverse(resize: Transform) -> Result<Transform, Error> {

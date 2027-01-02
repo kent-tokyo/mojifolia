@@ -6,17 +6,17 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 
 | Document | Use | Tested on | In a release |
 |---|---|---|---|
-| [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Invented documents | Not yet |
-| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書), without items | `read --invoice` | Invented documents | Not yet |
-| [Commercial invoice](#trade-documents) | `read --trade` | Invented documents | Not yet |
-| [Packing list](#trade-documents) | `read --trade` | Invented documents | Not yet |
+| [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Sample documents | Not yet |
+| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書), without items | `read --invoice` | Sample documents | Not yet |
+| [Commercial invoice](#trade-documents) | `read --trade` | Sample documents | Not yet |
+| [Packing list](#trade-documents) | `read --trade` | Sample documents | Not yet |
 | [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | Not yet |
-| [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Invented documents, one official example | Not yet |
-| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library | 16 real annual reports, invented pages | Not yet |
+| [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Sample documents, one official example | Not yet |
+| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library | 16 real annual reports, sample pages | Not yet |
 | [Safety data sheet](#safety-data-sheets) (SDS) | `read --sds` | 41 real sheets | 0.2.0 |
 | [Your own form](#other-forms) | `read --form` | - | Not yet |
 
-"Not yet" means that it is on the default branch only. "Invented documents" are
+"Not yet" means that it is on the default branch only. "Sample documents" are
 drawn by a script and much easier than real ones, so try your own documents
 before you rely on a result.
 
@@ -66,7 +66,7 @@ There is no command for these yet. Use `mojifolia::financial` in Rust.
 - **Checked:** the relations between the main totals, and debit against credit.
 - **Measured:** 94.0% of the amounts of known accounts were right in eight
   annual reports held out from development. The pages were clean renderings, not
-  scans. Trial balances were tested on invented pages only.
+  scans. Trial balances were tested on sample pages only.
 - **Not done:** IFRS statements, statements of changes in equity, and trial
   balances with the account names in the middle.
 

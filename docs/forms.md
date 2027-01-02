@@ -142,7 +142,7 @@ found by their rates, so a rate that is not recognized leaves its line out, and
 the totals then do not pass. A value without a
 label, such as a seller printed at the top, is not found. In stored PDF text,
 columns set close together can come out as one piece, which leaves a quantity
-in the description. Measured on invented documents
+in the description. Measured on sample documents
 ([`scripts/make-trade-forms.py`](../scripts/make-trade-forms.py)) and the
 customs examples of the two declarations, not on real ones.
 
@@ -170,5 +170,5 @@ purposes. Registration numbers are not looked up (`registration` is always
 `not_checked`); a warning asks to compare a number whose digits are not a
 corporate number, which is also normal for sole proprietors. Items are read only
 from tables with a heading row, so receipts give none. It has been measured only
-on invented invoices ([`scripts/make-invoices.py`](../scripts/make-invoices.py)),
+on sample invoices ([`scripts/make-invoices.py`](../scripts/make-invoices.py)),
 not on real ones.

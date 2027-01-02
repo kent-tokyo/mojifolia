@@ -71,6 +71,8 @@ mojifolia read sds.pdf --models models/local-v6.toml --sds
 
 # 適格請求書(消費税の検算つき)
 mojifolia read invoice.pdf --invoice
+# Commercial Invoice、Packing List、輸出入申告書
+mojifolia read shipment.pdf --trade
 ```
 
 `--lang` には `ja`、`zh-Hans`、`zh-Hant`、`ko`、`auto`(既定)を指定します。入力画像はPNG、JPEG、WebPです。
@@ -86,7 +88,7 @@ mojifolia read invoice.pdf --invoice
 全オプションと終了コードは[コマンドの説明(英語)](docs/cli.md)、出力の形式は[JSONの説明(英語)](docs/json.md)にあります。
 [他の出力形式](docs/formats.md)と[Tesseractからの移行](docs/tesseract.md)の説明(英語)もあります。
 
-`--invoice`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。どちらもmainブランチの機能で、0.2.0には含まれません。
+`--invoice`、`--trade`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。どちらもmainブランチの機能で、0.2.0には含まれません。
 
 ## ライブラリ
 

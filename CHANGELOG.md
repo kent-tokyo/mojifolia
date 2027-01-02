@@ -7,12 +7,26 @@ version may contain breaking changes.
 
 ### Added
 
+- The manifest key `band_pixels` of `[detection]` detects a large page in
+  horizontal bands, which bounds the memory of detection.
+- `Engine::detection_parts`, `detect_part`, `read_lines` and `assemble`, so that
+  several engines can share the work on one page.
+- The npm package has `mojifolia-pool.js`, which reads one page on several Web
+  Workers, and a relaxed SIMD build of the module.
 - `scripts/order.py`: reading-order scores (order, continuity) from two texts.
 - `mojifolia::forms` (crate `mojifolia-forms`): document kinds described in
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
 - `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
 - `Page::form_document` and `Intake::form_document`.
+- `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
+  Japanese export (C-5010) and import (C-5020, header only) declarations.
+- `mojifolia-forms`: `money` and `thousands` value types, values of several
+  rows (`lines`) and beside a label (`position = "beside"`), `require` for
+  table rows, `row_products`, `column_sums` and `at_least` checks, and English
+  dates. Labels in Latin letters no longer match inside a longer word.
+  **Breaking** for code that matches `Parsed`, `ValueType` or `Position`
+  exhaustively or builds `Field`, `TableSpec` or `Template` by hand.
 
 ### Changed
 
@@ -27,6 +41,10 @@ version may contain breaking changes.
 - On dense horizontal pages, drawn rules across most of the page separate
   articles and columns.
 - `IntakePage` has a new field, `stored`, with the positions of stored text.
+- The npm package stores the model weights as float16 and uses `band_pixels`:
+  about 14 MB to download instead of 27 MB, and about 150 MB of memory per
+  worker for most pages instead of 320 MB. A few characters can differ from
+  before.
 
 ### Fixed
 

@@ -27,6 +27,7 @@
 //! # Ok::<(), mojifolia_forms::Error>(())
 //! ```
 
+mod arithmetic;
 mod check;
 mod extract;
 mod input;
@@ -39,7 +40,10 @@ pub use check::{check_equals, Check, Status, Suggestion, Term};
 pub use extract::{Extraction, Table, TableRow};
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
-pub use template::{Column, Detect, Field, Position, Sum, TableSpec, Template, ValueType};
+pub use template::{
+    AtLeast, Column, ColumnSum, Detect, Field, Position, RowProduct, Sum, TableSpec, Template,
+    ValueType,
+};
 pub use text::{narrow, Normalized};
 pub use value::{amounts_in, parse_amount, parse_date, parse_value, unit_in, Parsed, Value};
 

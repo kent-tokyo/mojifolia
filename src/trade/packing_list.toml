@@ -1,0 +1,104 @@
+# Packing lists (包装明細書).
+[document]
+id = "trade.packing_list"
+title = "Packing List"
+language = "en"
+
+[detect]
+keywords = ["packing list", "gross weight", "net weight", "g.w.", "n.w.", "measurement"]
+minimum_matches = 2
+exclude = ["輸入(納税)申告書", "輸出申告書"]
+
+[[fields]]
+id = "number"
+labels = ["Packing List No.", "Packing List No", "P/L No.", "P/L No", "Invoice No.", "Invoice No"]
+
+[[fields]]
+id = "date"
+labels = ["Date of Issue", "Date"]
+type = "date"
+
+[[fields]]
+id = "shipper"
+labels = ["Shipper/Exporter", "Shipper", "Seller", "Exporter"]
+lines = 4
+
+[[fields]]
+id = "consignee"
+labels = ["Consignee", "Buyer", "Importer"]
+lines = 4
+
+[[fields]]
+id = "total_packages"
+labels = ["Total Packages", "Total Cartons", "Total No. of Packages"]
+type = "decimal"
+
+[[fields]]
+id = "total_net_weight"
+labels = ["Total Net Weight", "Total N.W."]
+type = "decimal"
+
+[[fields]]
+id = "total_gross_weight"
+labels = ["Total Gross Weight", "Total G.W."]
+type = "decimal"
+
+[[fields]]
+id = "total_measurement"
+labels = ["Total Measurement", "Total Volume"]
+type = "decimal"
+
+[[fields]]
+id = "marks"
+labels = ["Shipping Marks", "Case Mark", "Marks"]
+lines = 5
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+end = ["Total", "Grand Total", "Shipping Mark", "Marks"]
+
+[[tables.columns]]
+id = "package"
+labels = ["Carton No.", "Case No.", "C/No.", "Package No."]
+
+[[tables.columns]]
+id = "description"
+labels = ["Description of Goods", "Description", "Commodity"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["Quantity", "Qty"]
+type = "decimal"
+
+[[tables.columns]]
+id = "net_weight"
+labels = ["Net Weight", "N.W."]
+type = "decimal"
+
+[[tables.columns]]
+id = "gross_weight"
+labels = ["Gross Weight", "G.W."]
+type = "decimal"
+
+[[tables.columns]]
+id = "measurement"
+labels = ["Measurement", "M3"]
+type = "decimal"
+
+[[column_sums]]
+id = "total_net_weight"
+table = "items"
+column = "net_weight"
+equals = "total_net_weight"
+
+[[column_sums]]
+id = "total_gross_weight"
+table = "items"
+column = "gross_weight"
+equals = "total_gross_weight"
+
+[[at_least]]
+id = "gross_not_below_net"
+large = "total_gross_weight"
+small = "total_net_weight"

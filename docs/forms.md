@@ -110,6 +110,38 @@ A check has a `rule`, a `status` (`passed`, `failed`, or `unknown` when
 something needed is missing), the `difference`, the `fields` involved and, if
 another reading of one line would make it pass, a `suggestion`.
 
+## Trade documents
+
+`--trade` picks one of four built-in templates
+([`src/trade/`](../src/trade)): commercial invoices, packing lists, export
+declarations (customs form C-5010) and import declarations (C-5020). It prints
+the template, fields, item table and checks, or `null`.
+
+```sh
+mojifolia read invoice.pdf --trade
+```
+
+Templates also have these keys:
+
+| Key | Meaning |
+|---|---|
+| `type = "money"` | Currency and decimals, such as `US$1,200.50` |
+| `type = "thousands"` | A 千円 column: `2,500 000` is 2500000 |
+| `lines = 4` | A text value of several rows under its label |
+| `position = "beside"` | Right of the label, a little above or below it |
+| `require = "column"` | Rows without it continue the text above, or are dropped |
+| `[[row_products]]` | `equals` is the product of two `factors` in each row |
+| `[[column_sums]]` | A field is the sum of a column |
+| `[[at_least]]` | Field `large` is not below field `small` |
+
+**Limits.** Nothing is judged under customs law and no code is looked up. The
+item and tax block of the import declaration is not read. A value without a
+label, such as a seller printed at the top, is not found. In stored PDF text,
+columns set close together can come out as one piece, which leaves a quantity
+in the description. Measured on invented documents
+([`scripts/make-trade-forms.py`](../scripts/make-trade-forms.py)) and the
+customs example of the export declaration, not on real ones.
+
 ## Qualified invoices
 
 `--invoice` gives the kind (`jp_qualified_invoice`, or

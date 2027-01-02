@@ -12,6 +12,11 @@ pub enum ValueType {
     Amount,
     Decimal,
     Date,
+    /// A number with an optional currency, such as `US$1,200.50`.
+    Money,
+    /// A column in thousands, optionally followed by the three digits below
+    /// a thousand, as on declaration forms: `2,500 000` is 2500000.
+    Thousands,
 }
 
 /// Where the value of a field stands.
@@ -23,6 +28,9 @@ pub enum Position {
     Any,
     Right,
     Below,
+    /// To the right of the label, also a little above or below it, as on
+    /// printed forms whose labels stand beside a box.
+    Beside,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -63,6 +71,9 @@ pub struct Field {
     pub position: Position,
     #[serde(default)]
     pub required: bool,
+    /// Rows a text value may span below its label, such as a name and address.
+    #[serde(default = "one")]
+    pub lines: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,6 +98,9 @@ pub struct TableSpec {
     /// A row that starts with one of these ends the table.
     #[serde(default)]
     pub end: Vec<String>,
+    /// A column every row has. A row without a readable value in it continues
+    /// the text of the row above, or is not part of the table.
+    pub require: Option<String>,
 }
 
 fn two() -> usize {
@@ -104,6 +118,35 @@ pub struct Sum {
     pub tolerance: i64,
 }
 
+/// In every row of `table`, `equals` is the product of the two `factors`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowProduct {
+    pub id: String,
+    pub table: String,
+    pub equals: String,
+    pub factors: [String; 2],
+}
+
+/// The field `equals` is the sum of a table column.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnSum {
+    pub id: String,
+    pub table: String,
+    pub column: String,
+    pub equals: String,
+}
+
+/// The number of field `large` is not below that of field `small`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AtLeast {
+    pub id: String,
+    pub large: String,
+    pub small: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {
@@ -115,6 +158,12 @@ pub struct Template {
     pub tables: Vec<TableSpec>,
     #[serde(default)]
     pub checks: Vec<Sum>,
+    #[serde(default)]
+    pub row_products: Vec<RowProduct>,
+    #[serde(default)]
+    pub column_sums: Vec<ColumnSum>,
+    #[serde(default)]
+    pub at_least: Vec<AtLeast>,
     pub sections: Option<SectionRules>,
 }
 
@@ -143,6 +192,35 @@ impl Template {
                     check.id
                 )));
             }
+        }
+        let field = |id: &str| template.fields.iter().any(|f| f.id == id);
+        let column = |table: &str, id: &str| {
+            template
+                .tables
+                .iter()
+                .any(|t| t.id == table && t.columns.iter().any(|c| c.id == id))
+        };
+        if template.tables.iter().any(|t| {
+            t.require
+                .as_ref()
+                .is_some_and(|r| t.columns.iter().all(|c| &c.id != r))
+        }) {
+            return Err(Error::Template("require names an unknown column".into()));
+        }
+        let rows = template
+            .row_products
+            .iter()
+            .all(|c| column(&c.table, &c.equals) && c.factors.iter().all(|f| column(&c.table, f)));
+        let sums = template
+            .column_sums
+            .iter()
+            .all(|c| column(&c.table, &c.column) && field(&c.equals));
+        let order = template
+            .at_least
+            .iter()
+            .all(|c| field(&c.large) && field(&c.small));
+        if !(rows && sums && order) {
+            return Err(Error::Template("a check names an unknown value".into()));
         }
         Ok(template)
     }

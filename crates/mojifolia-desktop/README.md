@@ -73,8 +73,9 @@ if result["status"] == "ok":
   were within about 4 points of the text, and their centres about 1 point off.
   External displays have not been checked.
 - Time on that Mac, p95: less than 1 ms for a repeated search, 1 to 17 ms for a
-  small window through the accessibility interface (24 to 74 ms the first time),
-  260 ms with about 1,200 controls, 195 ms for the OCR of 640×360 pixels with
-  two lines and 304 ms for 640×360 points with seven lines. The first search
-  after the start takes 0.4 to 0.6 s.
+  small window through the accessibility interface (24 to 74 ms the first time)
+  and about 50 ms with 1,200 controls. Reading a part of a window of 1000×732
+  points takes about 165 ms for 640×360 pixels with two lines and 290 ms for
+  640×360 points with seven lines, of which macOS needs about 46 ms to take the
+  picture. The first search after the start takes 0.4 to 0.6 s.
 - The Windows side is tested in CI against a window with standard controls.

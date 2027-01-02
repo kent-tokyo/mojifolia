@@ -3,6 +3,21 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Changed
+
+- `mojifolia-desktop` on macOS: a search through the accessibility interface
+  takes about a fifth of the time in a window with 1,200 controls, and one
+  through OCR about two thirds. Texts and coordinates are the same.
+- On Macs with Apple silicon, recognition uses efficiency cores beside the
+  performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
+  gives the former number.
+
+### Added
+
+- `mojifolia_desktop::Backend::matching`, which has a default.
+
 ## 0.3.0 - 2027-01-02
 
 ### Added

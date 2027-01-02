@@ -9,6 +9,21 @@ use crate::{Element, Error, Frame, Hit, Kind, Rect, SearchResult, Source, Status
 
 /// Lines read at a time, so that a search can stop early and keep its deadline.
 const BATCH: usize = 8;
+/// Regions whose boxes are remembered.
+const REGIONS: usize = 8;
+
+/// `[left, top, right, bottom]` in pixels of a picture.
+type Edges = [u32; 4];
+
+/// The boxes of a region of the last picture.
+struct Found {
+    /// Whether they are for their position alone.
+    position: bool,
+    region: Option<[u32; 4]>,
+    boxes: Vec<TextRegion>,
+    /// What changed in the region since they were found.
+    dirty: Option<Edges>,
+}
 
 /// The id of a window and where its contents are on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,7 +167,7 @@ pub struct TextFinder {
     started: Instant,
     generation: u64,
     frame: Option<Frame>,
-    boxes: Vec<(Option<[u32; 4]>, Vec<TextRegion>)>,
+    found: Vec<Found>,
     cache: Option<Cached>,
 }
 
@@ -165,7 +180,7 @@ impl TextFinder {
             started: Instant::now(),
             generation: 0,
             frame: None,
-            boxes: Vec::new(),
+            found: Vec::new(),
             cache: None,
         }
     }
@@ -210,7 +225,7 @@ impl TextFinder {
             else {
                 return Ok(());
             };
-            for found in reader.regions(frame, region)? {
+            for found in boxes_of(&mut self.found, reader.as_mut(), frame, region, true)? {
                 let mut hit = self::hit(frame, &found, String::new(), found.score, window.id);
                 hit.captured_at = self.started.elapsed().as_secs_f64();
                 hit.generation = self.generation;
@@ -401,14 +416,7 @@ impl TextFinder {
         else {
             return Ok(Outcome::Searched { timed_out });
         };
-        let boxes = match self.boxes.iter().find(|(r, _)| *r == region) {
-            Some((_, boxes)) => boxes.clone(),
-            None => {
-                let boxes = reader.detect(frame, region)?;
-                self.boxes.push((region, boxes.clone()));
-                boxes
-            }
-        };
+        let boxes = boxes_of(&mut self.found, reader.as_mut(), frame, region, false)?;
         for batch in boxes.chunks(BATCH) {
             if Instant::now() >= deadline {
                 return Ok(Outcome::Searched { timed_out: true });
@@ -442,6 +450,25 @@ impl TextFinder {
         Ok(Outcome::Searched { timed_out })
     }
 
+    /// Note where the remembered boxes are out of date in the new picture. A
+    /// window that only moved keeps them.
+    fn mark(&mut self, new: &Frame) {
+        let size = (new.width, new.height);
+        let Some(old) = self.frame.as_ref().filter(|f| (f.width, f.height) == size) else {
+            self.found.clear();
+            return;
+        };
+        let Some(change) = changed(old, new) else {
+            return;
+        };
+        for found in &mut self.found {
+            let region = edges(found.region, new);
+            if let Some(change) = overlap(region, change) {
+                found.dirty = Some(found.dirty.map_or(change, |d| union(d, change)));
+            }
+        }
+    }
+
     /// Capture the window into `self.frame`. Returns the region in its pixels
     /// (`Some(None)`: all of it; `None`: nothing) and the area of the screen.
     #[allow(clippy::type_complexity)]
@@ -454,8 +481,8 @@ impl TextFinder {
         paint_over(&mut frame, &secrets);
         if self.frame.as_ref() != Some(&frame) {
             self.generation += 1;
-            self.boxes.clear();
             self.cache = None;
+            self.mark(&frame);
         }
         let rect = frame.rect;
         let (width, height) = (frame.width, frame.height);
@@ -485,6 +512,87 @@ impl TextFinder {
             Some(area),
         ))
     }
+}
+
+/// The boxes of a region of the picture, found before if nothing in it changed.
+fn boxes_of(
+    known: &mut Vec<Found>,
+    reader: &mut dyn TextReader,
+    frame: &Frame,
+    region: Option<[u32; 4]>,
+    position: bool,
+) -> Result<Vec<TextRegion>, Error> {
+    let at = known
+        .iter()
+        .position(|f| f.position == position && f.region == region);
+    if let Some(found) = at.map(|i| &known[i]).filter(|f| f.dirty.is_none()) {
+        return Ok(found.boxes.clone());
+    }
+    let boxes = if position {
+        reader.regions(frame, region)?
+    } else {
+        reader.detect(frame, region)?
+    };
+    if let Some(i) = at {
+        known.remove(i);
+    } else if known.len() == REGIONS {
+        known.remove(0);
+    }
+    known.push(Found {
+        position,
+        region,
+        boxes: boxes.clone(),
+        dirty: None,
+    });
+    Ok(boxes)
+}
+
+fn edges(region: Option<[u32; 4]>, frame: &Frame) -> Edges {
+    match region {
+        Some([left, top, width, height]) => [left, top, left + width, top + height],
+        None => [0, 0, frame.width, frame.height],
+    }
+}
+
+fn overlap(a: Edges, b: Edges) -> Option<Edges> {
+    let (left, top) = (a[0].max(b[0]), a[1].max(b[1]));
+    let (right, bottom) = (a[2].min(b[2]), a[3].min(b[3]));
+    (right > left && bottom > top).then_some([left, top, right, bottom])
+}
+
+fn union(a: Edges, b: Edges) -> Edges {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
+/// Around every pixel that differs between two pictures of one size.
+fn changed(a: &Frame, b: &Frame) -> Option<Edges> {
+    let row = a.width as usize * 3;
+    if row == 0 {
+        return None;
+    }
+    let mut out: Option<Edges> = None;
+    let rows = a.rgb.chunks_exact(row).zip(b.rgb.chunks_exact(row));
+    for (y, (a, b)) in rows.enumerate() {
+        if a == b {
+            continue;
+        }
+        let differs = |(a, b): (&u8, &u8)| a != b;
+        let first = a.iter().zip(b).position(differs).unwrap_or(0);
+        let last = a.iter().zip(b).rposition(differs).unwrap_or(row - 1);
+        let line = [
+            (first / 3) as u32,
+            y as u32,
+            (last / 3) as u32 + 1,
+            y as u32 + 1,
+        ];
+        out = Some(out.map_or(line, |o| union(o, line)));
+    }
+    out
 }
 
 enum Outcome {

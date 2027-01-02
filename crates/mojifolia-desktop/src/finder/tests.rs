@@ -411,3 +411,30 @@ fn the_finder_wants_the_texts_of_any_query() {
     let results = finder.find_many(&["保存", "開く"], &search()).unwrap();
     assert_eq!((results[0].hits.len(), results[1].hits.len()), (1, 0));
 }
+
+#[test]
+fn boxes_are_kept_while_their_region_is_unchanged() {
+    let state = State {
+        lines: vec![(10.0, 10.0, "保存")],
+        ..State::default()
+    };
+    let (mut finder, state) = setup(state, AREA);
+    finder.ttl = Duration::ZERO;
+    let search = Search {
+        mode: Mode::Ocr,
+        roi: Some(Rect::new(0.0, 0.0, 400.0, 300.0)),
+        ..search()
+    };
+    let first = finder.find("保存", &search).unwrap();
+    // A pixel outside the region, and the window somewhere else.
+    let last = state.lock().unwrap().frame.len() - 1;
+    state.lock().unwrap().frame[last] ^= 1;
+    let outside = finder.find("保存", &search).unwrap();
+    assert_eq!(state.lock().unwrap().detections, 1);
+    assert_eq!(outside.hits[0].rect, first.hits[0].rect);
+    assert_ne!(outside.hits[0].generation, first.hits[0].generation);
+    // A pixel inside it.
+    state.lock().unwrap().frame[0] ^= 1;
+    finder.find("保存", &search).unwrap();
+    assert_eq!(state.lock().unwrap().detections, 2);
+}

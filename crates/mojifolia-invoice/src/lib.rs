@@ -4,9 +4,11 @@
 //! for tax purposes, and it does not look up registration numbers.
 
 mod account;
+mod currency;
 mod number;
 mod rates;
 mod read;
+mod registry;
 mod verify;
 
 use mojifolia_forms::{Check, Value};
@@ -16,6 +18,7 @@ pub use account::{check_account, Account, AccountStatus, KnownAccount};
 pub use number::{corporate_check_digit_ok, find_registration_number};
 pub use rates::rate_applies;
 pub use read::read;
+pub use registry::{lookup_url, registration_on};
 
 /// The template of the fields and the item table.
 pub const TEMPLATE: &str = include_str!("invoice.toml");
@@ -61,6 +64,8 @@ pub struct TaxLine {
     /// Total of the sales at this rate.
     pub amount: Option<Value>,
     pub tax: Option<Value>,
+    /// The tax converted to yen, on an invoice in another currency.
+    pub tax_in_yen: Option<Value>,
     /// Whether `amount` includes the tax, if the invoice says so or the
     /// arithmetic shows it.
     pub tax_included: Option<bool>,
@@ -71,6 +76,12 @@ pub struct TaxLine {
 pub enum Registration {
     /// Not looked up at the National Tax Agency.
     NotChecked,
+    /// Registered on the day asked for.
+    Registered,
+    /// Listed, but not registered on that day.
+    NotRegistered,
+    /// Not in the response.
+    NotFound,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -96,6 +107,9 @@ pub struct Validation {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Invoice {
     pub document_type: Kind,
+    /// ISO 4217 code of the amounts when they are not in yen. They are then
+    /// `money` values with decimals.
+    pub currency: Option<String>,
     pub invoice_number: Option<Value>,
     pub issue_date: Option<Value>,
     pub transaction_date: Option<Value>,

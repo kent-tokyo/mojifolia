@@ -406,11 +406,42 @@ fn a_changed_account_is_noticed() {
 }
 
 #[test]
-fn another_currency_is_flagged() {
+fn a_dollar_total_alone_is_not_confirmed() {
     let invoice = read(&document(&[&[(40.0, "合計金額 $265.10")]]));
-    assert!(invoice
-        .validation
-        .review
-        .contains(&"foreign_currency".to_owned()));
+    assert_eq!(invoice.currency.as_deref(), Some("USD"));
     assert_ne!(invoice.validation.arithmetic, Status::Passed);
+}
+
+#[test]
+fn a_dollar_invoice_with_its_tax_in_yen() {
+    let invoice = read(&document(&[
+        &[
+            (40.0, "品名"),
+            (400.0, "数量"),
+            (500.0, "単価"),
+            (620.0, "金額"),
+        ],
+        &[
+            (40.0, "利用料"),
+            (410.0, "2"),
+            (500.0, "$120.50"),
+            (620.0, "$241.00"),
+        ],
+        &[(40.0, "10%対象 $241.00 消費税 $24.10")],
+        &[(40.0, "消費税額(円換算) ¥3,615 (1USD=150.00円)")],
+        &[(40.0, "合計金額"), (620.0, "$265.10")],
+    ]));
+    assert_eq!(invoice.currency.as_deref(), Some("USD"));
+    assert_eq!(invoice.items.len(), 1);
+    let line = &invoice.tax_summary[0];
+    assert!(line.tax_in_yen.is_some());
+    for rule in ["tax_10", "item_1", "items_sum", "total", "tax_in_yen_10"] {
+        assert_eq!(status(&invoice, rule), Status::Passed, "{rule}");
+    }
+    assert_eq!(invoice.validation.arithmetic, Status::Passed);
+    assert!(
+        invoice.validation.review.is_empty(),
+        "{:?}",
+        invoice.validation.review
+    );
 }

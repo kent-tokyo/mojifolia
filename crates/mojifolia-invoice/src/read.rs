@@ -7,6 +7,7 @@ use mojifolia_forms::{
     ValueType,
 };
 
+use crate::currency::{exchange_rate, minor, money_in, written_currency};
 use crate::{find_registration_number, rates::known_rate, Invoice, Issuer, Item, Kind, TaxLine};
 
 fn template() -> &'static Template {
@@ -16,9 +17,29 @@ fn template() -> &'static Template {
     })
 }
 
+/// The template with the amounts read as money with decimals.
+fn money_template() -> &'static Template {
+    static TEMPLATE: OnceLock<Template> = OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let source = crate::TEMPLATE.replace("type = \"amount\"", "type = \"money\"");
+        Template::from_toml(&source).expect("the built-in template is tested")
+    })
+}
+
 /// Read an invoice from positioned text. Nothing found is `None`.
 pub fn read(document: &Document) -> Invoice {
     let mut extraction = template().extract(document);
+    // Another currency only when no total can be read as yen: a yen invoice
+    // may well mention dollars.
+    let currency = written_currency(document).filter(|_| {
+        !extraction
+            .fields
+            .get("total")
+            .is_some_and(|t| t.amount().is_some())
+    });
+    if currency.is_some() {
+        extraction = money_template().extract(document);
+    }
     // Items under a heading row, otherwise the lines of a receipt.
     let mut tables = std::mem::take(&mut extraction.tables);
     tables.retain(|t| !t.rows.is_empty());
@@ -54,7 +75,7 @@ pub fn read(document: &Document) -> Invoice {
         sales: tax_summary,
         returns,
         conflicts,
-    } = tax_summary(document, items_table.as_ref());
+    } = tax_summary(document, items_table.as_ref(), currency);
     let bank_account = document
         .rows()
         .iter()
@@ -73,6 +94,7 @@ pub fn read(document: &Document) -> Invoice {
         } else {
             Kind::Simplified
         },
+        currency: currency.map(str::to_owned),
         invoice_number,
         issue_date,
         transaction_date,
@@ -101,22 +123,61 @@ pub fn read(document: &Document) -> Invoice {
         .iter()
         .map(|rate| format!("conflicting_amounts_{rate}"))
         .collect();
-    // Figures in another currency are not read yet; say so.
-    if document.pieces().any(|p| foreign_currency(&p.text)) {
+    // Another currency beside yen totals is not read; say so.
+    if currency.is_none() && written_currency(document).is_some() {
         invoice.validation.review.push("foreign_currency".into());
     }
-    crate::verify::verify(&mut invoice);
+    if currency.is_some() {
+        let mut copy = crate::currency::in_hundredths(&invoice);
+        crate::verify::verify(&mut copy);
+        // Differences are in hundredths.
+        invoice.validation = copy.validation;
+        for (line, checked) in invoice.tax_summary.iter_mut().zip(copy.tax_summary) {
+            line.tax_included = checked.tax_included;
+        }
+        for (line, checked) in invoice.returns.iter_mut().zip(copy.returns) {
+            line.tax_included = checked.tax_included;
+        }
+        add_yen_checks(&mut invoice, document);
+    } else {
+        crate::verify::verify(&mut invoice);
+    }
     invoice
 }
 
-/// Whether a piece of text states an amount in a currency other than yen.
-fn foreign_currency(text: &str) -> bool {
-    let text: String = text.chars().map(narrow).collect::<String>().to_uppercase();
-    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-    ['$', '€', '£'].iter().any(|&sign| {
-        text.match_indices(sign)
-            .any(|(at, _)| digit(text[at + sign.len_utf8()..].trim_start().chars().next()))
-    }) || ["USD", "EUR", "GBP"].iter().any(|code| text.contains(code))
+/// The tax in yen must be stated on a qualified invoice in another currency.
+fn add_yen_checks(invoice: &mut Invoice, document: &Document) {
+    let checks = crate::currency::yen_checks(invoice, exchange_rate(document));
+    let validation = &mut invoice.validation;
+    for check in &checks {
+        match check.status {
+            mojifolia_forms::Status::Passed => {}
+            mojifolia_forms::Status::Failed => {
+                validation.arithmetic = mojifolia_forms::Status::Failed;
+                validation.review.push(format!("{}_failed", check.rule));
+            }
+            mojifolia_forms::Status::Unknown => {
+                validation
+                    .review
+                    .push(format!("{}_not_checked", check.rule));
+            }
+        }
+    }
+    validation.checks.extend(checks);
+    let lines = invoice.tax_summary.iter().chain(&invoice.returns);
+    let stated = lines
+        .filter(|l| l.rate != 0)
+        .all(|l| l.tax_in_yen.is_some());
+    if !stated || invoice.tax_summary.is_empty() {
+        invoice
+            .validation
+            .missing_qualified
+            .push("tax_in_yen".into());
+        invoice
+            .validation
+            .missing_simplified
+            .push("tax_in_yen".into());
+    }
 }
 
 fn titled_return(document: &Document) -> bool {
@@ -383,7 +444,7 @@ fn items(table: &Table) -> Vec<Item> {
             }
             let (description, amount) = (cell("description"), cell("amount"));
             // A note or a continuation line is not an item.
-            amount.as_ref()?.amount()?;
+            minor(amount.as_ref()?)?;
             let reduced = row.cells.values().any(|v| marked(&v.raw));
             let rate = row
                 .cells
@@ -419,11 +480,24 @@ struct Summary {
     conflicts: Vec<u8>,
 }
 
-fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
+fn tax_summary(document: &Document, items: Option<&Table>, currency: Option<&str>) -> Summary {
+    // Figures of money, and whether they are yen beside another currency.
+    let figures = |text: &str| -> Vec<(usize, Parsed, bool)> {
+        match currency {
+            Some(code) => money_in(text, code)
+                .into_iter()
+                .map(|f| (f.at, f.parsed, f.yen))
+                .collect(),
+            None => amounts_in(text)
+                .into_iter()
+                .map(|(at, v)| (at, Parsed::Amount(v), false))
+                .collect(),
+        }
+    };
     let item_rows: Vec<(u32, f64)> = items.map_or_else(Vec::new, |t| {
         t.rows
             .iter()
-            .filter(|r| r.cells.get("amount").and_then(Value::amount).is_some())
+            .filter(|r| r.cells.get("amount").and_then(minor).is_some())
             .map(|r| (r.page, r.top))
             .collect()
     });
@@ -446,8 +520,8 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
         let rates = percentages(&text);
         // "消費税 ¥74" under "10%対象 ¥745".
         if let (Some((back, index)), true) = (above, rates.is_empty()) {
-            let mut amounts = amounts_in(&text).into_iter();
-            if let (true, Some((at, value)), None) = (
+            let mut amounts = figures(&text).into_iter().filter(|f| !f.2);
+            if let (true, Some((at, value, _)), None) = (
                 Normalized::new(&text).contains("消費税"),
                 amounts.next(),
                 amounts.next(),
@@ -455,13 +529,26 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
                 if let Some(piece) = ends.iter().position(|&e| at < e) {
                     let piece = &row.pieces[piece];
                     let mut read = Value::from_piece(piece, &piece.text, ValueType::Text);
-                    read.parsed = Parsed::Amount(value);
+                    read.parsed = value;
                     let lines = if back {
                         &mut out.returns
                     } else {
                         &mut out.sales
                     };
                     lines[index].tax.get_or_insert(read);
+                }
+            }
+        }
+        // "消費税額(円換算) ¥3,615" beside a single rate.
+        if currency.is_some() && rates.is_empty() && Normalized::new(&text).contains("消費税") {
+            if let [line] = out.sales.as_mut_slice() {
+                if let Some((at, value, _)) = figures(&text).into_iter().find(|f| f.2) {
+                    if let Some(piece) = ends.iter().position(|&e| at < e) {
+                        let piece = &row.pieces[piece];
+                        let mut read = Value::from_piece(piece, &piece.text, ValueType::Text);
+                        read.parsed = value;
+                        line.tax_in_yen.get_or_insert(read);
+                    }
                 }
             }
         }
@@ -490,7 +577,8 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
                 Names::Amount
             };
             let mut found: Vec<(Names, Value)> = Vec::new();
-            for (at, value) in amounts_in(&text[after..until]) {
+            let mut yen = None;
+            for (at, value, is_yen) in figures(&text[after..until]) {
                 let at = after + at;
                 let label = Normalized::new(&text[previous..at]);
                 if label.contains("消費税") || label.contains("税額") || label.contains("内税")
@@ -502,7 +590,11 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
                 };
                 let piece = &row.pieces[piece];
                 let mut read = Value::from_piece(piece, &piece.text, ValueType::Text);
-                read.parsed = Parsed::Amount(value);
+                read.parsed = value;
+                if is_yen {
+                    yen.get_or_insert(read);
+                    continue;
+                }
                 found.push((names, read));
                 // A second figure without words is the tax column.
                 names = Names::Tax;
@@ -514,7 +606,7 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
             }
             // Figures of the other sign beside the sales of a rate are what
             // was taken back from them.
-            let sign = |v: &Value| v.amount().map(i64::signum);
+            let sign = |v: &Value| minor(v).map(i64::signum);
             let back = sign(&found[0].1) == Some(-1)
                 && out
                     .sales
@@ -533,12 +625,16 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
                         rate,
                         amount: None,
                         tax: None,
+                        tax_in_yen: None,
                         tax_included: None,
                     });
                     lines.len() - 1
                 });
             let line = &mut lines[index];
             line.tax_included = line.tax_included.or(included);
+            if let Some(yen) = yen {
+                line.tax_in_yen.get_or_insert(yen);
+            }
             if line.tax.is_none() && found.iter().all(|f| f.0 == Names::Amount) {
                 open = Some((back, index));
             }
@@ -548,7 +644,7 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Summary {
                     Names::Tax => &mut line.tax,
                 };
                 let first = slot.get_or_insert_with(|| value.clone());
-                if first.amount() != value.amount() && !out.conflicts.contains(&rate) {
+                if minor(first) != minor(&value) && !out.conflicts.contains(&rate) {
                     out.conflicts.push(rate);
                 }
             }

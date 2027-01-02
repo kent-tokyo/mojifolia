@@ -8,7 +8,7 @@ on:
       - "crates/mojifolia-desktop/**"
       - "!**.md"
   push:
-    branches: [claude/project-thread-4rk594]
+    branches: [main]
     paths: *paths
   workflow_dispatch:
 

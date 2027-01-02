@@ -13,9 +13,10 @@ painted over in the picture, and no administrator rights are needed.
 ## Command line
 
 ```sh
-cargo run --release -- fetch-models models/local-v6.toml
-cargo run --release -p mojifolia-desktop -- list
-cargo run --release -p mojifolia-desktop -- find 保存 --window 0x30b2c
+cargo install mojifolia mojifolia-desktop
+mojifolia fetch-models models/local-v6.toml
+mojifolia-desktop list
+mojifolia-desktop find 保存 --window 0x30b2c
 ```
 
 Without `--window`, the window in front is searched. Each line of output is

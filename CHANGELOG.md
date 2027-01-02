@@ -21,8 +21,8 @@ version may contain breaking changes.
   usual form of a character.
 - `mojifolia-desktop`: a Rust crate and command that finds a text in the window
   of a Windows or macOS application, through the accessibility interface and
-  else through OCR. In Python, `mojifolia.TextFinder`. Experimental, and not
-  on crates.io. Its README lists the known limits on macOS.
+  else through OCR. In Python, `mojifolia.TextFinder`. Experimental. Its
+  README lists the known limits on macOS.
 - Text detection on its own: `mojifolia detect`, `Engine::detect_bytes` and
   `detect_rgb`, and the same from Python and C, with
   `models/local-detect.toml` for screenshots. `--max-side` sets the size given to

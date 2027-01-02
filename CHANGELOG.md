@@ -7,6 +7,10 @@ version may contain breaking changes.
 
 ### Added
 
+- `desktop/`: a Python module that finds a text in the window of a Windows or
+  macOS application, through the accessibility interface and else through OCR.
+  Experimental; not run on a Mac. `Engine.read_regions` in the Python binding
+  reads chosen lines.
 - Text detection on its own: `mojifolia detect`, `Engine::detect_bytes` and
   `detect_rgb`, and the same from Python and C, with
   `models/local-detect.toml` for screenshots. `--max-side` sets the size given to

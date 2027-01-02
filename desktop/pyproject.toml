@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "desktop-text"
+version = "0.1.0"
+description = "Find text in the window of a desktop application and return where it is"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.11"
+# mojifolia is built from bindings/python and installed first, see README.md.
+dependencies = [
+    "pyobjc-framework-ApplicationServices>=10; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10; sys_platform == 'darwin'",
+    "pyobjc-framework-ScreenCaptureKit>=10; sys_platform == 'darwin'",
+    "comtypes>=1.4; sys_platform == 'win32'",
+]
+
+[tool.setuptools]
+packages = ["desktop_text", "desktop_text.backends"]

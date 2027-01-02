@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ::mojifolia::{read_document, Engine as Core, Error, Intake, Options};
+use ::mojifolia::{read_document, Engine as Core, Error, Intake, Options, Point, Quad};
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -125,6 +125,37 @@ impl Engine {
         let rgb = rgb.as_bytes();
         let json = py
             .detach(|| self.0.detect_rgb(width, height, rgb, &options)?.to_json())
+            .map_err(error)?;
+        py.import("json")?.call_method1("loads", (json,))
+    }
+
+    /// Read only the lines in `quads`, which `detect_rgb` found on the same
+    /// pixels, and return the page dictionary of them. Reading a few lines at a
+    /// time lets a search stop early.
+    #[pyo3(signature = (width, height, rgb, quads, *, language="auto"))]
+    fn read_regions<'py>(
+        &self,
+        py: Python<'py>,
+        width: u32,
+        height: u32,
+        rgb: &Bound<'py, PyBytes>,
+        quads: Vec<[(f64, f64); 4]>,
+        language: &str,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let language = language.parse().map_err(PyValueError::new_err)?;
+        let options = Options::default().with_language(language);
+        let quads = quads
+            .into_iter()
+            .map(|q| Quad(q.map(|(x, y)| Point { x, y })))
+            .collect();
+        let rgb = rgb.as_bytes();
+        let json = py
+            .detach(|| {
+                let lines = self.0.read_lines(width, height, rgb, quads, &options)?;
+                self.0
+                    .assemble(width, height, rgb, lines, &options)?
+                    .to_json()
+            })
             .map_err(error)?;
         py.import("json")?.call_method1("loads", (json,))
     }

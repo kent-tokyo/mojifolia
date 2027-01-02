@@ -12,6 +12,23 @@ version may contain breaking changes.
   detector (`[fine_detection]` in the manifest).
 - `stitch_bands` in a detector section: joins boxes that a band of `band_pixels`
   cut in two, so that pages with long vertical lines can be read in bands too.
+- Invoices: returns and discounts stated per rate are read into `returns` and
+  taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
+  list of what to compare with the original.
+- Invoices: `accounts` with the parts of the bank account lines, and
+  `check_account` to compare them with the accounts on file.
+- Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
+  and `registration_on` for the registration number Web-API (nothing is sent).
+- Invoices: English total labels, totals written as `JPY`, company names ending
+  in Ltd, Inc, G.K. or K.K. or set one character at a time.
+- Form templates: `continue_with` lets a table go on to a page without a
+  heading row. Invoice items now do.
+
+### Changed
+
+- Invoices: `arithmetic` is `passed` only when the total was compared with other
+  figures. The amount to pay of a payment notice (支払金額合計 and the like) is
+  preferred over the sum before returns.
 
 ## 0.3.0 - 2027-01-02
 

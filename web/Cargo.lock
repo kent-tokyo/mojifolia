@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "image",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-forms"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "thiserror",

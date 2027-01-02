@@ -3,14 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
-## Unreleased
-
-### Fixed
-
-- Desktop search on macOS finds elements that are named only by their
-  description, such as the buttons of Calculator.
-- Desktop search on macOS reads the picture, instead of failing, when two windows
-  of one application have the same place and size.
+## 0.3.0 - 2027-01-02
 
 ### Added
 
@@ -28,8 +21,8 @@ version may contain breaking changes.
   usual form of a character.
 - `mojifolia-desktop`: a Rust crate and command that finds a text in the window
   of a Windows or macOS application, through the accessibility interface and
-  else through OCR. In Python, `mojifolia.TextFinder`. Experimental; not run on
-  a Mac.
+  else through OCR. In Python, `mojifolia.TextFinder`. Experimental, and not
+  on crates.io. Its README lists the known limits on macOS.
 - Text detection on its own: `mojifolia detect`, `Engine::detect_bytes` and
   `detect_rgb`, and the same from Python and C, with
   `models/local-detect.toml` for screenshots. `--max-side` sets the size given to

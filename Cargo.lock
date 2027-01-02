@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "image",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "block2",
  "image",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-forms"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "mojifolia-invoice"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "mojifolia-forms",
  "serde",

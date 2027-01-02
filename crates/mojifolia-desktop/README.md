@@ -1,7 +1,7 @@
 # mojifolia-desktop
 
-Find a text such as 保存 in the window of a desktop application and get its
-coordinates on the screen. Written in pure Rust, on Windows and macOS: it calls
+**Experimental.** Find a text such as 保存 in the window of a desktop application
+and get its coordinates on the screen. Written in pure Rust, on Windows and macOS: it calls
 the libraries of the system, and no C or C++ is compiled.
 
 The accessibility interface of the system is asked first (UI Automation or
@@ -68,6 +68,12 @@ if result["status"] == "ok":
 - On macOS, two windows of one application that lie exactly on each other
   cannot be told apart by the accessibility interface: `auto` then reads the
   picture, and `ax` reports `backend_unavailable`.
-- The macOS side is type checked but has not been run on a Mac, and no time or
-  accuracy has been measured there. The Windows side is tested in CI against a
-  window with standard controls.
+- Checked on one Mac, an Apple M4 with its built-in Retina display. OCR boxes
+  were within about 4 points of the text, and their centres about 1 point off.
+  External displays have not been checked.
+- Time on that Mac, p95: less than 1 ms for a repeated search, 1 to 17 ms for a
+  small window through the accessibility interface (24 to 74 ms the first time),
+  260 ms with about 1,200 controls, 195 ms for the OCR of 640×360 pixels with
+  two lines and 304 ms for 640×360 points with seven lines. The first search
+  after the start takes 0.4 to 0.6 s.
+- The Windows side is tested in CI against a window with standard controls.

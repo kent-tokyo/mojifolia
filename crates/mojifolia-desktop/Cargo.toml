@@ -1,6 +1,6 @@
 [package]
 name = "mojifolia-desktop"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.94"
 description = "Find a text in the window of a desktop application and return where it is"
@@ -9,7 +9,7 @@ repository = "https://github.com/kent-tokyo/mojifolia"
 readme = "README.md"
 
 [dependencies]
-mojifolia = { version = "0.2.0", path = "../..", default-features = false, features = ["inference"] }
+mojifolia = { version = "0.3.0", path = "../..", default-features = false, features = ["inference"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

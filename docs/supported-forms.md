@@ -6,21 +6,20 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 
 | Document | Use | Tested on | In a release |
 |---|---|---|---|
-| [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Sample documents | Not yet |
-| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書、レシート), with items | `read --invoice` | Sample documents | Not yet |
-| [Tax invoices of Korea, China and Taiwan](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
-| [VAT invoices in English, German and French](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
-| [Commercial invoice](#trade-documents) | `read --trade` | Sample documents | Not yet |
-| [Packing list](#trade-documents) | `read --trade` | Sample documents | Not yet |
-| [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | Not yet |
-| [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Sample documents, one official example | Not yet |
-| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library, MCP server | 16 real annual reports, sample pages | Not yet |
+| [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Sample documents | 0.3.0 |
+| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書、レシート), with items | `read --invoice` | Sample documents | 0.3.0 |
+| [Tax invoices of Korea, China and Taiwan](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | 0.3.0 |
+| [VAT invoices in English, German and French](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | 0.3.0 |
+| [Commercial invoice](#trade-documents) | `read --trade` | Sample documents | 0.3.0 |
+| [Packing list](#trade-documents) | `read --trade` | Sample documents | 0.3.0 |
+| [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | 0.3.0 |
+| [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Sample documents, one official example | 0.3.0 |
+| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library, MCP server | 16 real annual reports, sample pages | 0.3.0 |
 | [Safety data sheet](#safety-data-sheets) (SDS) | `read --sds` | 101 real sheets | 0.2.0 |
-| [Your own form](#other-forms) | `read --form` | - | Not yet |
+| [Your own form](#other-forms) | `read --form` | - | 0.3.0 |
 
-"Not yet" means that it is on the default branch only. "Sample documents" are
-drawn by a script and much easier than real ones, so try your own documents
-before you rely on a result.
+"Sample documents" are drawn by a script and much easier than real ones, so try
+your own documents before you rely on a result.
 
 All of them take PDFs with stored text, which need no model, and images or
 scans, which need `--models`. Scans give more errors. What was read is never

@@ -15,7 +15,8 @@ the network.
 - Reads images to text, JSON with positions and reading order, or CSV tables
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Finds where text is without reading it, also on screenshots (`mojifolia detect`)
-- Finds a text in a desktop application window on Windows and macOS ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
+- Finds a text in a desktop application window on Windows and macOS, experimental
+  ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
 - Reads the fields of [invoices, trade documents, financial statements and safety
@@ -36,20 +37,8 @@ cargo install mojifolia
 ```
 
 The models are separate. This downloads them (about 70 MB) to `models/` in the
-current directory. It needs `curl` and `python3`, and is the only step that uses
-the network.
-
-```sh
-base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.2.0
-mkdir -p models
-curl -fL -o fetch-models.sh "$base/scripts/fetch-models.sh"
-curl -fL -o models/local.toml "$base/models/local.toml"
-curl -fL -o models/local-v6.toml "$base/models/local-v6.toml"
-bash fetch-models.sh models
-```
-
-The main branch, and the next release, do this without `python3` and a shell
-script, also on Windows:
+current directory. It runs the `curl` of your system, and is the only step that
+uses the network.
 
 ```sh
 mojifolia fetch-models models/local-v6.toml
@@ -64,7 +53,7 @@ For machines without network access, see
 # Text
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
 
-# Only where the text is, for example on a screenshot (not in 0.2.0)
+# Only where the text is, for example on a screenshot
 mojifolia detect screen.png --models models/local-detect.toml
 
 # JSON with positions, reading order, status and scores
@@ -110,7 +99,7 @@ and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/do
 lists the kinds of document and how far each has been tested.
 [Forms and invoices](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)
 describes `--invoice`, `--tax-invoice`, `--trade` and `--form`, which reads your own form from a TOML
-template. Both are on the main branch and not in the 0.2.0 release.
+template.
 
 ## Library
 
@@ -234,4 +223,4 @@ See
 
 MIT OR Apache-2.0. See
 [NOTICE](https://github.com/kent-tokyo/mojifolia/blob/HEAD/NOTICE). Models and
-fonts are not included. The PaddleOCR models fetched by the script are Apache-2.0.
+fonts are not included. The PaddleOCR models fetched by `fetch-models` are Apache-2.0.

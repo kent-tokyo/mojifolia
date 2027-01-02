@@ -3,8 +3,7 @@
 Models are not part of the crate or the repository. `mojifolia fetch-models`
 downloads PaddleOCR models (Apache-2.0) from fixed revisions of the official
 [PaddlePaddle repositories](https://huggingface.co/PaddlePaddle) on Hugging Face
-and checks their SHA-256. It needs `curl`. Version 0.2.0 does not have this
-command; see the README for its script.
+and checks their SHA-256. It needs `curl`.
 
 ```sh
 mojifolia fetch-models models/local-v6.toml     # into models/

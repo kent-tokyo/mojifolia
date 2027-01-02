@@ -11,7 +11,7 @@
 - 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
 - hOCR、ALTO、TSV、PAGE XMLも出力できます
 - 文字を読まずに位置だけを返せます。画面のスクリーンショットにも使えます(`mojifolia detect`)
-- WindowsとmacOSのアプリのウィンドウから文字列を探して座標を返します([mojifolia-desktop](crates/mojifolia-desktop/README.md))
+- WindowsとmacOSのアプリのウィンドウから文字列を探して座標を返します(実験的、[mojifolia-desktop](crates/mojifolia-desktop/README.md))
 - 段組み、縦書き、ルビに対応しています
 - スキャンしたPDFを検索可能にします
 - 請求書、貿易帳票、財務諸表、SDSの項目を取り出します([対応帳票](#対応帳票))
@@ -31,19 +31,8 @@ Rust 1.94以降が必要です。
 cargo install mojifolia
 ```
 
-モデルは別に取得します。次の手順で、現在のディレクトリの `models/` に約70 MBをダウンロードします。
-`curl` と `python3` が必要です。ネットワークを使うのはこの手順だけです。
-
-```sh
-base=https://raw.githubusercontent.com/kent-tokyo/mojifolia/v0.2.0
-mkdir -p models
-curl -fL -o fetch-models.sh "$base/scripts/fetch-models.sh"
-curl -fL -o models/local.toml "$base/models/local.toml"
-curl -fL -o models/local-v6.toml "$base/models/local-v6.toml"
-bash fetch-models.sh models
-```
-
-mainブランチと次の版では、`python3` もシェルスクリプトも使わずに取得できます。Windowsでも同じです。
+モデルは別に取得します。次のコマンドで、現在のディレクトリの `models/` に約70 MBをダウンロードします。
+OSの `curl` を使います。ネットワークを使うのはこの手順だけです。
 
 ```sh
 mojifolia fetch-models models/local-v6.toml
@@ -57,7 +46,7 @@ mojifolia fetch-models models/local-v6.toml
 # テキスト
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
 
-# 文字の位置だけ(画面のスクリーンショット向け。0.2.0には含まれません)
+# 文字の位置だけ(画面のスクリーンショット向け)
 mojifolia detect screen.png --models models/local-detect.toml
 
 # 位置、読み順、認識状態、スコアを含むJSON
@@ -102,7 +91,7 @@ mojifolia read invoice.pdf --tax-invoice
 全オプションと終了コードは[コマンドの説明(英語)](docs/cli.md)、出力の形式は[JSONの説明(英語)](docs/json.md)にあります。
 [他の出力形式](docs/formats.md)と[Tesseractからの移行](docs/tesseract.md)の説明(英語)もあります。
 
-`--invoice`、`--tax-invoice`、`--trade`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。どちらもmainブランチの機能で、0.2.0には含まれません。
+`--invoice`、`--tax-invoice`、`--trade`と、独自の帳票をTOMLのテンプレートで読み取る`--form`は[forms.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)(英語)を参照してください。
 
 ## 対応帳票
 
@@ -118,7 +107,7 @@ mojifolia read invoice.pdf --tax-invoice
 | 安全データシート(SDS) | `read --sds` | 公開されている実物101件 |
 | 独自の帳票 | `read --form` とTOMLのテンプレート | - |
 
-0.2.0に含まれるのはSDSだけです。サンプル書類は実物より読みやすいので、使う前に手元の書類で確認してください。
+サンプル書類は実物より読みやすいので、使う前に手元の書類で確認してください。
 読み取る項目、検算の内容、未対応の点は[対応帳票の一覧(英語)](docs/supported-forms.md)にあります。
 
 ## ライブラリ
@@ -222,4 +211,4 @@ Rustではない部分は次のとおりです。
 ## ライセンス
 
 MIT OR Apache-2.0。[NOTICE](NOTICE)も参照してください。モデルとフォントは同梱していません。
-スクリプトで取得するPaddleOCRのモデルはApache-2.0です。
+`fetch-models` で取得するPaddleOCRのモデルはApache-2.0です。

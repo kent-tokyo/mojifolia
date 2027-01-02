@@ -14,7 +14,7 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 | [Packing list](#trade-documents) | `read --trade` | Sample documents | Not yet |
 | [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | Not yet |
 | [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Sample documents, one official example | Not yet |
-| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library | 16 real annual reports, sample pages | Not yet |
+| [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library, MCP server | 16 real annual reports, sample pages | Not yet |
 | [Safety data sheet](#safety-data-sheets) (SDS) | `read --sds` | 41 real sheets | 0.2.0 |
 | [Your own form](#other-forms) | `read --form` | - | Not yet |
 
@@ -78,14 +78,16 @@ Details: [forms.md](forms.md#trade-documents)
 
 ## Financial statements
 
-There is no command for these yet. Use `mojifolia::financial` in Rust.
+There is no command for these yet. Use `mojifolia::financial` in Rust or the
+[MCP server](mcp.md).
 
 - **Read:** balance sheet (貸借対照表), income statement (損益計算書), cash flow
   statement (キャッシュ・フロー計算書) and trial balance (試算表), consolidated or
   not: account names, amounts of each period, unit.
 - **Checked:** the relations between the main totals, and debit against credit.
-- **Measured:** 94.0% of the amounts of known accounts were right in eight
-  annual reports held out from development. The pages were clean renderings, not
+- **Measured:** In eight annual reports held out from development, 99.6% of the
+  amounts of known accounts were right with the stored text of the PDF, and 94.0%
+  with OCR. The pages were clean renderings, not
   scans. Trial balances were tested on sample pages only.
 - **Not done:** IFRS statements, statements of changes in equity, and trial
   balances with the account names in the middle.
@@ -120,6 +122,6 @@ Handwritten entries are [experimental](models.md#handwriting) on any form.
 ## Outside the command line
 
 C and Python return the sections of safety data sheets, but not yet the other
-kinds. The tools of the MCP server are listed
-[in its documentation](bindings.md#mcp-server). The browser package reads only
+kinds. The MCP server reads
+[all of them](mcp.md#tools). The browser package reads only
 text and tables.

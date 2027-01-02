@@ -26,8 +26,10 @@ version may contain breaking changes.
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
 - `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
-- MCP server: `list_files`, `read_invoice`, `read_trade` and `read_form`, and
+- MCP server: `list_files`, `read_invoice`, `read_tax_invoice`, `read_trade`,
+  `read_financial_statement` and `read_form`, and
   `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
+- `financial::find_statements` finds the statements in a longer report.
 - `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
 - Experimental `mojifolia::financial`: Japanese account names, amounts and the
@@ -74,6 +76,11 @@ version may contain breaking changes.
 
 ### Fixed
 
+- Stored PDF text in fonts that use a predefined UTF-16 or UCS-2 map, such as
+  `UniJIS-UTF16-H` in the PDFs of EDINET, is read. Before, these pages had no text.
+- A note mark without a number (`※ 19,939`) or with two (`※1,2`) is left out of
+  the amount in financial statements. Small note marks in stored PDF text are
+  kept apart from the larger text after them.
 - `read` takes the stored text of a PDF page that is drawn by a form XObject.
   A little text in forms, such as a watermark, is left out as before.
 - Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is

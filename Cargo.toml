@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/mojifolia"
 keywords = ["ocr", "cjk", "japanese", "chinese", "korean"]
 categories = ["computer-vision", "text-processing"]
-exclude = ["/bindings", "/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web", "/crates"]
+exclude = ["/bindings", "/tests", "/out", "/scripts/*.py", "/scripts/baseline.sh", "/tools", "/docs", "/web", "/crates", "/bench"]
 readme = "README.md"
 
 [features]

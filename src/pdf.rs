@@ -56,7 +56,7 @@ pub struct PageText {
 
 /// Read the text that a PDF already has, without any model.
 pub fn extract_text(pdf: &[u8], limits: crate::Limits) -> Result<Vec<PageText>, Error> {
-    let doc = load(pdf, limits)?;
+    let doc = load_to_read(pdf, limits)?;
     let mut out = Vec::new();
     for (number, page_id) in doc.get_pages() {
         let mut raw = String::new();
@@ -97,6 +97,35 @@ pub fn extract_text(pdf: &[u8], limits: crate::Limits) -> Result<Vec<PageText>, 
         });
     }
     Ok(out)
+}
+
+/// A document whose text is read and that is not written again.
+///
+/// Fonts that are not embedded, as in the reports of EDINET, often use one of
+/// the predefined maps from UTF-16 or UCS-2. The codes are the text itself,
+/// whichever the language, but the PDF library knows only the Chinese name.
+/// Maps for vertical text (`-V`) are left: lines are put together across.
+fn load_to_read(pdf: &[u8], limits: crate::Limits) -> Result<Document, Error> {
+    let mut doc = load(pdf, limits)?;
+    for object in doc.objects.values_mut() {
+        let Ok(font) = object.as_dict_mut() else {
+            continue;
+        };
+        let unicode = font
+            .get(b"Encoding")
+            .and_then(Object::as_name)
+            .is_ok_and(|name| {
+                let holds = |part: &[u8]| name.windows(part.len()).any(|w| w == part);
+                let language = [&b"UniJIS"[..], b"UniCNS", b"UniKS"];
+                language.iter().any(|l| name.starts_with(l))
+                    && (holds(b"-UTF16-") || holds(b"-UCS2-"))
+                    && name.ends_with(b"-H")
+            });
+        if unicode {
+            font.set("Encoding", "UniGB-UTF16-H");
+        }
+    }
+    Ok(doc)
 }
 
 /// More than 2% replacement, private use or control characters.
@@ -483,7 +512,7 @@ pub(crate) fn stored_lines(
     pdf: &[u8],
     limits: crate::Limits,
 ) -> Result<BTreeMap<u32, Option<PageLines>>, Error> {
-    let doc = load(pdf, limits)?;
+    let doc = load_to_read(pdf, limits)?;
     Ok(doc
         .get_pages()
         .into_iter()

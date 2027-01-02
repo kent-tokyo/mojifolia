@@ -70,7 +70,7 @@ stored PDF text.
 | `read_invoice` | `path` | [Japanese invoice](forms.md#qualified-invoices) with checked arithmetic |
 | `read_trade` | `path` | [Trade document](forms.md#trade-documents): commercial invoice, packing list, export or import declaration |
 | `read_tax_invoice` | `path` | [Tax invoice](forms.md#tax-invoices-of-other-countries) of Korea, China or Taiwan, or a VAT invoice in English, German or French |
-| `read_financial_statement` | `path`, optional `number` | Rows, amounts and checked totals of a [Japanese financial statement](financial.md), experimental |
+| `read_financial_statement` | `path`, optional `number` | Rows, amounts and checked totals of a [Japanese financial statement](financial.md), experimental. IFRS statements carry a `warning` |
 | `read_form` | `path`, `template` | Fields, tables and checks of your [template](forms.md#templates) |
 | `read_sds` | `path` | [Sections and CAS numbers](bindings.md#safety-data-sheets) |
 

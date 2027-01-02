@@ -120,6 +120,112 @@ const NAMES: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Account names of IFRS statements, mapped to the element names of the IFRS
+/// part of the EDINET taxonomy (`jpigp_cor`).
+const IFRS_NAMES: &[(&str, &[&str])] = &[
+    ("CashAndCashEquivalentsIFRS", &["現金及び現金同等物"]),
+    ("CurrentAssetsIFRS", &["流動資産合計"]),
+    ("NonCurrentAssetsIFRS", &["非流動資産合計"]),
+    ("AssetsIFRS", &["資産合計"]),
+    ("TotalCurrentLiabilitiesIFRS", &["流動負債合計"]),
+    // Spelled this way in the taxonomy.
+    ("NonCurrentLabilitiesIFRS", &["非流動負債合計"]),
+    ("LiabilitiesIFRS", &["負債合計"]),
+    ("ShareCapitalIFRS", &["資本金"]),
+    ("RetainedEarningsIFRS", &["利益剰余金"]),
+    (
+        "EquityAttributableToOwnersOfParentIFRS",
+        &["親会社の所有者に帰属する持分合計"],
+    ),
+    ("EquityIFRS", &["資本合計"]),
+    (
+        "LiabilitiesAndEquityIFRS",
+        &["負債及び資本合計", "負債及び資本の合計"],
+    ),
+    ("RevenueIFRS", &["売上収益"]),
+    ("CostOfSalesIFRS", &["売上原価"]),
+    ("GrossProfitIFRS", &["売上総利益"]),
+    (
+        "SellingGeneralAndAdministrativeExpensesIFRS",
+        &["販売費及び一般管理費", "販売費及び一般管理費等"],
+    ),
+    ("OtherIncomeIFRS", &["その他の収益"]),
+    ("OtherExpensesIFRS", &["その他の費用"]),
+    (
+        "OperatingProfitLossIFRS",
+        &[
+            "営業利益",
+            "営業損失(△)",
+            "営業利益(△は損失)",
+            "営業利益又は営業損失(△)",
+        ],
+    ),
+    ("FinanceIncomeIFRS", &["金融収益"]),
+    ("FinanceCostsIFRS", &["金融費用"]),
+    (
+        "ProfitLossBeforeTaxIFRS",
+        &[
+            "税引前利益",
+            "税引前当期利益",
+            "税引前損失(△)",
+            "税引前利益(△は損失)",
+        ],
+    ),
+    ("IncomeTaxExpenseIFRS", &["法人所得税費用"]),
+    (
+        "ProfitLossIFRS",
+        &[
+            "当期利益",
+            "当期損失(△)",
+            "当期利益(△は損失)",
+            "当期利益又は当期損失(△)",
+        ],
+    ),
+    (
+        "NetCashProvidedByUsedInOperatingActivitiesIFRS",
+        &["営業活動によるキャッシュ・フロー"],
+    ),
+    (
+        "NetCashProvidedByUsedInInvestingActivitiesIFRS",
+        &["投資活動によるキャッシュ・フロー"],
+    ),
+    (
+        "NetCashProvidedByUsedInFinancingActivitiesIFRS",
+        &["財務活動によるキャッシュ・フロー"],
+    ),
+    (
+        "EffectOfExchangeRateChangesOnCashAndCashEquivalentsIFRS",
+        &[
+            "現金及び現金同等物の為替変動による影響",
+            "現金及び現金同等物の為替変動による影響額",
+            "現金及び現金同等物に係る為替変動による影響",
+            "現金及び現金同等物に係る為替変動による影響額",
+            "現金及び現金同等物に係る換算差額",
+            "現金及び現金同等物の為替換算による影響",
+            "現金及び現金同等物に係る為替変動の影響額",
+            "為替変動による現金及び現金同等物への影響",
+            "為替変動による現金及び現金同等物への影響額",
+        ],
+    ),
+    (
+        "NetIncreaseDecreaseInCashAndCashEquivalentsIFRS",
+        &[
+            "現金及び現金同等物の増減額(△は減少)",
+            "現金及び現金同等物の増減額",
+            "現金及び現金同等物の増加額",
+        ],
+    ),
+    // The balances of the cash flows have no elements of their own.
+    (
+        "CashAndCashEquivalentsAtBeginningIFRS",
+        &["現金及び現金同等物の期首残高"],
+    ),
+    (
+        "CashAndCashEquivalentsAtEndIFRS",
+        &["現金及び現金同等物の期末残高"],
+    ),
+];
+
 /// Japanese forms of characters that recognition sometimes returns in the
 /// traditional or simplified form. Used for matching only.
 fn modern(c: char) -> char {
@@ -150,13 +256,42 @@ fn key(label: &str) -> String {
     let s = s.trim_start_matches(|c: char| {
         c.is_ascii_digit() || ".、".contains(c) || ('Ⅰ'..='Ⅻ').contains(&c)
     });
-    s.to_owned()
+    // Note numbers after the name, as in "売上収益6,15".
+    s.trim_end_matches(|c: char| c.is_ascii_digit() || ",，、".contains(c))
+        .to_owned()
 }
 
 /// The EDINET element name for an account name, if it is a known one.
 pub fn concept(label: &str) -> Option<&'static str> {
+    find(NAMES, label)
+}
+
+/// The element name of an account of an IFRS statement.
+pub(super) fn ifrs_concept(label: &str) -> Option<&'static str> {
+    find(IFRS_NAMES, label)
+}
+
+/// Whether the name is one that only IFRS statements use.
+pub(super) fn is_ifrs_name(label: &str) -> bool {
+    let name = key(label);
+    name.contains("為替変動")
+        || name.contains("為替換算による影響")
+        || name.starts_with("法人所得税")
+        || name == "減価償却費及び償却費"
+        || [
+            "非流動資産合計",
+            "非流動負債合計",
+            "資本合計",
+            "売上収益",
+            "税引前利益",
+            "法人所得税費用",
+        ]
+        .contains(&name.as_str())
+}
+
+fn find(names: &[(&'static str, &[&str])], label: &str) -> Option<&'static str> {
     let wanted = key(label);
-    NAMES
+    names
         .iter()
         .find(|(_, names)| names.iter().any(|n| key(n) == wanted))
         .map(|(concept, _)| *concept)

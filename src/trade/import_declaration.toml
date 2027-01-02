@@ -1,0 +1,91 @@
+# Import declarations, customs form C-5020. Item names and codes are not read;
+# the tax lines and totals are. Customs duty, consumption tax and local
+# consumption tax are each cut to 100 yen per declaration.
+[document]
+id = "jp.customs.import_declaration"
+title = "輸入(納税)申告書"
+language = "ja"
+
+[detect]
+keywords = ["輸入(納税)申告書", "仕出人", "原産地", "船荷証券番号"]
+minimum_matches = 2
+
+[[fields]]
+id = "declaration_number"
+labels = ["申告番号"]
+
+[[fields]]
+id = "date"
+labels = ["申告年月日"]
+type = "date"
+position = "beside"
+
+[[fields]]
+id = "importer"
+labels = ["輸入者住所氏名", "輸入者"]
+lines = 3
+position = "beside"
+
+[[fields]]
+id = "shipper"
+labels = ["仕出人住所氏名", "仕出人"]
+lines = 2
+position = "beside"
+
+[[fields]]
+id = "port_of_discharge"
+labels = ["船(取)卸港"]
+position = "beside"
+
+[[fields]]
+id = "vessel"
+labels = ["積載船(機)名", "積載船(機)"]
+position = "beside"
+
+[[fields]]
+id = "arrival_date"
+labels = ["入港年月日"]
+type = "date"
+position = "beside"
+
+[[fields]]
+id = "origin"
+labels = ["原産地"]
+position = "beside"
+
+[[fields]]
+id = "loading_place"
+labels = ["積出地"]
+position = "beside"
+
+[[fields]]
+id = "bill_of_lading"
+labels = ["船荷証券番号"]
+position = "beside"
+
+[[fields]]
+id = "storage_place"
+labels = ["蔵置場所"]
+position = "beside"
+
+[[fields]]
+id = "consumption_tax_total"
+labels = ["△消費税"]
+type = "amount"
+position = "left"
+
+[[fields]]
+id = "local_tax_total"
+labels = ["△地方消費税", "地方消費税"]
+type = "amount"
+position = "left"
+
+[[rate_lines]]
+id = "taxes"
+base_unit = 1000
+tax_unit = 100
+base_units = [{ rate = "22/78", unit = 100 }]
+totals = [
+  { equals = "consumption_tax_total", rates = ["7.8%", "6.24%"] },
+  { equals = "local_tax_total", rates = ["22/78"] },
+]

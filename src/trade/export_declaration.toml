@@ -1,0 +1,81 @@
+# Export declarations, customs form C-5010.
+[document]
+id = "jp.customs.export_declaration"
+title = "輸出申告書"
+language = "ja"
+
+[detect]
+keywords = ["輸出申告書", "積込港", "仕向人", "統計品目番号"]
+minimum_matches = 2
+exclude = ["輸入(納税)申告書"]
+
+[[fields]]
+id = "declaration_number"
+labels = ["申告番号"]
+
+[[fields]]
+id = "date"
+labels = ["申告年月日"]
+type = "date"
+position = "beside"
+
+[[fields]]
+id = "exporter"
+labels = ["輸出者住所氏名"]
+lines = 3
+position = "beside"
+
+[[fields]]
+id = "consignee"
+labels = ["仕向人住所氏名"]
+lines = 3
+position = "beside"
+
+[[fields]]
+id = "loading_port"
+labels = ["積込港"]
+position = "beside"
+
+[[fields]]
+id = "vessel"
+labels = ["積載船(機)名"]
+position = "beside"
+
+[[fields]]
+id = "departure_date"
+labels = ["出港予定年月日"]
+type = "date"
+position = "beside"
+
+[[fields]]
+id = "destination"
+labels = ["仕向地"]
+position = "beside"
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "fob_value"
+end = ["個数"]
+
+[[tables.columns]]
+id = "description"
+labels = ["品名"]
+
+[[tables.columns]]
+id = "statistics_code"
+labels = ["統計品目番号"]
+
+[[tables.columns]]
+id = "unit"
+labels = ["単位"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["数量"]
+type = "decimal"
+
+[[tables.columns]]
+id = "fob_value"
+labels = ["申告価格(F.O.B)", "申告価格"]
+type = "thousands"

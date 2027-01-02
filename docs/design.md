@@ -11,8 +11,8 @@
    Spaces may be restored, and Japanese character forms are preferred for `ja`
    unless the page uses the old forms. A line that mixes Hangul and Han may be
    read twice and merged.
-5. **Order.** Columns, headings, margin notes, vertical text and ruby are worked
-   out from box geometry alone. With `--deskew` this is done along the text angle.
+5. **Order.** Opened books, columns, headings, margin notes, vertical text and
+   ruby are worked out from box geometry alone. With `--deskew` this is done along the text angle.
 6. **Tables and review**, only on request.
 7. **Write** text, JSON, CSV, hOCR, ALTO, TSV, PAGE XML or PDF from the same `Page`.
 
@@ -24,10 +24,12 @@
 | `src/source.rs` | Builds a `Page` from recognized lines, without any model |
 | `src/layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
 | `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
+| `src/backend/net.rs`, `conv.rs` | Cuts a model around its slow convolutions and runs those itself |
 | `src/engine.rs` | Runs the steps above |
 | `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
 | `src/pdf.rs`, `src/pdf/` | Text layer, scanned PDF input, stored text |
 | `src/intake.rs`, `sds.rs` | One entry point for images and PDFs; safety data sheet sections |
+| `crates/mojifolia-forms`, `crates/mojifolia-invoice`, `src/form_input.rs` | Templates, checks and qualified invoices, from text with positions |
 | `bindings/` | C, Python and MCP interfaces, in a workspace of their own |
 | `src/bin/mojifolia.rs` | Arguments, files and exit codes only |
 | `web/` | JavaScript interface and npm package, a crate of its own |

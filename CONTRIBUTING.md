@@ -38,6 +38,9 @@ checked by the `bindings` workflow:
 cd bindings && cargo test --release && c/tests/run.sh
 ```
 
+The `coverage` workflow measures test coverage after a merge and sends it to
+Codecov. It does not run on ordinary pull requests.
+
 CI does not run for changes to Markdown files only. The Rust examples in
 `README.md` are compiled by `cargo test --doc`, so run that after editing them.
 
@@ -59,6 +62,9 @@ CI does not run for changes to Markdown files only. The Rust examples in
 - crates.io shows `README.md` without the other files, so links in it must be
   absolute.
 - Add user-visible changes to [CHANGELOG.md](CHANGELOG.md).
+- When you add a kind of form or extend one, update
+  [docs/supported-forms.md](docs/supported-forms.md) and the table in
+  `README.ja.md`. Say what it was tested on.
 - Files in `docs/history/` are old records. Do not update them.
 
 ## License

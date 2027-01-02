@@ -22,6 +22,8 @@ pub mod cjk;
 mod document;
 mod error;
 mod export;
+pub mod financial;
+mod form_input;
 pub mod geometry;
 mod language;
 mod layout;
@@ -40,6 +42,13 @@ mod models;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 pub mod sds;
+pub mod trade;
+
+/// Template-driven extraction of fields, tables and sections.
+pub use mojifolia_forms as forms;
+/// Japanese qualified invoices.
+#[cfg(feature = "invoice")]
+pub use mojifolia_invoice as invoice;
 
 pub use document::{
     Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
@@ -57,6 +66,11 @@ pub use source::{
 pub use table::{find_rules, Cell, Rule, Rules, Table};
 
 #[cfg(feature = "inference")]
-pub use engine::{Engine, Limits, Options, Timings};
+pub use engine::{Engine, Limits, LineOutput, Options, Timings};
 #[cfg(feature = "pdf")]
 pub use intake::{read_document, Intake, IntakePage, TextSource, INTAKE_VERSION};
+
+/// Compile the example of docs/financial.md.
+#[cfg(doctest)]
+#[doc = include_str!("../docs/financial.md")]
+struct FinancialDoctests;

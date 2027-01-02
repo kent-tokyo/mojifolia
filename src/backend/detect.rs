@@ -12,9 +12,14 @@ use crate::{Error, Point, Quad, Transform};
 /// Input sides must be a multiple of the network stride.
 const STRIDE: usize = 32;
 const MIN_BOX_SIDE: f64 = 3.0;
+/// Rows of the detector input that neighboring bands share on each side of a
+/// cut. Text lines up to this height are read whole.
+const BAND_OVERLAP: usize = 96;
+/// A box this close to a cut may have been cut off by it.
+const CUT_MARGIN: usize = 8;
 
 pub(crate) struct Detector {
-    model: rten::Model,
+    model: super::Net,
     spec: DetectionSpec,
 }
 
@@ -35,41 +40,17 @@ impl Detector {
     }
 
     pub fn detect(&self, image: RgbImage, max_boxes: usize) -> Result<Detection, Error> {
-        let spec = &self.spec;
-        let scale = (spec.max_side as f64 / image.width.max(image.height) as f64).min(1.0);
-        let round =
-            |v: usize| ((v as f64 * scale / STRIDE as f64).round() as usize * STRIDE).max(STRIDE);
-        let (width, height) = (round(image.width), round(image.height));
-        let full = Quad::from_rect(0.0, 0.0, image.width as f64, image.height as f64);
-        let input = image.crop(
-            &full,
-            width,
-            height,
-            width,
-            spec.channel_order,
-            spec.mean,
-            spec.std,
-        );
-
-        let output = run(&self.model, input)?;
-        if output.shape() != [1, 1, height, width] {
-            return Err(Error::UnsupportedModel(
-                "detector output is not [1, 1, height, width]".into(),
-            ));
-        }
-        let probs: NdTensor<f32, 2> = output
-            .into_shape([height, width].as_slice())
-            .try_into()
-            .map_err(|_| Error::Inference("cannot reshape detector output".into()))?;
-
-        let resize = Transform::scale(
-            width as f64 / image.width as f64,
-            height as f64 / image.height as f64,
-        );
-        let back = resize
-            .inverse()
-            .ok_or_else(|| Error::Inference("empty detector input".into()))?;
-        let quads = boxes(probs.view(), spec)
+        let (width, height) = self.input_size(image);
+        let found = match self.band_list(image, width, height) {
+            Some(bands) => match self.detect_bands(image, width, height, &bands)? {
+                Some(found) => found,
+                None => self.run_band(image, width, height, 0, height)?,
+            },
+            None => self.run_band(image, width, height, 0, height)?,
+        };
+        let resize = self.resize(image);
+        let back = inverse(resize)?;
+        let quads = found
             .into_iter()
             .map(|q| back.apply_quad(q))
             .collect::<Vec<_>>();
@@ -82,6 +63,191 @@ impl Detector {
         }
         Ok(Detection { quads, resize })
     }
+
+    /// Size of the detector input for the whole page.
+    fn input_size(&self, image: RgbImage) -> (usize, usize) {
+        let scale = (self.spec.max_side as f64 / image.width.max(image.height) as f64).min(1.0);
+        let round =
+            |v: usize| ((v as f64 * scale / STRIDE as f64).round() as usize * STRIDE).max(STRIDE);
+        (round(image.width), round(image.height))
+    }
+
+    /// Maps original image coordinates to detector input coordinates.
+    pub fn resize(&self, image: RgbImage) -> Transform {
+        let (width, height) = self.input_size(image);
+        Transform::scale(
+            width as f64 / image.width as f64,
+            height as f64 / image.height as f64,
+        )
+    }
+
+    fn band_list(&self, image: RgbImage, width: usize, height: usize) -> Option<Vec<Band>> {
+        let limit = self.spec.band_pixels?;
+        (width.saturating_mul(height) > limit).then(|| {
+            // Dark pixels of the page rows around one row of the input.
+            let ink = |y: usize| {
+                let row = y * image.height / height;
+                let around = row.saturating_sub(4)..(row + 4).min(image.height);
+                around
+                    .flat_map(|r| image.data[r * image.width * 3..][..image.width * 3].chunks(3))
+                    .filter(|p| p.iter().map(|&v| u32::from(v)).sum::<u32>() < 3 * 160)
+                    .count()
+            };
+            bands(width, height, limit, ink)
+        })
+    }
+
+    /// Bands in which `image` is detected, for [`Detector::detect_part`]. One
+    /// if the page is small enough to be read at once.
+    pub fn parts(&self, image: RgbImage) -> usize {
+        let (width, height) = self.input_size(image);
+        self.band_list(image, width, height).map_or(1, |b| b.len())
+    }
+
+    /// The boxes of one band, or of the whole page if `part` is `None`, in the
+    /// coordinates of `image`. `None` means that the page has to be detected
+    /// whole.
+    pub fn detect_part(
+        &self,
+        image: RgbImage,
+        part: Option<usize>,
+    ) -> Result<Option<Vec<Quad>>, Error> {
+        let (width, height) = self.input_size(image);
+        let found = match (part, self.band_list(image, width, height)) {
+            (Some(i), Some(bands)) => {
+                let Some(band) = bands.get(i) else {
+                    return Err(Error::Inference(format!("no detection part {i}")));
+                };
+                self.detect_bands(image, width, height, std::slice::from_ref(band))?
+            }
+            _ => Some(self.run_band(image, width, height, 0, height)?),
+        };
+        let back = inverse(self.resize(image))?;
+        Ok(found.map(|f| f.into_iter().map(|q| back.apply_quad(q)).collect()))
+    }
+
+    /// Boxes of the rows `top..bottom` of the page resized to `width` x
+    /// `height`, in the coordinates of that resized page. The pixels are the
+    /// same as the ones a pass over the whole page sees.
+    fn run_band(
+        &self,
+        image: RgbImage,
+        width: usize,
+        height: usize,
+        top: usize,
+        bottom: usize,
+    ) -> Result<Vec<Quad>, Error> {
+        let spec = &self.spec;
+        let rows = bottom - top;
+        let page_y = |y: usize| y as f64 * image.height as f64 / height as f64;
+        let region = Quad::from_rect(
+            0.0,
+            page_y(top),
+            image.width as f64,
+            page_y(bottom) - page_y(top),
+        );
+        let input = image.crop(
+            &region,
+            width,
+            rows,
+            width,
+            spec.channel_order,
+            spec.mean,
+            spec.std,
+        );
+        let output = run(&self.model, input)?;
+        if output.shape() != [1, 1, rows, width] {
+            return Err(Error::UnsupportedModel(
+                "detector output is not [1, 1, height, width]".into(),
+            ));
+        }
+        let probs: NdTensor<f32, 2> = output
+            .into_shape([rows, width].as_slice())
+            .try_into()
+            .map_err(|_| Error::Inference("cannot reshape detector output".into()))?;
+        let mut found = boxes(probs.view(), spec);
+        for point in found.iter_mut().flat_map(|q| &mut q.0) {
+            point.y += top as f64;
+        }
+        Ok(found)
+    }
+
+    /// Detect in overlapping bands. A box belongs to the band whose own rows
+    /// hold its center, and is whole there as long as it is no taller than the
+    /// overlap. `None` if a taller box reaches a cut, as long vertical lines
+    /// do: such a page has to be read in one pass.
+    fn detect_bands(
+        &self,
+        image: RgbImage,
+        width: usize,
+        height: usize,
+        bands: &[Band],
+    ) -> Result<Option<Vec<Quad>>, Error> {
+        let mut found = Vec::new();
+        for band in bands {
+            for quad in self.run_band(image, width, height, band.top, band.bottom)? {
+                let (_, top, _, bottom) = quad.bounds();
+                let cut = (band.top > 0 && top <= (band.top + CUT_MARGIN) as f64)
+                    || (band.bottom < height && bottom >= (band.bottom - CUT_MARGIN) as f64);
+                if cut && bottom - top > BAND_OVERLAP as f64 {
+                    return Ok(None);
+                }
+                let center = (top + bottom) / 2.0;
+                if center >= band.from as f64 && center < band.to as f64 {
+                    found.push(quad);
+                }
+            }
+        }
+        Ok(Some(found))
+    }
+}
+
+fn inverse(resize: Transform) -> Result<Transform, Error> {
+    resize
+        .inverse()
+        .ok_or_else(|| Error::Inference("empty detector input".into()))
+}
+
+/// Rows of the resized page that a band reads (`top..bottom`) and the ones
+/// whose boxes it keeps (`from..to`).
+struct Band {
+    top: usize,
+    bottom: usize,
+    from: usize,
+    to: usize,
+}
+
+/// Cut a page of `height` rows into bands of at most about `limit` pixels.
+/// `ink` counts the dark pixels of a row; a cut goes through the emptiest row
+/// near its place, so that lines and pictures stay whole.
+fn bands(width: usize, height: usize, limit: usize, ink: impl Fn(usize) -> usize) -> Vec<Band> {
+    // Rows of one band without the overlap on both sides.
+    let core = (limit / width).saturating_sub(2 * BAND_OVERLAP) / STRIDE * STRIDE;
+    let core = core.max(4 * STRIDE);
+    let mut cuts = vec![0];
+    let mut from = 0;
+    while from + core < height {
+        // Cuts stay on the network stride, as the passes over bands should
+        // see the same grid as a pass over the whole page.
+        let cut = ((from + core / 2) / STRIDE..=(from + core) / STRIDE)
+            .rev()
+            .map(|i| i * STRIDE)
+            .min_by_key(|&y| ink(y))
+            .unwrap_or(from + core);
+        cuts.push(cut);
+        from = cut;
+    }
+    cuts.push(height);
+    let count = cuts.len() - 1;
+    cuts.windows(2)
+        .enumerate()
+        .map(|(i, c)| Band {
+            top: c[0].saturating_sub(BAND_OVERLAP),
+            bottom: (c[1] + BAND_OVERLAP).min(height),
+            from: c[0],
+            to: if i + 1 == count { usize::MAX } else { c[1] },
+        })
+        .collect()
 }
 
 /// Boxes of the connected regions of `probs`, grown back by the DB unclip
@@ -163,8 +329,28 @@ fn upright(mut c: [Point; 4]) -> Quad {
 
 #[cfg(test)]
 mod tests {
-    use super::upright;
+    use super::{bands, upright, BAND_OVERLAP, STRIDE};
     use crate::{Point, Quad};
+
+    #[test]
+    fn bands_cover_every_row_once_within_the_limit() {
+        let (width, height, limit) = (1120, 1600, 700_000);
+        // Ink everywhere but in the rows around 320.
+        let all = bands(width, height, limit, |y| {
+            usize::from(!(300..340).contains(&y))
+        });
+        assert!(all.len() > 1);
+        let mut next = 0;
+        for band in &all {
+            assert_eq!(band.from, next);
+            next = band.to;
+            assert_eq!((band.bottom - band.top) % STRIDE, 0);
+            assert!((band.bottom - band.top) * width <= limit);
+            assert!(band.from - band.top <= BAND_OVERLAP);
+        }
+        assert_eq!(next, usize::MAX);
+        assert_eq!(all[0].to, 320);
+    }
 
     #[test]
     fn corners_are_ordered_clockwise_from_top_left() {

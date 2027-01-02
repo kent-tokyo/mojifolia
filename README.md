@@ -1,5 +1,7 @@
 # mojifolia
 
+[![codecov](https://codecov.io/gh/kent-tokyo/mojifolia/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/mojifolia)
+
 Local OCR for printed Japanese, Simplified Chinese, Traditional Chinese and
 Korean documents, written in Rust. Recognition runs on your machine and never
 uses the network.
@@ -12,6 +14,8 @@ uses the network.
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
+- Reads the fields of [invoices, trade documents, financial statements and safety
+  data sheets](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/supported-forms.md)
 - Keeps lines it could not read and marks them, instead of hiding them
 - Works as a command line tool and as a Rust library
 
@@ -70,6 +74,11 @@ mojifolia read document.pdf --models models/local-v6.toml --lang ja --format jso
 
 # Sections and CAS numbers of a safety data sheet
 mojifolia read sds.pdf --models models/local-v6.toml --sds
+
+# A Japanese qualified invoice or receipt, with its sums checked
+mojifolia read invoice.pdf --invoice
+# A commercial invoice, packing list or customs declaration
+mojifolia read shipment.pdf --trade
 ```
 
 `--lang` is `ja`, `zh-Hans`, `zh-Hant`, `ko` or `auto` (default). Input images are
@@ -81,6 +90,12 @@ and the output is described in the
 [JSON reference](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/json.md).
 See also [other formats](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/formats.md)
 and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/tesseract.md).
+
+[Supported forms](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/supported-forms.md)
+lists the kinds of document and how far each has been tested.
+[Forms and invoices](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)
+describes `--invoice`, `--trade` and `--form`, which reads your own form from a TOML
+template. Both are on the main branch and not in the 0.2.0 release.
 
 ## Library
 

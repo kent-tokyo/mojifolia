@@ -1,0 +1,73 @@
+# The 16 sections of a safety data sheet. Japanese, Chinese, Korean and English.
+[document]
+id = "ghs.sds"
+title = "Safety data sheet"
+
+[sections]
+max_heading_chars = 60
+prefixes = ["section", "第", "제"]
+suffixes = ["部分", "部份", "項", "项", "節", "节", "章", "항", "장"]
+
+[[sections.items]]
+number = 1
+keywords = ["会社情報", "製品及び", "製品および", "化学品及", "化学品と", "化学品および", "化學品及", "化學品與", "化学品及企业", "企业标识", "企業標識", "廠商", "화학제품", "identification"]
+
+[[sections.items]]
+number = 2
+keywords = ["危険有害性", "危害性の要約", "危害の要約", "危険性の要約", "危险性概述", "危险性", "危害辨識", "危害辨识", "危害性", "유해성", "위험성", "hazard"]
+
+[[sections.items]]
+number = 3
+keywords = ["組成", "组成", "成分", "구성성분", "함유량", "composition"]
+
+[[sections.items]]
+number = 4
+keywords = ["応急", "急救", "응급", "first-aid", "firstaid"]
+
+[[sections.items]]
+number = 5
+keywords = ["火災", "火灾", "消防", "灭火", "滅火", "화재", "폭발", "fire"]
+
+[[sections.items]]
+number = 6
+keywords = ["漏出", "泄漏", "洩漏", "누출", "release"]
+
+[[sections.items]]
+number = 7
+keywords = ["取扱", "保管", "操作处置", "操作處置", "安全處置", "安全处置", "취급", "저장", "handling"]
+
+[[sections.items]]
+number = 8
+keywords = ["ばく露", "暴露", "曝露", "接触控制", "接觸控制", "保護措置", "防護措", "个体防护", "個人防護", "노출", "exposure"]
+
+[[sections.items]]
+number = 9
+keywords = ["物理", "理化", "물리", "physical"]
+
+[[sections.items]]
+number = 10
+keywords = ["安定性", "反応性", "稳定性", "穩定性", "安定性及", "반응성", "안정성", "stability"]
+
+[[sections.items]]
+number = 11
+keywords = ["有害性情報", "毒理", "毒性", "독성", "toxicolog"]
+
+[[sections.items]]
+number = 12
+keywords = ["環境影響", "生态", "生態", "환경", "ecolog"]
+
+[[sections.items]]
+number = 13
+keywords = ["廃棄", "废弃", "廢棄", "폐기", "disposal"]
+
+[[sections.items]]
+number = 14
+keywords = ["輸送", "运输", "運送", "運輸", "운송", "transport"]
+
+[[sections.items]]
+number = 15
+keywords = ["適用法令", "法令", "法规", "法規", "법적", "규제", "regulat"]
+
+[[sections.items]]
+number = 16
+keywords = ["その他", "其他", "그밖", "기타", "otherinformation"]

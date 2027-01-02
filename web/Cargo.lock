@@ -277,9 +277,12 @@ version = "0.2.0"
 dependencies = [
  "encoding_rs",
  "image",
+ "mojifolia-forms",
  "rayon",
  "rten",
  "rten-imageproc",
+ "rten-onnx",
+ "rten-simd",
  "rten-tensor",
  "serde",
  "serde_json",
@@ -289,10 +292,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mojifolia-forms"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "mojifolia-web"
 version = "0.1.0"
 dependencies = [
  "mojifolia",
+ "serde_json",
  "wasm-bindgen",
 ]
 

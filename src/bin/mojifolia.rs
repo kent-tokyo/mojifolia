@@ -5,14 +5,14 @@ use mojifolia::{Engine, Error, Language, Limits, Options};
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds] [--lang ...]";
+[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --trade | --form <template.toml>] [--lang ...]";
 
 struct Args {
     image: String,
     /// The `pdf-text` command, which needs no model.
     stored_text: bool,
-    /// The `read` command. `Some(true)` asks for SDS sections.
-    document: Option<bool>,
+    /// The `read` command.
+    document: Option<Extract>,
     /// Set for the `pdf` command.
     pdf: Option<PdfArgs>,
     models: String,
@@ -23,6 +23,17 @@ struct Args {
     review: bool,
     orientation: bool,
     deskew: bool,
+}
+
+/// What `read` takes out of a document.
+#[derive(Clone, PartialEq)]
+enum Extract {
+    Text,
+    Sds,
+    Invoice,
+    /// A template file.
+    Form(String),
+    Trade,
 }
 
 struct PdfArgs {
@@ -58,7 +69,8 @@ fn parse() -> Result<Option<Args>, String> {
     let mut more = Vec::new();
     let (mut output, mut dpi) = (None, 150.0);
     let mut format = Format::Text;
-    let (mut tables, mut review, mut sds) = (false, false, false);
+    let (mut tables, mut review) = (false, false);
+    let mut extract = Vec::new();
     let mut text_mode = Text::All;
     let (mut orientation, mut deskew) = (false, false);
     let text = |p: &mut lexopt::Parser| -> Result<String, String> {
@@ -88,7 +100,10 @@ fn parse() -> Result<Option<Args>, String> {
                 }
             }
             Long("tables") => tables = true,
-            Long("sds") => sds = true,
+            Long("sds") => extract.push(Extract::Sds),
+            Long("invoice") => extract.push(Extract::Invoice),
+            Long("trade") => extract.push(Extract::Trade),
+            Long("form") => extract.push(Extract::Form(text(&mut parser)?)),
             Long("review") => review = true,
             Long("format") => {
                 format = match text(&mut parser)?.as_str() {
@@ -135,9 +150,13 @@ fn parse() -> Result<Option<Args>, String> {
             return Err("read writes text, json or jsonl".into());
         }
         models.get_or_insert_with(String::new);
-    } else if sds || format == Format::Jsonl {
-        return Err("--sds and jsonl belong to 'read'".into());
+    } else if !extract.is_empty() || format == Format::Jsonl {
+        return Err("--sds, --invoice, --trade, --form and jsonl belong to 'read'".into());
     }
+    if extract.len() > 1 {
+        return Err("choose one of --sds, --invoice, --trade and --form".into());
+    }
+    let extract = extract.pop().unwrap_or(Extract::Text);
     let pdf = match command.as_deref() {
         Some("pdf-text" | "read") => None,
         Some("recognize") if more.is_empty() && output.is_none() => None,
@@ -151,7 +170,7 @@ fn parse() -> Result<Option<Args>, String> {
     };
     Ok(Some(Args {
         stored_text: command.as_deref() == Some("pdf-text"),
-        document: read.then_some(sds),
+        document: read.then_some(extract),
         image: image.ok_or("missing input path")?,
         pdf,
         models: models.ok_or("missing --models")?,
@@ -245,8 +264,34 @@ fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
     })
 }
 
+/// The fields and tables of a template.
+fn fill(path: &str, document: &mojifolia::forms::Document) -> Result<String, Error> {
+    #[derive(serde::Serialize)]
+    struct Filled {
+        template: String,
+        /// `None` if the template has no keywords or they were not found.
+        detected: Option<f64>,
+        #[serde(flatten)]
+        extraction: mojifolia::forms::Extraction,
+    }
+    let toml = std::fs::read_to_string(path).map_err(io_error(path))?;
+    let template = mojifolia::forms::Template::from_toml(&toml)
+        .map_err(|e| Error::InvalidOptions(e.to_string()))?;
+    serde_json::to_string(&Filled {
+        detected: template.detect(document),
+        extraction: template.extract(document),
+        template: template.document.id,
+    })
+    .map_err(|e| Error::InvalidDocument(e.to_string()))
+}
+
 /// The `read` command.
-fn write_document(args: &Args, sds: bool, bytes: &[u8], options: &Options) -> Result<(), Error> {
+fn write_document(
+    args: &Args,
+    extract: &Extract,
+    bytes: &[u8],
+    options: &Options,
+) -> Result<(), Error> {
     let engine = (!args.models.is_empty())
         .then(|| Engine::from_manifest(&args.models))
         .transpose()?;
@@ -256,13 +301,26 @@ fn write_document(args: &Args, sds: bool, bytes: &[u8], options: &Options) -> Re
             eprintln!("warning: page {}: {warning}", p.page_number);
         }
     }
-    let output = match (sds, args.format) {
-        (true, Format::Jsonl) => return Err(Error::InvalidOptions("--sds writes json".into())),
-        // SDS sections are only useful as data.
-        (true, _) => document.sds().to_json()?,
-        (false, Format::Json) => document.to_json()?,
-        (false, Format::Jsonl) => document.to_jsonl()?,
-        (false, _) => document.plain_text(),
+    let output = match (extract, args.format) {
+        (Extract::Text, Format::Json) => document.to_json()?,
+        (Extract::Text, Format::Jsonl) => document.to_jsonl()?,
+        (Extract::Text, _) => document.plain_text(),
+        (_, Format::Jsonl) => {
+            return Err(Error::InvalidOptions(
+                "--sds, --invoice, --trade and --form write json".into(),
+            ))
+        }
+        // The rest is only useful as data.
+        (Extract::Sds, _) => document.sds().to_json()?,
+        (Extract::Invoice, _) => mojifolia::invoice::read(&document.form_document()).to_json(),
+        (Extract::Trade, _) => {
+            let read = mojifolia::trade::read(&document.form_document());
+            if read.is_none() {
+                eprintln!("warning: not a trade document this version reads");
+            }
+            serde_json::to_string(&read).map_err(|e| Error::InvalidDocument(e.to_string()))?
+        }
+        (Extract::Form(path), _) => fill(path, &document.form_document())?,
     };
     writeln!(std::io::stdout(), "{}", output.trim_end_matches('\n')).map_err(|source| Error::Io {
         path: "<stdout>".into(),
@@ -284,8 +342,8 @@ fn run(args: &Args) -> Result<(), Error> {
     if args.stored_text {
         return write_stored_text(&bytes, options.limits);
     }
-    if let Some(sds) = args.document {
-        return write_document(args, sds, &bytes, &options);
+    if let Some(extract) = &args.document {
+        return write_document(args, extract, &bytes, &options);
     }
     let engine = Engine::from_manifest(&args.models)?;
     let page = engine.recognize_bytes(&bytes, &options)?;

@@ -1,0 +1,204 @@
+# Forms and invoices
+
+`mojifolia::forms` reads a kind of document from a TOML template: whether a
+document is of that kind, its fields and tables, and whether the numbers agree.
+`mojifolia::invoice` (feature `invoice`) reads Japanese qualified invoices.
+Neither rewrites the text, and what was read is kept apart from what was
+checked. Both work on text with positions, from OCR or from the stored text of
+a PDF, and need no model of their own.
+
+```sh
+mojifolia read invoice.pdf --invoice
+mojifolia read scan.png --models models/local-v6.toml --lang ja --invoice
+mojifolia read form.pdf --form template.toml
+```
+
+In Rust, take the input from `Intake::form_document` or `Page::form_document`:
+
+```rust,ignore
+let document = read_document(None, &std::fs::read("invoice.pdf")?, &Options::default())?;
+let invoice = mojifolia::invoice::read(&document.form_document());
+println!("{}", invoice.to_json());
+```
+
+The crates `mojifolia-forms` and `mojifolia-invoice` can be used without
+mojifolia: build a `Document` from your own pieces of text.
+
+## Templates
+
+```toml
+[document]
+id = "example.order"
+title = "注文書"
+
+[detect]
+keywords = ["注文書", "注文番号"]
+minimum_matches = 2          # default 1
+exclude = ["見積"]
+
+[[fields]]
+id = "order_number"
+labels = ["注文番号"]        # tried in this order
+
+[[fields]]
+id = "total"
+labels = ["合計金額", "合計"]
+type = "amount"              # text (default), amount, decimal or date
+position = "any"             # any (default), right or below
+required = true
+
+[[fields]]
+id = "goods"
+labels = ["小計"]
+type = "amount"
+
+[[fields]]
+id = "tax"
+labels = ["消費税"]
+type = "amount"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["goods", "tax"]
+tolerance = 0
+
+[[tables]]
+id = "items"
+minimum_columns = 2          # headings needed to find the table
+end = ["小計", "合計"]       # a row starting with one of these ends it
+
+[[tables.columns]]
+id = "name"
+labels = ["品名"]
+
+[[tables.columns]]
+id = "amount"
+labels = ["金額"]
+type = "amount"
+```
+
+A template may also split numbered sections (`[sections]`), as
+[the one for safety data sheets](../src/sds.toml) does.
+
+- A label matches regardless of spaces, width and letter case.
+- A value stands after its label, to its right, or below it.
+- A table has any number of rows and needs no ruling lines. It continues on the
+  next page if its heading row is repeated there. `left` of a row keeps the
+  indentation, and `unit` the multiplier of a note such as `（単位：千円）`.
+
+## Items without headings
+
+`[[item_lines]]` reads items listed as on receipts: a name and a price in a row,
+with a count line such as `2コ × 単150` before or after it. The result is a table
+with `description`, `amount` and, where stated, `quantity`, `unit` and
+`unit_price`.
+
+```toml
+[[item_lines]]
+id = "items"
+end = ["小計", "合計"]          # a row with one of these ends the items
+skip = ["お預り", "お釣り"]      # rows that are not items
+discount = ["値引", "割引"]      # the amount is taken off
+units = ["点", "コ", "個"]
+```
+
+A price needs a currency sign (`¥`, `円`) or must stand in the column of the
+prices that have one.
+
+## Values
+
+Every value has `raw` (as written), `parsed`, `page`, `rect`, `line_id` and
+`alternatives` (other readings of the line).
+
+| `parsed.kind` | Meaning |
+|---|---|
+| `amount` | Whole number. `△`, `▲`, `(…)` and `-` make it negative |
+| `decimal` | `digits / 10^scale` |
+| `date` | `YYYY-MM-DD`, also from `令和9年4月1日` |
+| `blank` | A dash. Not zero |
+| `unreadable` | Not in the expected form, for example `1.000` as an amount. Nothing is guessed |
+
+Positions are on the upright page: if the page was turned or deskewed they
+differ from the input image. Use `line_id` to go back to the [page
+JSON](json.md). For stored PDF text the widths are estimates.
+
+## Checks
+
+A check has a `rule`, a `status` (`passed`, `failed`, or `unknown` when
+something needed is missing), the `difference`, the `fields` involved and, if
+another reading of one line would make it pass, a `suggestion`.
+
+## Trade documents
+
+`--trade` picks one of four built-in templates
+([`src/trade/`](../src/trade)): commercial invoices, packing lists, export
+declarations (customs form C-5010) and import declarations (C-5020). It prints
+the template, fields, item table and checks, or `null`.
+
+```sh
+mojifolia read invoice.pdf --trade
+```
+
+Templates also have these keys:
+
+| Key | Meaning |
+|---|---|
+| `type = "money"` | Currency and decimals, such as `US$1,200.50` |
+| `type = "thousands"` | A 千円 column: `2,500 000` is 2500000 |
+| `lines = 4` | A text value of several rows under its label |
+| `position = "beside"` | Right of the label, a little above or below it |
+| `require = "column"` | Rows without it continue the text above, or are dropped |
+| `[[row_products]]` | `equals` is the product of two `factors` in each row |
+| `[[column_sums]]` | A field is the sum of a column |
+| `[[at_least]]` | Field `large` is not below field `small` |
+| `position = "left"` | Left of the label |
+| `[[rate_lines]]` | Lines of base, rate and tax found around each rate, with their totals |
+
+**Limits.** Nothing is judged under customs law and no code is looked up. The
+item names and codes of the import declaration are not read. Its tax lines are
+found by their rates, so a rate that is not recognized leaves its line out, and
+the totals then do not pass. A value without a
+label, such as a seller printed at the top, is not found. In stored PDF text,
+columns set close together can come out as one piece, which leaves a quantity
+in the description. Measured on sample documents
+([`scripts/make-trade-forms.py`](../scripts/make-trade-forms.py)) and the
+customs examples of the two declarations, not on real ones.
+
+## Qualified invoices
+
+`--invoice` gives the kind (`jp_qualified_invoice`, or
+`jp_simplified_invoice` when no recipient is named), number, dates, issuer and
+registration number, recipient, items, the amount and tax of each rate, total,
+bank account lines and `validation`:
+
+Receipts have no heading row: their items come from `[[item_lines]]`
+([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
+`change`, `item_count`, `payment_method` (`cash`, `credit_card`, `debit_card`,
+`electronic_money`, `code` or `voucher`), `transaction_time` and `phone`.
+
+| Rule | Passes when |
+|---|---|
+| `tax_10`, `tax_8`, `tax_1` | The tax is the rate of the amount, rounded down, up or to the nearest yen, once per rate |
+| `rate_N_on_date` | The rate applied on the date of the sale |
+| `item_N` | Quantity × unit price is the amount, within one yen |
+| `items_sum`, `items_sum_N` | The items add up to the stated amounts |
+| `total` | The amounts, plus tax where not included, make the total |
+| `subtotal` | The items add up to the stated subtotal |
+| `change` | Money handed over is the total plus the change |
+| `item_count` | The counts add up to the stated number (does not affect `arithmetic`) |
+
+Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
+`missing_qualified` and `missing_simplified` list required entries that were
+not found.
+
+**Limits.** This is not a ruling on whether an invoice qualifies for tax
+purposes. Registration numbers are not looked up (`registration` is always
+`not_checked`); a warning asks to compare a number whose digits are not a
+corporate number, which is also normal for sole proprietors. It has been measured only
+on sample invoices and receipts
+([`scripts/make-invoices.py`](../scripts/make-invoices.py),
+[`scripts/make-receipts.py`](../scripts/make-receipts.py) and 10 sample images of
+[Japan OCR Mini Benchmark](https://huggingface.co/datasets/K10124/japan-ocr-mini-benchmark),
+CC BY 4.0) and four receipt examples in National Tax Agency guidance, not on
+photographs of paper receipts.

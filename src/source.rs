@@ -1,6 +1,6 @@
 //! Engine-neutral recognition results and the only path that builds a [`Page`].
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cjk::{is_bopomofo, is_han, is_kana};
 use crate::layout::{analyze, Item};
@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// One detected line as reported by a recognizer.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecognizedLine {
     pub quad: Quad,
     pub direction: Direction,
@@ -85,7 +85,9 @@ pub fn build_page_with_rules(
     } else {
         &none
     };
-    let layout = analyze(&items, rules);
+    let size = to_layout.apply_quad(Quad::from_rect(0.0, 0.0, width.into(), height.into()));
+    let (left, top, right, bottom) = size.bounds();
+    let layout = analyze(&items, rules, (right - left, bottom - top));
     let mut ids = vec![String::new(); lines.len()];
     for (rank, &i) in layout.order.iter().enumerate() {
         ids[i] = format!("p1-l{:04}", rank + 1);

@@ -10,7 +10,7 @@ mod find;
 mod statement;
 
 pub use accounts::concept;
-pub use check::{check, check_trial_balance, Check, Item};
+pub use check::{check, check_between, check_trial_balance, Check, CrossCheck, Item};
 pub use find::find_statements;
 pub use mojifolia_forms::{Status, Suggestion, Value};
 pub use statement::{read_statement, Column, Kind, Period, Statement};

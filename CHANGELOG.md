@@ -10,6 +10,18 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
 ### Added
 
+- `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small
+  text that had to be shrunk, such as a newspaper, again with the larger
+  detector (`[fine_detection]` in the manifest).
+- `stitch_bands` in a detector section: joins boxes that a band of `band_pixels`
+  cut in two, so that pages with long vertical lines can be read in bands too.
+- Financial statements: totals are checked against the rows listed above them,
+  and `financial::check_between` compares the amounts that the income statement
+  and the cash flows share. The MCP server returns the latter as `between`.
+- Financial statements: statements of changes in equity
+  (`Kind::ChangesInEquity`) and IFRS account names and rules
+  (`Statement::ifrs`). IFRS is experimental: checks can fail on correct
+  amounts, and the MCP server adds a `warning`.
 - Invoices: returns and discounts stated per rate are read into `returns` and
   taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
   list of what to compare with the original.
@@ -36,6 +48,12 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 - On Macs with Apple silicon, recognition uses efficiency cores beside the
   performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
   gives the former number.
+
+### Fixed
+
+- Financial statements: an account name that continues below its amounts is
+  read whole, an amount of one digit after a note mark is no longer dropped,
+  and a unit written as "百万円" alone over the columns is found.
 
 ## 0.3.0 - 2027-01-02
 

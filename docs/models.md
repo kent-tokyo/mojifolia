@@ -60,6 +60,20 @@ mojifolia fetch-models models/local-v6-accurate.toml
 mojifolia recognize page.png --models models/local-v6-accurate.toml --lang ja
 ```
 
+## Larger detector only where needed
+
+`models/local-v6-auto.toml` reads like `local-v6.toml`. A page that is larger
+than 1600 px and whose text is then smaller than `small_text`, typically a
+newspaper, is detected again at up to 2560 px with PP-OCRv6_medium_det, in bands
+to limit memory. Lines are still read by the small recognizers. Other pages are
+not affected. It finds more characters, but on some of these pages their order
+is worse; see [benchmarks](benchmarks.md#larger-detector-only-where-needed).
+
+```sh
+mojifolia fetch-models models/local-v6-auto.toml
+mojifolia recognize newspaper.jpg --models models/local-v6-auto.toml --lang zh-Hant
+```
+
 ## Detection only
 
 `models/local-detect.toml` is for `mojifolia detect` on screenshots. It lists no
@@ -112,7 +126,8 @@ Unknown keys are errors. Take `models/local.toml` as a template.
 | Section | Keys |
 |---|---|
 | all | `id`, `path`, `sha256`, `license`, `source`, `revision` |
-| `[detection]` | `channel_order` (`bgr` or `rgb`), `mean`, `std`, `max_side`, `threshold`, `box_threshold`, `unclip_ratio` |
+| `[fine_detection]` | optional, the keys of `[detection]`; see [above](#larger-detector-only-where-needed) |
+| `[detection]` | `channel_order` (`bgr` or `rgb`), `mean`, `std`, `max_side`, `threshold`, `box_threshold`, `unclip_ratio`, `band_pixels` (optional), `small_text` (optional), `stitch_bands` (optional) |
 | `[orientation]` | optional, only needed for `--orient` |
 | `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `thicken_below` (optional), `dict_source` (optional), `languages` |
 

@@ -78,6 +78,9 @@ const LONG_LINE: f64 = 4.0;
 /// Vertical pages with this many lines are ordered by paragraph.
 const DENSE_LINES: usize = 80;
 
+/// Neighbouring vertical columns are at most this many line thicknesses apart.
+const COLUMN_RUN_GAP: f64 = 1.5;
+
 pub(crate) struct Item<'a> {
     pub quad: Quad,
     pub direction: Direction,
@@ -162,6 +165,61 @@ fn is_number(text: &str) -> bool {
     text.trim() == "-" || (digits > 0 && digits >= letters)
 }
 
+/// On a mostly horizontal page, vertical columns that stand side by side are
+/// read together, right to left. Returns the groups of two or more, in that
+/// order.
+fn column_runs(items: &[Item], rects: &[Rect], body: &[usize], rules: &Rules) -> Vec<Vec<usize>> {
+    // Mostly horizontal by characters, not by boxes: on a vertical page, single
+    // characters and page furniture can make most boxes look horizontal.
+    let (mut vertical, mut all) = (0, 0);
+    for &i in body {
+        let chars = items[i].text.chars().filter(|c| !c.is_whitespace()).count();
+        all += chars;
+        if items[i].direction == Direction::Vertical {
+            vertical += chars;
+        }
+    }
+    if vertical * 2 > all {
+        return Vec::new();
+    }
+    let mut columns: Vec<usize> = body
+        .iter()
+        .copied()
+        .filter(|&i| {
+            items[i].direction == Direction::Vertical && rects[i].h() >= LONG_LINE * rects[i].w()
+        })
+        .collect();
+    columns.sort_by(|&a, &b| {
+        (rects[b].l + rects[b].r)
+            .total_cmp(&(rects[a].l + rects[a].r))
+            .then(rects[a].t.total_cmp(&rects[b].t))
+            .then(a.cmp(&b))
+    });
+    let beside = |a: usize, b: usize| {
+        let (a, b) = (rects[a], rects[b]);
+        let overlap = a.b.min(b.b) - a.t.max(b.t);
+        let gap = a.l.max(b.l) - a.r.min(b.r);
+        let ruled = rules.vertical.iter().any(|rule| {
+            rule.at > a.r.min(b.r)
+                && rule.at < a.l.max(b.l)
+                && rule.to.min(a.b.min(b.b)) > rule.from.max(a.t.max(b.t))
+        });
+        !ruled && gap <= COLUMN_RUN_GAP * a.w().max(b.w()) && overlap >= 0.5 * a.h().min(b.h())
+    };
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for i in columns {
+        match runs
+            .iter_mut()
+            .find(|run| run.iter().any(|&j| beside(i, j)))
+        {
+            Some(run) => run.push(i),
+            None => runs.push(vec![i]),
+        }
+    }
+    runs.retain(|run| run.len() > 1);
+    runs
+}
+
 /// `size` is the width and height of the page in the layout frame.
 pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout {
     let rects: Vec<Rect> = items
@@ -175,8 +233,15 @@ pub(crate) fn analyze(items: &[Item], rules: &Rules, size: (f64, f64)) -> Layout
     let parents = attach_ruby(items, &rects, &mut roles);
 
     let body: Vec<usize> = (0..items.len()).filter(|&i| parents[i].is_none()).collect();
-    // A ruled table takes part in the page layout as one box.
-    let blocks = table_blocks(items, &rects, &body, rules);
+    // A ruled table takes part in the page layout as one box, and so does a
+    // run of vertical columns.
+    let mut blocks = table_blocks(items, &rects, &body, rules);
+    let free: Vec<usize> = body
+        .iter()
+        .copied()
+        .filter(|i| !blocks.iter().any(|b| b.contains(i)))
+        .collect();
+    blocks.extend(column_runs(items, &rects, &free, rules));
     let mut all = rects.clone();
     let mut directions: Vec<Direction> = items.iter().map(|i| i.direction).collect();
     let mut inside = vec![false; items.len()];
@@ -339,7 +404,7 @@ struct Page<'a> {
     directions: Vec<Direction>,
     /// Lines that are a number, an amount or an empty-cell dash.
     numbers: Vec<bool>,
-    /// Indices from here on are whole tables.
+    /// Indices from here on are blocks: whole tables or runs of columns.
     tables: usize,
     /// The page is known to be set vertically.
     vertical: bool,

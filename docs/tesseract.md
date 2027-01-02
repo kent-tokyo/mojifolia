@@ -55,7 +55,7 @@ Measure before switching. Pages need a ground truth file, see
 printed.
 
 ```sh
-scripts/fetch-models.sh
+cargo run --release -- fetch-models models/local-v6.toml
 scripts/fetch-tessdata.sh
 cargo build --release
 python3 scripts/evaluate.py my-pages --manifest models/local-v6.toml

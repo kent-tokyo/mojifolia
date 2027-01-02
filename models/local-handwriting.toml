@@ -1,5 +1,5 @@
 # Experimental, for handwriting. Get the models with
-# scripts/fetch-models.sh --handwriting
+# mojifolia fetch-models models/local-handwriting.toml
 schema_version = 1
 
 [detection]
@@ -52,6 +52,7 @@ revision = "5daa70e3889a5bc4a6294ca47c584d387d00b654"
 channel_order = "bgr"
 dict_path = "korean_handwriting_rec/dict.txt"
 dict_sha256 = "94fc752de57272187764adaee70f02370ab6567feb9ea8ca0a03270835c707b1"
+dict_source = "model/ppocrv5_korean_dict.txt"
 height = 48
 min_width = 320
 append_space = true

@@ -34,11 +34,13 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       # Public PaddleOCR models, pinned by revision and SHA-256.
       - uses: actions/cache@v5
+        id: models
         with:
           path: models/*_onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: models-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
       - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
-      - run: scripts/fetch-models.sh
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked --all-features -- fetch-models models/local.toml models/local-v6.toml
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo check --no-default-features

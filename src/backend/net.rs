@@ -565,7 +565,7 @@ mod tests {
 
     /// Every downloaded model gives what RTen alone gives, up to rounding.
     #[test]
-    #[ignore = "needs the models of scripts/fetch-models.sh"]
+    #[ignore = "needs the downloaded models"]
     fn real_models_match_rten() {
         let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("models");
         for (name, shape) in [

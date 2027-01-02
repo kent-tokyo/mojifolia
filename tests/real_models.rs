@@ -1,4 +1,4 @@
-//! Tests that need the downloaded models (`scripts/fetch-models.sh`).
+//! Tests that need the downloaded models (`mojifolia fetch-models`).
 //!
 //! Run with `cargo test --release --test real_models -- --ignored --nocapture`.
 #![cfg(feature = "inference")]
@@ -9,7 +9,7 @@ const LANGS: [&str; 4] = ["ja", "zh-Hans", "zh-Hant", "ko"];
 
 fn engine() -> Engine {
     let path = std::env::var("MOJIFOLIA_MODELS").unwrap_or_else(|_| "models/local.toml".into());
-    Engine::from_manifest(path).expect("run scripts/fetch-models.sh first")
+    Engine::from_manifest(path).expect("fetch the models first, see docs/models.md")
 }
 
 fn sample(name: &str) -> (Vec<u8>, serde_json::Value) {

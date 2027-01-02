@@ -2,11 +2,12 @@
 
 [![codecov](https://codecov.io/gh/kent-tokyo/mojifolia/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/mojifolia)
 
-日本語、簡体字中国語、繁体字中国語、韓国語の印刷文書を読み取る、Rust製のOCRです。
+日本語、簡体字中国語、繁体字中国語、韓国語の印刷文書を読み取る、pure RustのOCRです。
 認識はすべて手元のマシンで行い、ネットワークには接続しません。
 
 [English README](README.md) | [ドキュメント(英語)](docs/README.md) | [変更履歴(英語)](CHANGELOG.md)
 
+- [pure Rust](#pure-rust)です。CやC++のライブラリ、ONNX Runtime、Tesseract、Pythonは使いません
 - 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
 - hOCR、ALTO、TSV、PAGE XMLも出力できます
 - 文字を読まずに位置だけを返せます。画面のスクリーンショットにも使えます(`mojifolia detect`)
@@ -42,7 +43,12 @@ curl -fL -o models/local-v6.toml "$base/models/local-v6.toml"
 bash fetch-models.sh models
 ```
 
-リポジトリをcloneした場合は、`scripts/fetch-models.sh` を実行するだけで済みます。
+mainブランチと次の版では、`python3` もシェルスクリプトも使わずに取得できます。Windowsでも同じです。
+
+```sh
+mojifolia fetch-models models/local-v6.toml
+```
+
 ネットワークにつながらないマシンで使う場合は、[オフラインでの導入(英語)](docs/models.md#offline-install)を参照してください。
 
 ## コマンド
@@ -143,6 +149,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `inference` | `Engine` |
 | `pdf` | 検索可能PDFと、保存済みの文字の取り出し。`inference` を含む |
 | `cli`(既定) | `mojifolia` コマンド。`pdf` を含む |
+
+## pure Rust
+
+ライブラリ、コマンド、`mojifolia-desktop`と、それらの依存関係は、すべての機能フラグを有効にしてもRustだけでできています。
+推論は[RTen](https://github.com/robertknight/rten)とmojifolia自身の演算で行い、ONNX Runtimeは使いません。画像とPDFの読み込みもRustです。
+C、C++、アセンブリのファイルはコンパイルしません。依存関係に混ざるとテストが失敗します。
+なお、ほかのRustのプログラムと同じく、Rustの標準ライブラリはOSのCライブラリを使います。`mojifolia-desktop`はWindowsとmacOSのライブラリも呼び出します。
+
+Rustではない部分は次のとおりです。
+
+- モデルはデータです。PaddleOCRの重みをONNXファイルで使います。
+- `fetch-models` はOSの `curl` を呼び出します。ほかの処理は外部のプログラムを使いません。
+- C、Python、MCPの接続部分はRustで書いています。相手側に必要なCのヘッダーと、npmパッケージの少量のJavaScriptだけが例外です。
+- テスト用ページの作成、精度の測定、他のOCRとの比較に使うスクリプトはPythonです。ライブラリには含まれません。
+
+詳しくは[設計の説明(英語)](docs/design.md#pure-rust)にあります。
 
 ## 他の言語やツールから使う
 

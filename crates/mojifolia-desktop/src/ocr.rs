@@ -91,7 +91,7 @@ fn load<'a>(slot: &'a mut Option<Engine>, manifest: &PathBuf) -> Result<&'a Engi
     if slot.is_none() {
         *slot = Some(Engine::from_manifest(manifest).map_err(|e| {
             Error::Unavailable(format!(
-                "OCR is not available: {e}. Run scripts/fetch-models.sh"
+                "OCR is not available: {e}. Get the models with `mojifolia fetch-models`"
             ))
         })?);
     }

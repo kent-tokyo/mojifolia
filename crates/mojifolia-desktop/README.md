@@ -1,7 +1,8 @@
 # mojifolia-desktop
 
 Find a text such as 保存 in the window of a desktop application and get its
-coordinates on the screen. Written in Rust, on Windows and macOS.
+coordinates on the screen. Written in pure Rust, on Windows and macOS: it calls
+the libraries of the system, and no C or C++ is compiled.
 
 The accessibility interface of the system is asked first (UI Automation or
 AXUIElement). If it has no match, a picture of the window is read with
@@ -12,7 +13,7 @@ painted over in the picture, and no administrator rights are needed.
 ## Command line
 
 ```sh
-scripts/fetch-models.sh
+cargo run --release -- fetch-models models/local-v6.toml
 cargo run --release -p mojifolia-desktop -- list
 cargo run --release -p mojifolia-desktop -- find 保存 --window 0x30b2c
 ```

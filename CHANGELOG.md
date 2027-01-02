@@ -7,8 +7,13 @@ version may contain breaking changes.
 
 ### Added
 
-- `models/local-v6-accurate.toml` (`scripts/fetch-models.sh --accurate`): the
-  larger PP-OCRv6 models, which find more text at about five times the time.
+- `mojifolia fetch-models`: downloads the models of a manifest and checks them.
+  It replaces `scripts/fetch-models.sh` and needs neither Python nor a shell. The
+  manifest key `dict_source` names a dictionary that is a file of its own.
+- A test that the library, the desktop search, the bindings and the browser package
+  depend on no crate that builds or links C, C++ or assembly code.
+- `models/local-v6-accurate.toml`: the larger PP-OCRv6 models, which find
+  more text at about five times the time.
 - `local-v6.toml` detects a low-resolution page with small text a second time,
   enlarged (`small_text` in the manifest).
 - Japanese and Chinese lines keep ordinary digits, letters and `%` where the
@@ -43,7 +48,7 @@ version may contain breaking changes.
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
 - MCP server: `list_files`, `read_invoice`, `read_tax_invoice`, `read_trade`,
   `read_financial_statement` and `read_form`, and
-  `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
+  `orient` for turned pages. `tools/xtask` packs it with the models for Claude Desktop.
 - `financial::find_statements` finds the statements in a longer report.
 - `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
@@ -67,6 +72,8 @@ version may contain breaking changes.
 
 ### Changed
 
+- The npm package and the MCP bundles are built by a Rust program, `tools/xtask`,
+  instead of Python scripts. Their content is the same.
 - `read --sds` finds more headings: `セクション1`, `項目 1.`, `章节： 1.`,
   `部分 1`, titles without a number that follow the section before, and sheets
   with a summary before the sections. Sheets that number the composition 2 and

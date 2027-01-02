@@ -1,4 +1,4 @@
-//! Needs the downloaded models (`scripts/fetch-models.sh`).
+//! Needs the downloaded models (`mojifolia fetch-models`).
 
 use std::time::Duration;
 

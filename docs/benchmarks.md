@@ -424,7 +424,7 @@ The recognized text was the same on every line.
 Generated pages need Pillow and the Noto CJK fonts.
 
 ```sh
-scripts/fetch-models.sh
+cargo run --release -- fetch-models models/local.toml models/local-v6.toml
 cargo build --release
 python3 scripts/make-eval.py out/eval
 python3 scripts/evaluate.py out/eval/test --manifest models/local.toml

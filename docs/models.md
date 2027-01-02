@@ -1,13 +1,14 @@
 # Models
 
-Models are not part of the crate or the repository. `scripts/fetch-models.sh`
+Models are not part of the crate or the repository. `mojifolia fetch-models`
 downloads PaddleOCR models (Apache-2.0) from fixed revisions of the official
 [PaddlePaddle repositories](https://huggingface.co/PaddlePaddle) on Hugging Face
-and checks their SHA-256. It needs `curl` and `python3`.
+and checks their SHA-256. It needs `curl`. Version 0.2.0 does not have this
+command; see the README for its script.
 
 ```sh
-scripts/fetch-models.sh            # into models/
-scripts/fetch-models.sh some/dir   # elsewhere; put the manifest there too
+mojifolia fetch-models models/local-v6.toml     # into models/
+mojifolia fetch-models some/dir/local-v6.toml   # elsewhere
 ```
 
 ## Which manifest
@@ -56,7 +57,7 @@ at up to 2560 px. It finds more text (see
 and takes about five times as long as `local-v6.toml`, with about 2 GB of memory.
 
 ```sh
-scripts/fetch-models.sh --accurate
+mojifolia fetch-models models/local-v6-accurate.toml
 mojifolia recognize page.png --models models/local-v6-accurate.toml --lang ja
 ```
 
@@ -65,14 +66,14 @@ mojifolia recognize page.png --models models/local-v6-accurate.toml --lang ja
 `models/local-detect.toml` is for `mojifolia detect` on screenshots. It lists no
 recognizer, shrinks images to 960 px and draws tighter boxes
 (`unclip_ratio = 0.7`) than the other manifests. It uses the files that
-`scripts/fetch-models.sh` gets.
+`local-v6.toml` uses.
 
 ## Handwriting
 
 Handwriting support is experimental. Use `models/local-handwriting.toml`:
 
 ```sh
-scripts/fetch-models.sh --handwriting   # about 90 MB more
+mojifolia fetch-models models/local-handwriting.toml   # about 100 MB
 mojifolia recognize memo.jpg --models models/local-handwriting.toml --lang ja
 ```
 
@@ -114,7 +115,7 @@ Unknown keys are errors. Take `models/local.toml` as a template.
 | all | `id`, `path`, `sha256`, `license`, `source`, `revision` |
 | `[detection]` | `channel_order` (`bgr` or `rgb`), `mean`, `std`, `max_side`, `threshold`, `box_threshold`, `unclip_ratio` |
 | `[orientation]` | optional, only needed for `--orient` |
-| `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `thicken_below` (optional), `languages` |
+| `[recognizers.<name>]` | `channel_order`, `dict_path`, `dict_sha256`, `height`, `min_width`, `append_space`, `space_threshold` (optional), `thicken_below` (optional), `dict_source` (optional), `languages` |
 
 - `max_side` is the longest image side in pixels given to the detector. A larger
   value finds more small text and needs more time and memory.
@@ -122,6 +123,8 @@ Unknown keys are errors. Take `models/local.toml` as a template.
   pixels at twice the input height. Without the key nothing is changed.
 - `space_threshold` restores a space when the model gives it at least this
   probability. Without the key nothing is restored.
+- `fetch-models` downloads `inference.onnx` of `revision` from `source`. The
+  dictionary is taken from `inference.yml` there, or is the file `dict_source`.
 - Each language may be listed by one recognizer only. A language without a
   recognizer is an error. There is no silent fallback to another one.
 - The dictionary has one label per line. Its length must match the model output,
@@ -132,7 +135,7 @@ Unknown keys are errors. Take `models/local.toml` as a template.
 On a machine with network access, in a clone of the repository:
 
 ```sh
-scripts/fetch-models.sh
+cargo run --release -- fetch-models models/local-v6.toml
 mkdir -p .cargo && cargo vendor vendor > .cargo/config.toml
 ```
 

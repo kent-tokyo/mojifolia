@@ -3,9 +3,12 @@ use std::process::ExitCode;
 
 use mojifolia::{Engine, Error, Language, Limits, Options};
 
+#[path = "../cli/fetch.rs"]
+mod fetch;
+
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]";
+[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...";
 
 struct Args {
     image: String,
@@ -483,7 +486,29 @@ fn exit_code(error: &Error) -> u8 {
     }
 }
 
+/// The `fetch-models` command, which shares no option with the others.
+fn fetch_models(manifests: &[String]) -> ExitCode {
+    if manifests.is_empty() || manifests.iter().any(|a| a.starts_with('-')) {
+        eprintln!("{}", fetch::USAGE);
+        return ExitCode::from(2);
+    }
+    match fetch::run(manifests) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(exit_code(&e))
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    if let Some(("fetch-models", manifests)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
+        return fetch_models(manifests);
+    }
     match parse() {
         Ok(None) => {
             println!("{USAGE}");

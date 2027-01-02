@@ -1,7 +1,7 @@
 # Finds where text is on screenshots, without reading it (`mojifolia detect`).
 # It loads no recognizer and shrinks images to 960 px for speed. For photographed
 # or scanned pages use local-v6.toml. Boxes are tighter than there, so that
-# they fit the text of a screen. Get the models with scripts/fetch-models.sh
+# they fit the text of a screen. Get the models with `mojifolia fetch-models`
 schema_version = 1
 
 [detection]

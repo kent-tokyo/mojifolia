@@ -161,11 +161,8 @@ impl Drop for Client {
     }
 }
 
-fn sample() -> Vec<u8> {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/sample_pdf.py");
-    let out = std::env::temp_dir().join(format!("mojifolia-mcp-{}.pdf", std::process::id()));
-    assert!(Command::new(script).arg(&out).status().unwrap().success());
-    std::fs::read(out).unwrap()
+fn sample() -> &'static [u8] {
+    include_bytes!("../../tests/sample.pdf")
 }
 
 #[test]

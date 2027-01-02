@@ -1,0 +1,21 @@
+# Builds the npm package and the MCP bundles. Never a dependency of mojifolia.
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.94"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+half = "2"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+toml = { version = "0.9", features = ["preserve_order"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# Converting the weights is slow without optimization.
+[profile.dev]
+opt-level = 2
+
+[workspace]

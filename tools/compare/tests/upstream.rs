@@ -1,5 +1,5 @@
 //! Why upstream ocrs is not used as the backend: its public API cannot run the
-//! PaddleOCR models. Needs `scripts/fetch-models.sh`.
+//! PaddleOCR models. Needs `mojifolia fetch-models`.
 //!
 //! cargo test --release --manifest-path tools/compare/Cargo.toml -- --ignored --nocapture
 

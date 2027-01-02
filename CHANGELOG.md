@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Added
+
+- `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small
+  text that had to be shrunk, such as a newspaper, again with the larger
+  detector (`[fine_detection]` in the manifest).
+- `stitch_bands` in a detector section: joins boxes that a band of `band_pixels`
+  cut in two, so that pages with long vertical lines can be read in bands too.
+
 ## 0.3.0 - 2027-01-02
 
 ### Added

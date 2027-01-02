@@ -1,5 +1,7 @@
 //! DB text detection: one box per text line.
 
+use std::sync::OnceLock;
+
 use rayon::prelude::*;
 use rten_imageproc::{find_contours, min_area_rect, simplify_polygon, RetrievalMode};
 use rten_tensor::prelude::*;
@@ -25,6 +27,13 @@ const CUT_MARGIN: usize = 8;
 pub(crate) struct Detector {
     model: super::Net,
     spec: DetectionSpec,
+    fine: Option<Fine>,
+}
+
+/// The larger detector for pages with small text, loaded on first use.
+struct Fine {
+    spec: DetectionSpec,
+    loaded: OnceLock<Box<Detector>>,
 }
 
 pub(crate) struct Detection {
@@ -33,12 +42,41 @@ pub(crate) struct Detection {
     pub scores: Vec<f32>,
     /// Maps original image coordinates to detector input coordinates.
     pub resize: Transform,
+    /// The page was detected again by the fine detector.
+    pub fine: bool,
 }
 
 impl Detector {
     pub fn load(spec: DetectionSpec, files: &mut Files) -> Result<Self, Error> {
         let model = load_wide(spec.model_bytes(files)?)?;
-        Ok(Self { model, spec })
+        Ok(Self {
+            model,
+            spec,
+            fine: None,
+        })
+    }
+
+    /// Detect pages that had to be shrunk and have small text with `spec`
+    /// instead. It is loaded here from memory, or else on first use.
+    pub fn with_fine(mut self, spec: DetectionSpec, files: &mut Files) -> Result<Self, Error> {
+        let loaded = OnceLock::new();
+        if matches!(files, Files::Memory(_)) {
+            let _ = loaded.set(Box::new(Self::load(spec.clone(), files)?));
+        }
+        self.fine = Some(Fine { spec, loaded });
+        Ok(self)
+    }
+
+    pub fn fine_spec(&self) -> Option<&DetectionSpec> {
+        self.fine.as_ref().map(|f| &f.spec)
+    }
+
+    fn fine_detector(fine: &Fine) -> Result<&Detector, Error> {
+        if let Some(d) = fine.loaded.get() {
+            return Ok(d);
+        }
+        let d = Self::load(fine.spec.clone(), &mut Files::Disk)?;
+        Ok(fine.loaded.get_or_init(|| Box::new(d)))
     }
 
     pub fn spec(&self) -> &DetectionSpec {
@@ -64,6 +102,17 @@ impl Detector {
                 found = self.find(image, width, height)?;
             }
         }
+        let mut used_fine = false;
+        if let (Some(fine), Some(limit)) = (&self.fine, self.spec.small_text) {
+            let shrunk = width < image.width || height < image.height;
+            let small = median_height(&found).is_some_and(|h| h < f64::from(limit));
+            if max_side.is_none() && shrunk && small {
+                let detector = Self::fine_detector(fine)?;
+                (width, height) = detector.input_size(image, None);
+                found = detector.find(image, width, height)?;
+                used_fine = true;
+            }
+        }
         let resize = Transform::scale(
             width as f64 / image.width as f64,
             height as f64 / image.height as f64,
@@ -86,6 +135,7 @@ impl Detector {
             quads,
             scores,
             resize,
+            fine: used_fine,
         })
     }
 
@@ -225,6 +275,13 @@ impl Detector {
         height: usize,
         bands: &[Band],
     ) -> Result<Option<Vec<(Quad, f32)>>, Error> {
+        if self.spec.stitch_bands && bands.len() > 1 {
+            let mut parts = Vec::new();
+            for band in bands {
+                parts.push(self.run_band(image, width, height, band.top, band.bottom)?);
+            }
+            return Ok(Some(stitch(parts)));
+        }
         let mut found = Vec::new();
         for band in bands {
             for (quad, score) in self.run_band(image, width, height, band.top, band.bottom)? {
@@ -242,6 +299,51 @@ impl Detector {
         }
         Ok(Some(found))
     }
+}
+
+/// A box made of the boxes of one or more bands.
+struct Joined {
+    bounds: (f64, f64, f64, f64),
+    quad: Quad,
+    score: f32,
+    /// The last band that added to it.
+    band: usize,
+}
+
+/// Boxes of all bands as one list. Boxes of neighboring bands that cover the
+/// same text, whole or in two parts, become one box around both.
+fn stitch(parts: Vec<Vec<(Quad, f32)>>) -> Vec<(Quad, f32)> {
+    let mut all: Vec<Joined> = Vec::new();
+    for (band, boxes) in parts.into_iter().enumerate() {
+        for (quad, score) in boxes {
+            let (l, t, r, b) = quad.bounds();
+            let same = all.iter_mut().find(|j| {
+                let (ol, ot, or, ob) = j.bounds;
+                let x = or.min(r) - ol.max(l);
+                let y = ob.min(b) - ot.max(t);
+                j.band + 1 == band
+                    && x >= 0.6 * (r - l).min(or - ol)
+                    && y >= 0.5 * (b - t).min(ob - ot)
+            });
+            match same {
+                Some(j) => {
+                    let (ol, ot, or, ob) = j.bounds;
+                    let (l, t, r, b) = (ol.min(l), ot.min(t), or.max(r), ob.max(b));
+                    j.bounds = (l, t, r, b);
+                    j.quad = Quad::from_rect(l, t, r - l, b - t);
+                    j.score = j.score.max(score);
+                    j.band = band;
+                }
+                None => all.push(Joined {
+                    bounds: (l, t, r, b),
+                    quad,
+                    score,
+                    band,
+                }),
+            }
+        }
+    }
+    all.into_iter().map(|j| (j.quad, j.score)).collect()
 }
 
 /// The image scaled, with both sides multiples of the network stride.
@@ -390,7 +492,7 @@ fn upright(mut c: [Point; 4]) -> Quad {
 
 #[cfg(test)]
 mod tests {
-    use super::{bands, upright, BAND_OVERLAP, STRIDE};
+    use super::{bands, stitch, upright, BAND_OVERLAP, STRIDE};
     use crate::{Point, Quad};
 
     #[test]
@@ -411,6 +513,25 @@ mod tests {
         }
         assert_eq!(next, usize::MAX);
         assert_eq!(all[0].to, 320);
+    }
+
+    #[test]
+    fn boxes_cut_by_a_band_are_joined() {
+        let column = |x, top, height| (Quad::from_rect(x, top, 10.0, height), 0.5);
+        let first = vec![column(0.0, 20.0, 180.0), column(12.0, 20.0, 60.0)];
+        let second = vec![column(0.0, 100.0, 200.0), column(24.0, 120.0, 60.0)];
+        let joined: Vec<_> = stitch(vec![first, second])
+            .into_iter()
+            .map(|q| q.0.bounds())
+            .collect();
+        assert_eq!(
+            joined,
+            [
+                (0.0, 20.0, 10.0, 300.0),
+                (12.0, 20.0, 22.0, 80.0),
+                (24.0, 120.0, 34.0, 180.0)
+            ]
+        );
     }
 
     #[test]

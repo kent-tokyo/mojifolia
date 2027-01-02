@@ -8,7 +8,7 @@ use rayon::prelude::*;
 
 use crate::backend::{incomplete, merge, Detector, Forms, Orienter, Reading, Recognizer, RgbImage};
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
-use crate::models::{Files, Manifest, OrientationSpec, RecognizerSpec};
+use crate::models::{DetectionSpec, Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
     add_tables, build_page_with_rules, find_rules, Candidate, Detections, Direction, Error,
     Language, LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Region, Rules, Score,
@@ -137,6 +137,18 @@ impl Options {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+}
+
+fn detector(
+    spec: DetectionSpec,
+    fine: Option<DetectionSpec>,
+    files: &mut Files,
+) -> Result<Detector, Error> {
+    let detector = Detector::load(spec, files)?;
+    match fine {
+        Some(fine) => detector.with_fine(fine, files),
+        None => Ok(detector),
     }
 }
 
@@ -370,7 +382,11 @@ impl Engine {
                 spec,
                 loaded: OnceLock::new(),
             }),
-            detector: Detector::load(manifest.detection, &mut Files::Disk)?,
+            detector: detector(
+                manifest.detection,
+                manifest.fine_detection,
+                &mut Files::Disk,
+            )?,
             recognizers: manifest
                 .recognizers
                 .into_values()
@@ -394,7 +410,7 @@ impl Engine {
         let manifest = Manifest::parse(manifest)?;
         let mut files = Files::Memory(files);
         Ok(Self {
-            detector: Detector::load(manifest.detection, &mut files)?,
+            detector: detector(manifest.detection, manifest.fine_detection, &mut files)?,
             orienter: manifest
                 .orientation
                 .map(|spec| {
@@ -520,7 +536,7 @@ impl Engine {
             outputs,
             options,
             (quarters, turn, page_warnings),
-            detection.resize,
+            (detection.resize, detection.fine),
             rules,
         )?;
         timings.analysis = since(start);
@@ -617,6 +633,7 @@ impl Engine {
             at.total_cmp(&bt).then(al.total_cmp(&bl))
         });
         let det = self.detector.spec();
+        let fine = self.detector.fine_spec().filter(|_| found.fine);
         let orienter = self.orienter.as_ref().filter(|_| options.orientation);
         let models = orienter
             .map(|o| ModelRef {
@@ -630,6 +647,11 @@ impl Engine {
                 id: det.id.clone(),
                 sha256: det.sha256.clone(),
             }])
+            .chain(fine.map(|d| ModelRef {
+                role: "detection".into(),
+                id: d.id.clone(),
+                sha256: d.sha256.clone(),
+            }))
             .collect();
         Ok(Detections {
             schema_version: DETECTION_SCHEMA_VERSION.into(),
@@ -841,7 +863,7 @@ impl Engine {
         mut outputs: Vec<LineOutput>,
         options: &Options,
         (quarters, turn, mut page_warnings): (u8, Transform, Vec<(&'static str, &'static str)>),
-        resize: Transform,
+        (resize, fine): (Transform, bool),
         rules: Rules,
     ) -> Result<Page, Error> {
         let primary = self.readers(options)?.0;
@@ -935,6 +957,7 @@ impl Engine {
             page.review();
         }
         let det = self.detector.spec();
+        let fine = self.detector.fine_spec().filter(|_| fine);
         let orienter = self.orienter.as_ref().filter(|_| options.orientation);
         page.models = orienter
             .map(|o| ModelRef {
@@ -948,6 +971,11 @@ impl Engine {
                 id: det.id.clone(),
                 sha256: det.sha256.clone(),
             }])
+            .chain(fine.map(|d| ModelRef {
+                role: "detection".into(),
+                id: d.id.clone(),
+                sha256: d.sha256.clone(),
+            }))
             .chain(
                 self.recognizers
                     .iter()
@@ -1029,7 +1057,10 @@ impl Engine {
             lines,
             options,
             (0, turn, Vec::new()),
-            self.detector.resize(image, options.detection_max_side),
+            (
+                self.detector.resize(image, options.detection_max_side),
+                false,
+            ),
             dark_rules(image),
         )
     }

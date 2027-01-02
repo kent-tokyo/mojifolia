@@ -13,7 +13,11 @@ use toml::{Table, Value};
 pub const USAGE: &str = "usage: mojifolia fetch-models <manifest.toml>...";
 
 /// Written to the given path when it does not exist, by file name.
-const MANIFESTS: [(&str, &str); 5] = [
+const MANIFESTS: [(&str, &str); 6] = [
+    (
+        "local-v6-auto.toml",
+        include_str!("../../models/local-v6-auto.toml"),
+    ),
     (
         "local-v6-accurate.toml",
         include_str!("../../models/local-v6-accurate.toml"),
@@ -57,10 +61,10 @@ pub fn run(manifests: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Every table that names a file: `[detection]`, `[orientation]` and each of
+/// Every table that names a file: `[detection]`, `[fine_detection]`, `[orientation]` and each of
 /// `[recognizers]`.
 fn models(manifest: &Table) -> impl Iterator<Item = &Table> {
-    let single = ["detection", "orientation"]
+    let single = ["detection", "fine_detection", "orientation"]
         .into_iter()
         .filter_map(|name| manifest.get(name)?.as_table());
     let recognizers = manifest.get("recognizers").and_then(Value::as_table);
@@ -208,7 +212,8 @@ mod tests {
         for (name, text) in MANIFESTS {
             let manifest: Table = text.parse().unwrap();
             let recognizers = if name == "local-detect.toml" { 0 } else { 2 };
-            assert_eq!(models(&manifest).count(), 2 + recognizers, "{name}");
+            let fine = usize::from(name == "local-v6-auto.toml");
+            assert_eq!(models(&manifest).count(), 2 + recognizers + fine, "{name}");
         }
     }
 

@@ -126,12 +126,12 @@ pub fn check_account(invoice: &Invoice, known: &[KnownAccount]) -> AccountStatus
         _ => None,
     };
     let number = text(&invoice.issuer.registration_number);
-    let name = text(&invoice.issuer.name);
+    let names = [&invoice.issuer.name, &invoice.issuer.company].map(text);
     let on_file: Vec<&KnownAccount> = known
         .iter()
         .filter(|k| match find_registration_number(&k.issuer) {
             Some(t) => number.as_ref() == Some(&t),
-            None => name.as_ref() == Some(&squeeze(&k.issuer)),
+            None => names.contains(&Some(squeeze(&k.issuer))),
         })
         .collect();
     if on_file.is_empty() {

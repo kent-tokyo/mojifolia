@@ -38,7 +38,10 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Issuer {
+    /// On a receipt, the shop and branch at its head.
     pub name: Option<Value>,
+    /// The line naming a company, if there is one.
+    pub company: Option<Value>,
     /// `T` and 13 digits, with `raw` as written.
     pub registration_number: Option<Value>,
 }

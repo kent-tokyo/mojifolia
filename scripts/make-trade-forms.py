@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Invented commercial invoices and packing lists with truth values, as PDFs
+"""Invented commercial invoices, packing lists and import declarations with
+truth values, as PDFs
 with stored text and as images. `dev` layouts are for tuning, `test` layouts
 for one final measure. Nothing here names a real business. Needs a Chromium
 binary (CHROME).
@@ -112,7 +113,72 @@ def packing_b(d):
 <p>Total Packages {c}</p><p>Total N.W. {kg(n)} KGS</p><p>Total G.W. {kg(g)} KGS</p>"""
 
 
-SETS = {"dev": [invoice_a, invoice_b, packing_a], "test": [invoice_c, packing_b]}
+def declaration(d, shift):
+    """A boxed form in the manner of C-5020: labels on the left of values, tax
+    lines without a heading row, totals left of their names."""
+    y, m, day = d["date"]
+    out = []
+
+    def at(x, top, text, size=13):
+        out.append(f"<div style='position:absolute;left:{x}px;top:{top + shift}px;font-size:{size}px;white-space:nowrap'>{text}</div>")
+
+    at(220, 20, "輸入（納税）申告書", 22)
+    at(560, 60, "申告番号")
+    at(660, 60, d["number"])
+    for top, label, value in [(90, "申告年月日", f"{y}年{m}月{day}日"), (130, "輸入者住所氏名", d["buyer"][0]),
+                              (190, "仕出人住所氏名", d["seller"][0]), (250, "積載船（機）名", d["vessel"]),
+                              (290, "入港年月日", f"{y}年{m}月{day}日"), (330, "原産地", d["origin"]),
+                              (370, "船荷証券番号", d["bl"])]:
+        at(40, top, label)
+        at(200 + shift, top, value)
+    top = 440
+    for line in d["lines"]:
+        value, duty, tax, local = line["value"], line["duty"], line["tax"], line["local"]
+        at(40, top, line["name"])
+        at(360, top, f"{value // 1000:,}")
+        at(420, top, "000")
+        at(490, top, line["rate"])
+        at(600, top, f"{duty:,}")
+        at(360, top + 34, f"{value + duty:,}")
+        at(490, top + 34, "7.8%")
+        at(600, top + 34, f"{tax:,}")
+        at(360, top + 68, f"{tax // 100 * 100:,}")
+        at(492, top + 60, "<u>22</u>", 11)
+        at(492, top + 74, "78", 11)
+        at(600, top + 68, f"{local:,}")
+        top += 120
+    for name, key in [("△消費税（欄）", "tax_total"), ("△地方消費税（欄）", "local_total")]:
+        at(480, top, f"¥{d[key]:,}-")
+        at(600, top, name)
+        top += 34
+    return "".join(out)
+
+
+def declare(rng, data):
+    lines = []
+    for name, _ in rng.sample(GOODS, rng.randrange(1, 3)):
+        value = rng.randrange(200, 9000) * 1000
+        text, num = rng.choice([("FREE", 0), ("3.2%", 32), ("5.3%", 53)])
+        duty = value * num // 1000
+        tax = (value + duty) // 1000 * 1000 * 78 // 1000
+        local = tax // 100 * 100 * 22 // 78
+        lines.append({"name": name, "value": value, "rate": text, "duty": duty, "tax": tax, "local": local})
+    data.update(number=f"{rng.randrange(1000, 9999)}-{rng.randrange(1000, 9999)}",
+                vessel="SPECIMEN MARU", origin="U.S.A", bl=f"XY-{rng.randrange(1000, 9999)}", lines=lines,
+                tax_total=sum(x["tax"] for x in lines) // 100 * 100,
+                local_total=sum(x["local"] for x in lines) // 100 * 100)
+    return data
+
+
+def import_a(d):
+    return declaration(d, 0)
+
+
+def import_b(d):
+    return declaration(d, 14)
+
+
+SETS = {"dev": [invoice_a, invoice_b, packing_a, import_a], "test": [invoice_c, packing_b, import_b]}
 CSS = """<meta charset=utf-8><style>body{font-family:sans-serif;font-size:14px;margin:30px}
 table{border-collapse:collapse;margin:8px 0}td,th{padding:4px 12px;border:1px solid #000}
 .k td{border:0}.two{display:flex;justify-content:space-between}</style>"""
@@ -130,9 +196,13 @@ def main():
     for layout in SETS[args.set]:
         for n in range(args.count):
             data = make(rng)
+            if layout.__name__.startswith("import"):
+                data = declare(rng, data)
             # Every fifth sheet states a wrong total.
             data["wrong_total"] = n % 5 == 4
-            if data["wrong_total"]:
+            if data["wrong_total"] and "lines" in data:
+                data["tax_total"] += 100
+            elif data["wrong_total"]:
                 data["total"] += rng.choice([-1, 1]) * rng.choice([100, 1000])
             if data["wrong_total"] and layout.__name__.startswith("packing"):
                 # State a gross weight that the rows do not add up to.

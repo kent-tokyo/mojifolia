@@ -31,6 +31,8 @@ pub enum Position {
     /// To the right of the label, also a little above or below it, as on
     /// printed forms whose labels stand beside a box.
     Beside,
+    /// To the left of the label, as a total before the name of its box.
+    Left,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -147,6 +149,38 @@ pub struct AtLeast {
     pub small: String,
 }
 
+/// Tax lines found around their rate: the base on its left and the tax on its
+/// right. Each tax must be the rate of the base, the base cut to `base_unit`
+/// first and the tax to the yen or to `tax_unit`. The result is a table with
+/// the columns `base`, `rate` and `tax`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateLines {
+    pub id: String,
+    pub base_unit: i64,
+    pub tax_unit: i64,
+    /// Rates whose base is cut to another unit.
+    #[serde(default)]
+    pub base_units: Vec<BaseUnit>,
+    #[serde(default)]
+    pub totals: Vec<RateTotal>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaseUnit {
+    pub rate: String,
+    pub unit: i64,
+}
+
+/// The field `equals` is the sum of the taxes at `rates`, cut to `tax_unit`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateTotal {
+    pub equals: String,
+    pub rates: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {
@@ -164,6 +198,8 @@ pub struct Template {
     pub column_sums: Vec<ColumnSum>,
     #[serde(default)]
     pub at_least: Vec<AtLeast>,
+    #[serde(default)]
+    pub rate_lines: Vec<RateLines>,
     pub sections: Option<SectionRules>,
 }
 
@@ -219,7 +255,12 @@ impl Template {
             .at_least
             .iter()
             .all(|c| field(&c.large) && field(&c.small));
-        if !(rows && sums && order) {
+        let totals = template
+            .rate_lines
+            .iter()
+            .flat_map(|l| &l.totals)
+            .all(|t| field(&t.equals));
+        if !(rows && sums && order && totals) {
             return Err(Error::Template("a check names an unknown value".into()));
         }
         Ok(template)

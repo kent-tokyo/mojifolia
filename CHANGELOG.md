@@ -7,6 +7,9 @@ version may contain breaking changes.
 
 ### Added
 
+- Import declarations: tax lines and totals are read and checked
+  (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
+  `Position` exhaustively or builds `Template` by hand.
 - The manifest key `band_pixels` of `[detection]` detects a large page in
   horizontal bands, which bounds the memory of detection.
 - `Engine::detection_parts`, `detect_part`, `read_lines` and `assemble`, so that
@@ -44,6 +47,8 @@ version may contain breaking changes.
 
 ### Fixed
 
+- `read` takes the stored text of a PDF page that is drawn by a form XObject.
+  A little text in forms, such as a watermark, is left out as before.
 - Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is
   read correctly by `read`.
 

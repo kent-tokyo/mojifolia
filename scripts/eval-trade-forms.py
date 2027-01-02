@@ -25,6 +25,19 @@ def fields(truth, got, packing):
     rows = got["tables"][0]["rows"] if got["tables"] else []
     column = lambda name: [value(r["cells"].get(name)) for r in rows]
     first = lambda v: (value(v) or "").split("\n")[0]
+    if "lines" in truth:
+        yield "number", truth["number"], value(f.get("declaration_number"))
+        yield "date", f"{y}-{m:02}-{d:02}", value(f.get("date"))
+        yield "importer", truth["buyer"][0], value(f.get("importer"))
+        yield "shipper", truth["seller"][0], value(f.get("shipper"))
+        yield "vessel", truth["vessel"], value(f.get("vessel"))
+        yield "origin", truth["origin"], value(f.get("origin"))
+        yield "bill_of_lading", truth["bl"], value(f.get("bill_of_lading"))
+        yield "tax_total", truth["tax_total"], value(f.get("consumption_tax_total"))
+        yield "local_total", truth["local_total"], value(f.get("local_tax_total"))
+        want = sorted(x for l in truth["lines"] for x in (l["duty"], l["tax"], l["local"]))
+        yield "taxes", want, sorted(value(r["cells"].get("tax")) or 0 for r in rows)
+        return
     yield "number", truth["number"], value(f.get("number" if packing else "invoice_number"))
     yield "date", f"{y}-{m:02}-{d:02}", value(f.get("date"))
     yield "seller", truth["seller"][0], first(f.get("shipper" if packing else "seller"))
@@ -56,7 +69,8 @@ def main():
         if args.kind == "png":
             command += ["--models", args.models, "--lang", "ja"]
         got = json.loads(subprocess.run(command, check=True, capture_output=True).stdout)
-        kind = "trade.packing_list" if packing else "trade.commercial_invoice"
+        kind = ("jp.customs.import_declaration" if path.name.startswith("import")
+                else "trade.packing_list" if packing else "trade.commercial_invoice")
         got = got or {"template": None, "fields": {}, "tables": [], "checks": []}
         for name, want, have in [("template", kind, got["template"]), *fields(truth, got, packing)]:
             s = score.setdefault(name, [0, 0])

@@ -11,7 +11,7 @@ repository = "https://github.com/kent-tokyo/mojifolia"
 # Searchable PDF output and scanned PDF input (experimental).
 pdf = ["inference", "dep:lopdf"]
 # Model loading and inference with RTen.
-inference = ["dep:encoding_rs", "dep:rayon", "dep:rten", "dep:rten-tensor", "dep:rten-imageproc", "dep:rten-onnx", "dep:rten-simd", "dep:image", "dep:toml", "dep:sha2"]
+inference = ["dep:encoding_rs", "dep:rayon", "dep:rten", "dep:rten-tensor", "dep:rten-imageproc", "dep:rten-onnx", "dep:rten-simd", "dep:rten-vecmath", "dep:image", "dep:toml", "dep:sha2"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -23,6 +23,7 @@ rten-tensor = { version = "0.28", optional = true }
 rten-imageproc = { version = "0.28", optional = true }
 rten-onnx = { version = "0.28", optional = true }
 rten-simd = { version = "0.28", optional = true }
+rten-vecmath = { version = "0.28", optional = true }
 rayon = { version = "1.10", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
 toml = { version = "0.9", optional = true }

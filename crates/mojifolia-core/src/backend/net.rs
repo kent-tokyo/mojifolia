@@ -9,9 +9,11 @@ use rten::{Value, ValueOrView};
 use rten_onnx::onnx::{
     AttributeProto, DataType, GraphProto, ModelProto, NodeProto, TensorProto, ValueInfoProto,
 };
+use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView, Tensor};
 
 use super::conv::Conv;
+use super::head;
 use super::ops::Wide;
 use crate::Error;
 
@@ -39,6 +41,8 @@ enum Op {
 enum Own {
     Conv(Conv),
     Wide(Wide),
+    /// The bias and softmax of a recognizer, with the bias.
+    Head(Vec<f32>),
 }
 
 fn load_model(bytes: Vec<u8>) -> Result<rten::Model, Error> {
@@ -84,6 +88,21 @@ impl Net {
         values[0] = Some(input);
         let missing = || Error::Inference("a model value is missing".into());
         for step in &self.steps {
+            if let Op::Own(Own::Head(bias)) = &step.op {
+                // The table is large: take it over when no later step reads it.
+                let (from, to) = (step.inputs[0], step.outputs[0]);
+                let value = if step.done.contains(&from) {
+                    values[from].take()
+                } else {
+                    values[from].as_ref().map(|v| v.as_view().to_owned())
+                };
+                let table: Tensor<f32> = value
+                    .ok_or_else(missing)?
+                    .try_into()
+                    .map_err(|_| Error::UnsupportedModel("output is not a float tensor".into()))?;
+                values[to] = Some(Value::from(softmax(table, bias)?));
+                continue;
+            }
             let inputs = step
                 .inputs
                 .iter()
@@ -118,6 +137,8 @@ impl Net {
                     let out = match own {
                         Own::Conv(conv) => conv.run(views[0]),
                         Own::Wide(op) => op.run(&views),
+                        // Handled above.
+                        Own::Head(_) => None,
                     }
                     .ok_or_else(|| {
                         Error::UnsupportedModel("operator input has a wrong shape".into())
@@ -138,6 +159,19 @@ impl Net {
             .try_into()
             .map_err(|_| Error::UnsupportedModel("output is not a float tensor".into()))
     }
+}
+
+/// A softmax over the last axis of `table` after `bias` is added to it.
+fn softmax(table: Tensor<f32>, bias: &[f32]) -> Result<Tensor<f32>, Error> {
+    let shape = table.shape().to_vec();
+    if shape.last() != Some(&bias.len()) || bias.is_empty() {
+        return Err(Error::UnsupportedModel(
+            "operator input has a wrong shape".into(),
+        ));
+    }
+    let mut data = table.into_data();
+    super::pool().run(|| head::add_softmax(&mut data, bias));
+    Ok(Tensor::from_data(&shape, data))
 }
 
 /// Constant tensors of a graph by name.
@@ -235,6 +269,47 @@ fn take_wide(
         output: node.output[0].clone(),
         nodes: 1,
     })
+}
+
+/// `Add` of a bias, followed by a softmax over the same axis.
+fn take_head(
+    nodes: &[&NodeProto],
+    constants: &HashMap<&str, &TensorProto>,
+    uses: &HashMap<&str, usize>,
+) -> Option<Taken> {
+    let add = nodes[0];
+    if add.op_type.as_deref() != Some("Add") || add.input.len() != 2 || add.output.len() != 1 {
+        return None;
+    }
+    let bias = *constants.get(add.input[1].as_str())?;
+    if bias.dims.len() != 1 || constants.contains_key(add.input[0].as_str()) {
+        return None;
+    }
+    let mut output = &add.output[0];
+    // `taken` counts the `Add` and the node itself.
+    for (taken, node) in (2..).zip(&nodes[1..]) {
+        let single = node.input.first() == Some(output)
+            && node.output.len() == 1
+            && uses.get(output.as_str()) == Some(&1);
+        if !single {
+            return None;
+        }
+        output = &node.output[0];
+        match node.op_type.as_deref()? {
+            "Identity" => {}
+            "Softmax" => {
+                let axis = attribute(node, "axis").and_then(|a| a.i);
+                return matches!(axis, Some(2 | -1)).then(|| Taken {
+                    op: Own::Head(floats(bias).unwrap_or_default()),
+                    inputs: vec![add.input[0].clone()],
+                    output: output.clone(),
+                    nodes: taken,
+                });
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn take(
@@ -441,10 +516,13 @@ fn split(model: ModelProto, wide: bool) -> Option<Net> {
     let mut at = 0;
     let mut taken = 0;
     while at < nodes.len() {
-        let own = take(&nodes[at..], &constants, &uses).or_else(|| {
-            wide.then(|| take_wide(nodes[at], &constants, &makers))
-                .flatten()
-        });
+        let head = take_head(&nodes[at..], &constants, &uses);
+        let own = head
+            .or_else(|| take(&nodes[at..], &constants, &uses))
+            .or_else(|| {
+                wide.then(|| take_wide(nodes[at], &constants, &makers))
+                    .flatten()
+            });
         if let Some(t) = own {
             parts.push(Part::Own(t.op, t.inputs, t.output));
             taken += 1;

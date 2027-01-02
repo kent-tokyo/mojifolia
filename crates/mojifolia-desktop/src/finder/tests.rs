@@ -353,3 +353,61 @@ fn without_ocr_only_elements_are_searched() {
         Status::BackendUnavailable
     );
 }
+
+#[test]
+fn only_wanted_elements_are_visited() {
+    let state = State {
+        elements: vec![
+            button("開く", -700.0, 200.0),
+            button("保存", -600.0, 200.0),
+            button("閉じる", -500.0, 200.0),
+        ],
+        ..State::default()
+    };
+    let mut fake = Fake(Arc::new(Mutex::new(state)), AREA);
+    let mut seen = Vec::new();
+    let complete = fake.matching(Instant::now(), &|t| t != "開く", &mut |e| {
+        seen.push(e.text);
+        false
+    });
+    assert_eq!((complete, seen), (Ok(true), vec!["保存".to_owned()]));
+}
+
+/// A backend that answers `matching` itself.
+struct Own(Fake);
+
+impl Backend for Own {
+    fn window(&mut self) -> Result<Window, Error> {
+        self.0.window()
+    }
+
+    fn elements(&mut self, _: Instant, _: &mut dyn FnMut(Element) -> bool) -> Result<bool, Error> {
+        panic!("the finder asks for the wanted ones");
+    }
+
+    fn matching(
+        &mut self,
+        _: Instant,
+        wanted: &dyn Fn(&str) -> bool,
+        visit: &mut dyn FnMut(Element) -> bool,
+    ) -> Result<bool, Error> {
+        assert!(wanted(" 保存 ") && wanted("開く") && !wanted("保存先"));
+        visit(button("保存", -600.0, 200.0));
+        Ok(true)
+    }
+
+    fn capture(&mut self) -> Result<Frame, Error> {
+        self.0.capture()
+    }
+
+    fn secrets(&mut self) -> Result<Vec<Rect>, Error> {
+        self.0.secrets()
+    }
+}
+
+#[test]
+fn the_finder_wants_the_texts_of_any_query() {
+    let mut finder = TextFinder::new(Box::new(Own(Fake(Arc::default(), AREA))), None);
+    let results = finder.find_many(&["保存", "開く"], &search()).unwrap();
+    assert_eq!((results[0].hits.len(), results[1].hits.len()), (1, 0));
+}

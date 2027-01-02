@@ -98,7 +98,7 @@ impl Net {
                         .map(|(&id, value)| (id, ValueOrView::from(value.as_view())))
                         .collect();
                     model
-                        .run(inputs, model.output_ids(), None)
+                        .run(inputs, model.output_ids(), super::run_options())
                         .map_err(|e| Error::Inference(e.to_string()))?
                 }
                 Op::Own(own) => {
@@ -530,7 +530,7 @@ fn split(model: ModelProto, wide: bool) -> Option<Net> {
         };
         built.push((op, inputs, outputs, done));
     }
-    let steps = rten::thread_pool().run(|| {
+    let steps = super::pool().run(|| {
         built
             .into_par_iter()
             .map(|(op, inputs, outputs, done)| {

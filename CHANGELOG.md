@@ -18,12 +18,19 @@ version may contain breaking changes.
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
+- `mojifolia_desktop::Backend::matching`, which has a default.
 
 ### Changed
 
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.
+- `mojifolia-desktop` on macOS: a search through the accessibility interface
+  takes about a fifth of the time in a window with 1,200 controls, and one
+  through OCR about two thirds. Texts and coordinates are the same.
+- On Macs with Apple silicon, recognition uses efficiency cores beside the
+  performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
+  gives the former number.
 
 ## 0.3.0 - 2027-01-02
 

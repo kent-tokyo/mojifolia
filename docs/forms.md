@@ -87,6 +87,25 @@ A template may also split numbered sections (`[sections]`), as
   next page if its heading row is repeated there. `left` of a row keeps the
   indentation, and `unit` the multiplier of a note such as `（単位：千円）`.
 
+## Items without headings
+
+`[[item_lines]]` reads items listed as on receipts: a name and a price in a row,
+with a count line such as `2コ × 単150` before or after it. The result is a table
+with `description`, `amount` and, where stated, `quantity`, `unit` and
+`unit_price`.
+
+```toml
+[[item_lines]]
+id = "items"
+end = ["小計", "合計"]          # a row with one of these ends the items
+skip = ["お預り", "お釣り"]      # rows that are not items
+discount = ["値引", "割引"]      # the amount is taken off
+units = ["点", "コ", "個"]
+```
+
+A price needs a currency sign (`¥`, `円`) or must stand in the column of the
+prices that have one.
+
 ## Values
 
 Every value has `raw` (as written), `parsed`, `page`, `rect`, `line_id` and
@@ -142,7 +161,7 @@ found by their rates, so a rate that is not recognized leaves its line out, and
 the totals then do not pass. A value without a
 label, such as a seller printed at the top, is not found. In stored PDF text,
 columns set close together can come out as one piece, which leaves a quantity
-in the description. Measured on invented documents
+in the description. Measured on sample documents
 ([`scripts/make-trade-forms.py`](../scripts/make-trade-forms.py)) and the
 customs examples of the two declarations, not on real ones.
 
@@ -153,6 +172,11 @@ customs examples of the two declarations, not on real ones.
 registration number, recipient, items, the amount and tax of each rate, total,
 bank account lines and `validation`:
 
+Receipts have no heading row: their items come from `[[item_lines]]`
+([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
+`change`, `item_count`, `payment_method` (`cash`, `credit_card`, `debit_card`,
+`electronic_money`, `code` or `voucher`), `transaction_time` and `phone`.
+
 | Rule | Passes when |
 |---|---|
 | `tax_10`, `tax_8`, `tax_1` | The tax is the rate of the amount, rounded down, up or to the nearest yen, once per rate |
@@ -160,6 +184,9 @@ bank account lines and `validation`:
 | `item_N` | Quantity × unit price is the amount, within one yen |
 | `items_sum`, `items_sum_N` | The items add up to the stated amounts |
 | `total` | The amounts, plus tax where not included, make the total |
+| `subtotal` | The items add up to the stated subtotal |
+| `change` | Money handed over is the total plus the change |
+| `item_count` | The counts add up to the stated number (does not affect `arithmetic`) |
 
 Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
 `missing_qualified` and `missing_simplified` list required entries that were
@@ -168,7 +195,10 @@ not found.
 **Limits.** This is not a ruling on whether an invoice qualifies for tax
 purposes. Registration numbers are not looked up (`registration` is always
 `not_checked`); a warning asks to compare a number whose digits are not a
-corporate number, which is also normal for sole proprietors. Items are read only
-from tables with a heading row, so receipts give none. It has been measured only
-on invented invoices ([`scripts/make-invoices.py`](../scripts/make-invoices.py)),
-not on real ones.
+corporate number, which is also normal for sole proprietors. It has been measured only
+on sample invoices and receipts
+([`scripts/make-invoices.py`](../scripts/make-invoices.py),
+[`scripts/make-receipts.py`](../scripts/make-receipts.py) and 10 sample images of
+[Japan OCR Mini Benchmark](https://huggingface.co/datasets/K10124/japan-ocr-mini-benchmark),
+CC BY 4.0) and four receipt examples in National Tax Agency guidance, not on
+photographs of paper receipts.

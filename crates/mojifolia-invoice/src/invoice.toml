@@ -32,6 +32,38 @@ id = "total"
 labels = ["ご請求金額", "御請求金額", "請求金額", "ご請求額", "領収金額", "お支払金額", "お支払い金額", "税込合計", "合計金額", "総合計", "総額", "合計"]
 type = "amount"
 
+[[fields]]
+id = "subtotal"
+labels = ["小計", "お買上計"]
+type = "amount"
+position = "right"
+
+[[fields]]
+id = "tendered"
+labels = ["お預かり金額", "お預り金額", "お預かり", "お預り", "現金"]
+type = "amount"
+position = "right"
+
+[[fields]]
+id = "change"
+labels = ["お釣り", "おつり", "釣銭", "お釣"]
+type = "amount"
+position = "right"
+
+[[fields]]
+id = "item_count"
+labels = ["合計点数", "商品点数", "注文点数", "お買上点数", "買上点数", "お買上商品数", "点数"]
+type = "decimal"
+position = "right"
+
+# Receipts list their items without a heading row.
+[[item_lines]]
+id = "receipt_items"
+end = ["小計", "合計", "対象", "消費税", "内税", "外税", "お買上計", "総額"]
+skip = ["お預", "お釣", "おつり", "現金", "クレジット", "電子マネー", "決済", "支払", "領収", "TEL", "電話", "No.", "点数", "登録番号"]
+discount = ["値引", "割引", "クーポン", "ポイント利用"]
+units = ["点", "コ", "個", "本", "枚", "袋", "箱", "杯", "名", "人", "パック", "P"]
+
 [[tables]]
 id = "items"
 minimum_columns = 2

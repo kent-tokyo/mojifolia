@@ -7,6 +7,11 @@ version may contain breaking changes.
 
 ### Added
 
+- Receipts: `mojifolia::invoice` reads items listed without a heading row (with
+  counts, discounts and the reduced-rate mark), subtotal, payment method, money
+  handed over, change, item count, time and telephone number, and checks them.
+  `mojifolia-forms` has `[[item_lines]]` for such lists. **Breaking** for code
+  that builds `Invoice` or `Template` by hand.
 - Import declarations: tax lines and totals are read and checked
   (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
   `Position` exhaustively or builds `Template` by hand.
@@ -25,6 +30,9 @@ version may contain breaking changes.
   `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
 - `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
+- Experimental `mojifolia::financial`: Japanese account names, amounts and the
+  arithmetic checks of financial statements, measured on annual securities
+  reports from EDINET. See `docs/financial.md`.
 - `mojifolia::trade` and `read --trade`: commercial invoices, packing lists and
   Japanese export (C-5010) and import (C-5020, header only) declarations.
 - `mojifolia-forms`: `money` and `thousands` value types, values of several

@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::pdf::{extract_text, page_images, stored_lines, TextStatus};
+use crate::pdf::{page_images, stored_pages, TextStatus};
 use crate::{Engine, Error, Options, Page};
 
 /// Version of [`Intake::to_json`] and [`Intake::to_jsonl`].
@@ -145,13 +145,9 @@ fn read_pdf(
 ) -> Result<Vec<IntakePage>, Error> {
     let mut pages = Vec::new();
     let mut wanted = Vec::new();
-    let mut lines = stored_lines(pdf, options.limits)?;
-    for stored in extract_text(pdf, options.limits)? {
-        let (text, pieces) = lines
-            .remove(&stored.page_number)
-            .flatten()
-            .filter(|(t, _)| !t.is_empty())
-            .unwrap_or((stored.text, Vec::new()));
+    for (stored, lines) in stored_pages(pdf, options.limits)? {
+        let text = stored.text;
+        let pieces = lines.map_or_else(Vec::new, |l| l.pieces);
         let warning = match stored.status {
             TextStatus::Text => None,
             TextStatus::Empty => Some("the page stores no text".into()),
@@ -289,6 +285,90 @@ mod tests {
         assert_eq!(read.pages[0].source, TextSource::Stored);
         assert_eq!(read.pages[0].text, "※１ 396");
         assert_eq!(read.pages[0].warning, None);
+    }
+
+    /// The pages of `mixed` with the font and the content of the first changed.
+    fn with_font(change: impl Fn(&mut lopdf::Dictionary), cmap: &[u8], content: &[u8]) -> Vec<u8> {
+        let mut doc = Document::load_mem(&mixed()).unwrap();
+        let cmap = doc.add_object(Stream::new(dictionary! {}, cmap.to_vec()));
+        for object in doc.objects.values_mut() {
+            match object {
+                Object::Dictionary(d) if d.has(b"BaseFont") => {
+                    d.set("ToUnicode", cmap);
+                    change(d);
+                }
+                Object::Stream(s) if s.content.starts_with(b"BT") => {
+                    s.set_plain_content(content.to_vec());
+                }
+                _ => {}
+            }
+        }
+        let mut pdf = Vec::new();
+        doc.save_to(&mut pdf).unwrap();
+        pdf
+    }
+
+    fn first_page(pdf: &[u8]) -> super::IntakePage {
+        let mut read = read_document(None, pdf, &Options::default()).unwrap();
+        read.pages.remove(0)
+    }
+
+    #[test]
+    fn the_unicode_map_of_a_font_decides_over_its_encoding() {
+        // Written without line ends between the entries, and for codes that
+        // the encoding of the font would read as other letters.
+        let cmap = b"1 begincodespacerange<00><FF>endcodespacerange \
+                     2 beginbfchar<41><5B89><42><5168>endbfchar";
+        let pdf = with_font(|_| {}, cmap, b"BT /F1 12 Tf 10 50 Td (AB1) Tj ET");
+        let page = first_page(&pdf);
+        assert_eq!((page.text.as_str(), page.warning), ("安全1", None));
+        let text = crate::pdf::extract_text(&pdf, Options::default().limits).unwrap();
+        assert_eq!(text[0].text, "安全1");
+    }
+
+    #[test]
+    fn codes_without_a_meaning_are_not_given_as_text() {
+        let composite = |d: &mut lopdf::Dictionary| {
+            d.set("Subtype", "Type0");
+            d.set("Encoding", "Identity-H");
+            d.remove(b"ToUnicode");
+        };
+        let pdf = with_font(composite, b"", b"BT /F1 12 Tf 10 50 Td <00410042> Tj ET");
+        let page = first_page(&pdf);
+        assert_eq!(page.text, "\u{fffd}\u{fffd}");
+        assert!(page.warning.unwrap().contains("may be wrong"));
+    }
+
+    #[test]
+    fn a_font_set_inside_saved_state_ends_with_it() {
+        let pdf = with_font(
+            |_| {},
+            b"1 beginbfchar <41> <5B89> endbfchar",
+            b"/F1 12 Tf q /F9 12 Tf Q BT 10 50 Td (A) Tj ET",
+        );
+        assert_eq!(first_page(&pdf).text, "安");
+    }
+
+    #[test]
+    fn columns_of_one_string_stay_apart_and_bold_is_read_once() {
+        let widths = |d: &mut lopdf::Dictionary| {
+            d.remove(b"ToUnicode");
+            d.set("FirstChar", 32);
+            d.set("Widths", vec![Object::Integer(500); 95]);
+        };
+        let content = b"BT /F1 12 Tf 10 50 Td [(10-) -30 (30) -4000 (74-98-6)] TJ ET \
+                        BT /F1 12 Tf 10 20 Td (Bold) Tj ET BT /F1 12 Tf 10.3 20 Td (Bold) Tj ET";
+        let pdf = with_font(widths, b"", content);
+        assert_eq!(first_page(&pdf).text, "10-30 74-98-6\nBold");
+    }
+
+    #[test]
+    fn data_after_the_end_of_a_pdf_is_ignored() {
+        for tail in [&[0_u8; 1800][..], &b"<html>error</html>\n".repeat(90)] {
+            let mut pdf = mixed();
+            pdf.extend_from_slice(tail);
+            assert_eq!(first_page(&pdf).text, "1. Identification");
+        }
     }
 
     #[test]

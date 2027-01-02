@@ -79,7 +79,9 @@ type = "amount"
 ```
 
 A template may also split numbered sections (`[sections]`), as
-[the one for safety data sheets](../src/sds.toml) does.
+[the one for safety data sheets](../src/sds.toml) does. An item
+can list whole `titles` that are a heading without a number, and the numbers
+that it is `also_numbered` with.
 
 - A label matches regardless of spaces, width and letter case.
 - A value stands after its label, to its right, or below it.

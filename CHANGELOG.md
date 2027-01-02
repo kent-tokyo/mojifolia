@@ -68,6 +68,18 @@ version may contain breaking changes.
 
 - The npm package and the MCP bundles are built by a Rust program, `tools/xtask`,
   instead of Python scripts. Their content is the same.
+- `read --sds` finds more headings: `セクション1`, `項目 1.`, `章节： 1.`,
+  `部分 1`, titles without a number that follow the section before, and sheets
+  with a summary before the sections. Sheets that number the composition 2 and
+  the hazards 3 are read by content. 90 of 101 published sheets now split into
+  all 16 sections, 70 before. `mojifolia-forms`: `titles` and `also_numbered` of
+  a section. **Breaking** for code that builds `Section` by hand.
+- CAS numbers with spaces around the hyphens are found if the check digit is
+  right.
+- Recognition takes the litre of "mg/l" over "I" or "1", and "<" before a number
+  over "く", where the model considered them.
+- Stored text that has no meaning comes out as U+FFFD instead of unrelated
+  characters.
 - Reading is faster again: the recognizers load during detection on every page,
   long lines are read first, and the resizing of large pages, the search for
   ruled lines and some operators of the detector use all threads. On 216 real
@@ -92,6 +104,15 @@ version may contain breaking changes.
 
 ### Fixed
 
+- The stored text of a PDF is read with the `ToUnicode` map of each font. Some
+  PDFs gave unrelated characters with no warning, and others a warning although
+  their text was fine.
+- Text drawn twice or more to look bold is read once. Columns written by one
+  text operator are kept apart, so a CAS number no longer joins the amount
+  beside it, and line breaks follow the widths of the glyphs.
+- A PDF with zeros or a web page after its end opens.
+- Close lines that the detector put into one box, as in page headers, are split
+  and read.
 - Vertical columns that stand side by side on a mostly horizontal page are read
   right to left. They were read left to right.
 - Stored PDF text in fonts that use a predefined UTF-16 or UCS-2 map, such as

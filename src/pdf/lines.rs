@@ -7,6 +7,9 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use mojifolia_forms::{Piece, Rect};
 
+use super::cmap::CMap;
+use super::dictionary;
+
 /// 2x3 matrix `[a, b, c, d, e, f]` of PDF content streams.
 type Matrix = [f64; 6];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -29,7 +32,7 @@ fn numbers(operands: &[Object]) -> Vec<f64> {
     operands.iter().filter_map(super::number).collect()
 }
 
-/// Rough width in ems: glyph widths are not read from the font.
+/// Rough width in ems, for a font that does not state the widths of its glyphs.
 fn ems(text: &str) -> f64 {
     text.chars()
         .map(|c| if c.is_ascii() { 0.5 } else { 1.0 })
@@ -51,7 +54,8 @@ struct Lines {
 }
 
 impl Lines {
-    fn add(&mut self, run: &str, x: f64, y: f64, size: f64) {
+    fn add(&mut self, run: &Run) {
+        let &Run { x, y, size, .. } = run;
         if let Some((last_y, end, last_size)) = self.last {
             let unit = size.min(last_size);
             if (y - last_y).abs() > 0.5 * unit || x < end - 2.0 * unit {
@@ -62,19 +66,20 @@ impl Lines {
                 self.text.push(' ');
             }
         }
-        self.text.push_str(run);
-        self.last = Some((y, x + ems(run) * size, size));
+        self.text.push_str(&run.text);
+        self.last = Some((y, x + run.width, size));
     }
 }
 
 /// Runs on one baseline that are close enough to be one piece of text. `top`
 /// is the height of the page, so that y points downwards.
-fn pieces(runs: &[(f64, f64, f64, String)], page: u32, top: f64) -> Vec<Piece> {
+fn pieces(runs: &[Run], page: u32, top: f64) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     // Baseline and size of the last piece.
     let mut last = (0.0, 0.0);
-    for (y, x, size, run) in runs {
-        let right = x + ems(run) * size;
+    for run in runs {
+        let Run { y, x, size, .. } = run;
+        let right = x + run.width;
         let rect = Rect::new(*x, top - y - 0.85 * size, right, top - y + 0.15 * size);
         match out.last_mut() {
             Some(piece)
@@ -85,48 +90,175 @@ fn pieces(runs: &[(f64, f64, f64, String)], page: u32, top: f64) -> Vec<Piece> {
                 if *x - piece.rect.right > 0.3 * size || note_mark(&piece.text, last.1, *size) {
                     piece.text.push(' ');
                 }
-                piece.text.push_str(run);
+                piece.text.push_str(&run.text);
                 piece.rect.right = piece.rect.right.max(right);
             }
-            _ => out.push(Piece::new(page, rect, run.clone())),
+            _ => out.push(Piece::new(page, rect, run.text.clone())),
         }
         last = (*y, *size);
     }
     out
 }
 
-/// A run of text as `(baseline, x, size, text)`.
-type Run = (f64, f64, f64, String);
+/// A run of text. `y` is its baseline.
+#[derive(Clone)]
+struct Run {
+    y: f64,
+    x: f64,
+    size: f64,
+    width: f64,
+    text: String,
+}
+
+/// A gap in ems inside one string operator that parts two columns. Smaller
+/// ones are kerning and justified text.
+const COLUMN_GAP: f64 = 0.6;
 
 /// Forms may draw forms. Deeper than this is not followed, and neither are
 /// more forms than this on one page.
 const FORM_DEPTH: u8 = 8;
 const FORMS: u32 = 1000;
 
-/// Fonts by name, ready for decoding.
-fn prepared(fonts: Vec<(Vec<u8>, &Dictionary)>) -> BTreeMap<Vec<u8>, Dictionary> {
-    // The glyph names of a Type 3 font, as browsers write for bold text they
-    // make themselves, say nothing: only `ToUnicode` does. The PDF library
-    // reads the encoding first, so it is taken away.
-    fonts
-        .into_iter()
-        .map(|(name, font)| {
-            let mut font = font.clone();
-            let type3 = font
-                .get(b"Subtype")
-                .and_then(Object::as_name)
-                .is_ok_and(|name| name == b"Type3");
-            if type3 && font.has(b"ToUnicode") {
-                font.remove(b"Encoding");
-            }
-            (name, font)
-        })
-        .collect()
+/// Widths of glyphs in thousandths of an em, by code.
+enum Widths {
+    /// One byte per code: the first code and the widths from there.
+    Simple(i64, Vec<f64>),
+    /// Two bytes per code, and the width of the codes not listed.
+    Composite(BTreeMap<i64, f64>, f64),
+    Unknown,
 }
 
-fn dictionary<'a>(doc: &'a Document, from: &'a Dictionary, key: &[u8]) -> Option<&'a Dictionary> {
-    let value = from.get(key).ok()?;
-    doc.dereference(value).ok()?.1.as_dict().ok()
+impl Widths {
+    fn of(doc: &Document, font: &Dictionary) -> Self {
+        let get = |from: &Dictionary, key: &[u8]| -> Option<Object> {
+            super::resolve(doc, from.get(key).ok()?).cloned()
+        };
+        let is = |font: &Dictionary, key: &[u8], value: &[u8]| {
+            font.get(key)
+                .and_then(Object::as_name)
+                .is_ok_and(|n| n == value)
+        };
+        if !super::is_composite(font) {
+            // The glyphs of a Type 3 font have a scale of their own.
+            let widths = get(font, b"Widths").filter(|_| !is(font, b"Subtype", b"Type3"));
+            return match (get(font, b"FirstChar"), widths) {
+                (Some(Object::Integer(first)), Some(Object::Array(widths))) => {
+                    let width = |o| super::resolve(doc, o).and_then(super::number);
+                    let widths = widths.iter().map(|o| width(o).unwrap_or(0.0));
+                    Self::Simple(first, widths.collect())
+                }
+                _ => Self::Unknown,
+            };
+        }
+        // Elsewhere the codes are not the numbers that the widths are for.
+        let identity = is(font, b"Encoding", b"Identity-H") || !font.has(b"Encoding");
+        let Some(descendant) = get(font, b"DescendantFonts")
+            .filter(|_| identity)
+            .and_then(|o| {
+                super::resolve(doc, o.as_array().ok()?.first()?)?
+                    .as_dict()
+                    .ok()
+                    .cloned()
+            })
+        else {
+            return Self::Unknown;
+        };
+        let default = get(&descendant, b"DW").and_then(|o| super::number(&o));
+        let mut widths = BTreeMap::new();
+        let listed = get(&descendant, b"W");
+        let listed = listed.as_ref().and_then(|o| o.as_array().ok());
+        let mut items = listed
+            .into_iter()
+            .flatten()
+            .filter_map(|o| super::resolve(doc, o));
+        while let (Some(&Object::Integer(first)), Some(next)) = (items.next(), items.next()) {
+            match next {
+                Object::Array(each) => {
+                    let each = each
+                        .iter()
+                        .filter_map(|o| super::number(super::resolve(doc, o)?));
+                    widths.extend((first..).zip(each));
+                }
+                &Object::Integer(last) => {
+                    let Some(width) = items.next().and_then(super::number) else {
+                        break;
+                    };
+                    let last = last.min(0xffff);
+                    widths.extend((first.max(0)..=last).map(|code| (code, width)));
+                }
+                _ => break,
+            }
+        }
+        Self::Composite(widths, default.unwrap_or(1000.0))
+    }
+
+    /// Number of codes in a string and their width in ems together.
+    fn measure(&self, bytes: &[u8], text: &str) -> (f64, f64) {
+        let (codes, width) = match self {
+            Self::Simple(first, widths) => {
+                let width = |&b: &u8| {
+                    let at = usize::try_from(i64::from(b) - first).ok()?;
+                    widths.get(at).copied()
+                };
+                (bytes.len(), bytes.iter().filter_map(width).sum::<f64>())
+            }
+            Self::Composite(widths, default) => {
+                let codes = bytes
+                    .chunks(2)
+                    .map(|c| c.iter().fold(0, |v, &b| v << 8 | i64::from(b)));
+                let width = codes
+                    .map(|c| widths.get(&c).copied().unwrap_or(*default))
+                    .sum();
+                (bytes.len().div_ceil(2), width)
+            }
+            Self::Unknown => (text.chars().count(), 0.0),
+        };
+        if width > 0.0 {
+            (codes as f64, width / 1000.0)
+        } else {
+            (codes as f64, ems(text))
+        }
+    }
+}
+
+/// How the strings of a font are decoded.
+enum Decoder<'a> {
+    Map(CMap),
+    Library(lopdf::Encoding<'a>),
+    /// The font does not say what its codes, of so many bytes, mean.
+    Unknown {
+        code: usize,
+    },
+}
+
+impl<'a> Decoder<'a> {
+    fn of(doc: &'a Document, font: &'a Dictionary) -> Self {
+        // Left only where the map decides. See `load_to_read`.
+        let map = font
+            .get(b"ToUnicode")
+            .ok()
+            .filter(|_| !font.has(b"Encoding"))
+            .and_then(|o| super::resolve(doc, o))
+            .and_then(|o| o.as_stream().ok())
+            .map(|s| CMap::parse(&s.content));
+        match map {
+            Some(map) => Self::Map(map),
+            None => super::font_encoding(doc, font).map_or(
+                Self::Unknown {
+                    code: 1 + usize::from(super::is_composite(font)),
+                },
+                Self::Library,
+            ),
+        }
+    }
+
+    fn text(&self, bytes: &[u8]) -> Option<String> {
+        match self {
+            Self::Map(map) => Some(map.decode(bytes)),
+            Self::Library(encoding) => Document::decode_text(encoding, bytes).ok(),
+            Self::Unknown { code } => Some("\u{fffd}".repeat(bytes.len().div_ceil(*code))),
+        }
+    }
 }
 
 /// The text found so far, that of the page apart from that of its forms.
@@ -139,7 +271,7 @@ struct Found {
 
 /// What one content stream is drawn with.
 struct Canvas<'a> {
-    fonts: BTreeMap<Vec<u8>, Dictionary>,
+    fonts: BTreeMap<Vec<u8>, &'a Dictionary>,
     resources: Option<&'a Dictionary>,
 }
 
@@ -152,20 +284,31 @@ fn walk(
     depth: u8,
     found: &mut Found,
 ) -> Option<()> {
-    let encodings: BTreeMap<&[u8], lopdf::Encoding> = canvas
+    let encodings: BTreeMap<&[u8], (Decoder, Widths)> = canvas
         .fonts
         .iter()
-        .filter_map(|(name, font)| Some((name.as_slice(), font.get_font_encoding(doc).ok()?)))
+        .map(|(name, font)| {
+            (
+                name.as_slice(),
+                (Decoder::of(doc, font), Widths::of(doc, font)),
+            )
+        })
         .collect();
     let content = Content::decode(content).ok()?;
     let mut stack = Vec::new();
     let (mut line_start, mut position) = (IDENTITY, IDENTITY);
     let (mut encoding, mut font_size, mut leading) = (None, 1.0, 0.0);
+    // Extra space after each glyph, and horizontal scale.
+    let (mut spacing, mut stretch) = (0.0, 1.0);
     for op in &content.operations {
         let n = numbers(&op.operands);
         match (op.operator.as_str(), n.as_slice()) {
-            ("q", _) => stack.push(ctm),
-            ("Q", _) => ctm = stack.pop().unwrap_or(ctm),
+            ("q", _) => stack.push((ctm, encoding, font_size, leading, spacing, stretch)),
+            ("Q", _) => {
+                if let Some(state) = stack.pop() {
+                    (ctm, encoding, font_size, leading, spacing, stretch) = state;
+                }
+            }
             ("cm", &[a, b, c, d, e, f]) => ctm = then([a, b, c, d, e, f], ctm),
             ("BT", _) => (line_start, position) = (IDENTITY, IDENTITY),
             ("Tf", &[size]) => {
@@ -177,6 +320,8 @@ fn walk(
                     .and_then(|name| encodings.get(name));
             }
             ("TL", &[l]) => leading = l,
+            ("Tc", &[space]) => spacing = space,
+            ("Tz", &[percent]) if percent > 0.0 => stretch = percent / 100.0,
             ("Tm", &[a, b, c, d, e, f]) => {
                 line_start = [a, b, c, d, e, f];
                 position = line_start;
@@ -205,8 +350,32 @@ fn walk(
                     line_start = then([1.0, 0.0, 0.0, 1.0, 0.0, -leading], line_start);
                     position = line_start;
                 }
-                let Some(encoding) = encoding else { continue };
-                let mut run = String::new();
+                let Some((decoder, widths)) = encoding else {
+                    continue;
+                };
+                let runs = if depth == 0 {
+                    &mut found.own
+                } else {
+                    &mut found.drawn
+                };
+                let mut text = String::new();
+                // Width up to here, and up to the end of the last glyph.
+                let (mut width, mut end) = (0.0, 0.0);
+                // Put the text so far on the page and move behind it.
+                let mut place = |text: &mut String, end: f64, next: f64| {
+                    let at = then(position, ctm);
+                    let size = (font_size * at[2].hypot(at[3])).abs().max(1.0);
+                    if !text.is_empty() {
+                        runs.push(Run {
+                            y: at[5],
+                            x: at[4],
+                            size,
+                            width: end * at[0].hypot(at[1]),
+                            text: std::mem::take(text),
+                        });
+                    }
+                    position = then([1.0, 0.0, 0.0, 1.0, next, 0.0], position);
+                };
                 for operand in &op.operands {
                     let parts = match operand {
                         Object::Array(a) => a.as_slice(),
@@ -214,22 +383,25 @@ fn walk(
                     };
                     for part in parts {
                         if let Object::String(bytes, _) = part {
-                            run.push_str(&Document::decode_text(encoding, bytes).ok()?);
+                            let read = decoder.text(bytes)?;
+                            let (codes, ems) = widths.measure(bytes, &read);
+                            width += (ems * font_size + codes * spacing) * stretch;
+                            text.push_str(&read);
+                            end = width;
+                        } else if let (Some(back), "TJ") =
+                            (super::number(part), op.operator.as_str())
+                        {
+                            let gap = -back / 1000.0 * font_size * stretch;
+                            if -back / 1000.0 >= COLUMN_GAP {
+                                place(&mut text, end, width + gap);
+                                (width, end) = (0.0, 0.0);
+                            } else {
+                                width += gap;
+                            }
                         }
                     }
                 }
-                let at = then(position, ctm);
-                let size = (font_size * at[2].hypot(at[3])).abs().max(1.0);
-                if !run.is_empty() {
-                    let runs = if depth == 0 {
-                        &mut found.own
-                    } else {
-                        &mut found.drawn
-                    };
-                    runs.push((at[5], at[4], size, run.clone()));
-                }
-                // Advance, so that runs without a new position stay in order.
-                position = then([1.0, 0.0, 0.0, 1.0, ems(&run) * font_size, 0.0], position);
+                place(&mut text, end, width);
             }
             _ => {}
         }
@@ -269,7 +441,7 @@ fn draw_form(
     let resources = dictionary(doc, &form.dict, b"Resources").or(canvas.resources);
     let fonts = resources
         .and_then(|r| dictionary(doc, r, b"Font"))
-        .map_or_else(Vec::new, |fonts| {
+        .map_or_else(BTreeMap::new, |fonts| {
             fonts
                 .iter()
                 .filter_map(|(name, font)| {
@@ -278,28 +450,44 @@ fn draw_form(
                 })
                 .collect()
         });
-    let canvas = Canvas {
-        fonts: prepared(fonts),
-        resources,
-    };
+    let canvas = Canvas { fonts, resources };
     let content = form
         .decompressed_content()
         .unwrap_or_else(|_| form.content.clone());
     walk(doc, &content, &canvas, ctm, depth + 1, found)
 }
 
-/// The text of a page as lines, and as runs with positions. `None` if the page
-/// cannot be decoded.
+/// The stored text of a page.
+pub(crate) struct PageLines {
+    /// Lines from top to bottom.
+    pub text: String,
+    /// Runs with their positions.
+    pub pieces: Vec<Piece>,
+    /// Lines in the order of the content stream.
+    pub as_stored: String,
+}
+
+fn joined(runs: impl Iterator<Item = Run>) -> String {
+    let mut out = Lines::default();
+    runs.for_each(|run| out.add(&run));
+    let lines = out.text.lines().map(str::trim);
+    lines
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The text of a page, or `None` if it cannot be decoded.
 pub(super) fn page_lines(
     doc: &Document,
     page: ObjectId,
     number: u32,
     height: f64,
-) -> Option<(String, Vec<Piece>)> {
+) -> Option<PageLines> {
     // Resources may come from a parent of the page.
     let resources = super::inherited(doc, page, b"Resources").and_then(|r| r.as_dict().ok());
     let canvas = Canvas {
-        fonts: prepared(doc.get_page_fonts(page).ok()?.into_iter().collect()),
+        fonts: doc.get_page_fonts(page).ok()?,
         resources,
     };
     let content = doc.get_page_content(page).ok()?;
@@ -313,32 +501,35 @@ pub(super) fn page_lines(
     // Text in forms is read when it is most of the page, as on a page that is
     // one form. A little of it is a stamp or watermark, which would break the
     // lines of the page apart.
-    let length = |runs: &[Run]| runs.iter().map(|r| r.3.chars().count()).sum::<usize>();
+    let length = |runs: &[Run]| runs.iter().map(|r| r.text.chars().count()).sum::<usize>();
     if length(&drawn) > length(&runs) {
         runs.append(&mut drawn);
     }
-    let mut out = Lines::default();
-    runs.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let as_stored = joined(runs.iter().cloned());
+    runs.sort_by(|a, b| b.y.total_cmp(&a.y));
     // Runs on one baseline, within half a size, are read left to right.
     let mut ordered = Vec::with_capacity(runs.len());
     let mut i = 0;
     while i < runs.len() {
         let mut j = i + 1;
-        while j < runs.len() && runs[i].0 - runs[j].0 <= 0.5 * runs[i].2 {
+        while j < runs.len() && runs[i].y - runs[j].y <= 0.5 * runs[i].size {
             j += 1;
         }
-        runs[i..j].sort_by(|a, b| a.1.total_cmp(&b.1));
-        for (y, x, size, run) in &runs[i..j] {
-            out.add(run, *x, *y, *size);
-            ordered.push((*y, *x, *size, run.clone()));
+        runs[i..j].sort_by(|a, b| a.x.total_cmp(&b.x));
+        for k in i..j {
+            let run = &runs[k];
+            // Bold made by drawing a run again with a small shift.
+            let again = |r: &Run| r.text == run.text && (run.x - r.x).abs() < 0.15 * run.size;
+            if runs[i..k].iter().rev().take(8).any(again) {
+                continue;
+            }
+            ordered.push(run.clone());
         }
         i = j;
     }
-    let lines: Vec<&str> = out
-        .text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    Some((lines.join("\n"), pieces(&ordered, number, height)))
+    Some(PageLines {
+        pieces: pieces(&ordered, number, height),
+        text: joined(ordered.into_iter()),
+        as_stored,
+    })
 }

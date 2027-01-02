@@ -12,6 +12,8 @@ uses the network.
 
 - Reads images to text, JSON with positions and reading order, or CSV tables
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
+- Finds where text is without reading it, also on screenshots (`mojifolia detect`)
+- Finds a text in a desktop application window on Windows and macOS ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
 - Reads the fields of [invoices, trade documents, financial statements and safety
@@ -53,6 +55,9 @@ without network access, see
 ```sh
 # Text
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
+
+# Only where the text is, for example on a screenshot (not in 0.2.0)
+mojifolia detect screen.png --models models/local-detect.toml
 
 # JSON with positions, reading order, status and scores
 mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json

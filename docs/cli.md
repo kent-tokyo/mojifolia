@@ -20,12 +20,34 @@ mojifolia recognize page.png --models models/local-v6.toml --lang ja
 | `--deskew` | | off | Order the lines of a tilted page along the text angle |
 | `--tables` | | off | Find tables (experimental) |
 | `--review` | | off | Flag unsure characters and suggest look-alikes. Visible in JSON only |
+| `--max-side` | pixels | manifest | Longest side given to the detector, see `detect` below |
 
 Several tables in one CSV output are separated by an empty line. Cell text is
 written as recognized. A spreadsheet may run a value that starts with `=`, `+`,
 `-` or `@` as a formula, so be careful with pages you do not trust.
 
-## `mojifolia pdf`
+## `mojifolia detect`
+
+Find where the text lines of a PNG, JPEG or WebP image are, without reading
+them. It is made for screenshots, and `models/local-detect.toml` is the manifest
+for that.
+
+```sh
+mojifolia detect screen.png --models models/local-detect.toml
+mojifolia detect screen.png --models models/local-detect.toml --format tsv
+```
+
+| Option | Values | Default | Effect |
+|---|---|---|---|
+| `--models` | path | required | [Model manifest](models.md). Only its detector is used |
+| `--format` | `json`, `tsv` | `json` | See [json.md](json.md#detection). `tsv` has one upright box and its center per line |
+| `--orient` | | off | Find the lines of a turned image as on the upright one |
+| `--region` | `left,top,width,height` | whole image | Look only at this part, which is faster. Boxes keep the coordinates of the image |
+| `--max-side` | pixels | manifest (960 in `local-detect.toml`) | Longest side given to the detector. Smaller is faster, larger keeps small text |
+
+Each run loads the model. A program that looks at many screens should load it
+once through the [library or a binding](bindings.md#detection).
+
 
 Make a searchable PDF (experimental) from images, or add text to a scanned PDF.
 

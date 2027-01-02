@@ -56,6 +56,77 @@ fn models_in_memory_read_like_models_on_disk() {
     assert_eq!(read(Engine::from_files(&text, files).unwrap()), read(disk));
 }
 
+/// The boxes of `detect` are the ones of `recognize`, without a recognizer.
+#[test]
+#[ignore = "needs model files"]
+fn detection_finds_the_boxes_of_recognition() {
+    let engine = engine();
+    let text = std::fs::read_to_string("models/local.toml").unwrap();
+    let only = text.split("[recognizers").next().unwrap();
+    let file = |name: &str| {
+        let path = only
+            .lines()
+            .filter_map(|l| l.strip_prefix("path = \""))
+            .map(|l| l.trim_end_matches('"'))
+            .find(|p| p.contains(name))
+            .unwrap();
+        (
+            path.into(),
+            std::fs::read(format!("models/{path}")).unwrap(),
+        )
+    };
+    let detector = Engine::from_files(only, [file("det"), file("doc_ori")].into()).unwrap();
+    let options = Options::default().with_orientation(true);
+    let key = |q: &mojifolia::Quad| format!("{q:?}");
+    let turned = ["turn90-ja", "turn180-ko", "turn270-zh-Hans"]
+        .map(|n| std::fs::read(format!("tests/fixtures/layout/{n}.png")).unwrap());
+    for bytes in LANGS.map(|l| sample(l).0).into_iter().chain(turned) {
+        let found = detector.detect_bytes(&bytes, &options).unwrap();
+        let page = engine.recognize_bytes(&bytes, &options).unwrap();
+        let mut want: Vec<_> = page.lines.iter().map(|l| key(&l.quad)).collect();
+        let mut got: Vec<_> = found.regions.iter().map(|r| key(&r.quad)).collect();
+        want.sort();
+        got.sort();
+        assert_eq!(got, want);
+        assert!(found.regions.iter().all(|r| (0.0..=1.0).contains(&r.score)));
+    }
+    assert!(matches!(
+        detector.recognize_bytes(&sample("ja").0, &Options::default()),
+        Err(Error::LanguageUnsupported(_))
+    ));
+    let white = vec![255; 64 * 64 * 3];
+    let blank = detector.detect_rgb(64, 64, &white, &options).unwrap();
+    assert!(blank.regions.is_empty());
+    let small = options.with_detection_max_side(320);
+    let found = detector.detect_bytes(&sample("ja").0, &small).unwrap();
+    assert_eq!(found.regions.len(), 6);
+
+    // A part of the image gives boxes in the coordinates of the whole.
+    let all = detector.detect_bytes(&sample("ja").0, &options).unwrap();
+    let (_, top, _, bottom) = all.regions[2].quad.bounds();
+    let band = [0, top as u32 - 8, all.width, (bottom - top) as u32 + 16];
+    let part = detector
+        .detect_bytes(&sample("ja").0, &options.with_region(band))
+        .unwrap();
+    assert_eq!((part.width, part.height), (all.width, all.height));
+    assert_eq!(part.regions.len(), 1);
+    let (a, b) = (part.regions[0].quad.bounds(), all.regions[2].quad.bounds());
+    assert!(
+        (a.0 - b.0).abs() < 8.0 && (a.1 - b.1).abs() < 8.0,
+        "{a:?} {b:?}"
+    );
+    for bad in [
+        [0, 0, 0, 10],
+        [0, 0, all.width + 1, 10],
+        [u32::MAX, 0, 2, 2],
+    ] {
+        assert!(matches!(
+            detector.detect_bytes(&sample("ja").0, &options.with_region(bad)),
+            Err(Error::InvalidOptions(_))
+        ));
+    }
+}
+
 #[test]
 #[ignore = "needs model files"]
 fn turned_pages_read_like_upright_ones() {

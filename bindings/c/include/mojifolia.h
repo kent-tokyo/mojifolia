@@ -40,6 +40,19 @@ int mojifolia_read_sds(const mojifolia_engine *engine, const uint8_t *data,
                        size_t len, const char *options_json, char **json,
                        char **error);
 
+/* Find where the text lines of a PNG, JPEG or WebP are, without reading them,
+ * see docs/json.md. Of the options, "orient", "detection_max_side" and "region"
+ * ([left, top, width, height] in pixels) apply. */
+int mojifolia_detect(const mojifolia_engine *engine, const uint8_t *data,
+                     size_t len, const char *options_json, char **json,
+                     char **error);
+
+/* Like mojifolia_detect for 8-bit RGB pixels, row major without padding, such
+ * as a screen capture. `len` is width * height * 3. */
+int mojifolia_detect_rgb(const mojifolia_engine *engine, uint32_t width,
+                         uint32_t height, const uint8_t *rgb, size_t len,
+                         const char *options_json, char **json, char **error);
+
 void mojifolia_string_free(char *string);
 
 #ifdef __cplusplus

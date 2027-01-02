@@ -35,9 +35,11 @@ fn runs(filled: impl Iterator<Item = bool>) -> Vec<(usize, usize)> {
     out
 }
 
-pub(super) fn split_stacked(image: RgbImage, quads: Vec<Quad>) -> Vec<Quad> {
+/// The boxes with their scores. The lines of a box take over its score.
+pub(super) fn split_stacked(image: RgbImage, quads: Vec<(Quad, f32)>) -> Vec<(Quad, f32)> {
     let mut heights: Vec<f64> = quads
         .iter()
+        .map(|q| &q.0)
         .filter(|q| q.width() > q.height())
         .map(Quad::height)
         .collect();
@@ -46,24 +48,25 @@ pub(super) fn split_stacked(image: RgbImage, quads: Vec<Quad>) -> Vec<Quad> {
         return quads;
     };
     let tall = |q: &Quad| q.height() >= TALL * usual && q.width() >= WIDE * q.height();
-    if !quads.iter().any(tall) {
+    if !quads.iter().any(|q| tall(&q.0)) {
         return quads;
     }
     let mut held: Vec<Bounds> = quads
         .iter()
+        .map(|q| &q.0)
         .filter(|q| !tall(q))
         .map(Quad::bounds)
         .collect();
     let mut out = Vec::with_capacity(quads.len());
-    for quad in &quads {
+    for (quad, score) in &quads {
         match tall(quad).then(|| lines(image, quad, usual)).flatten() {
             Some(lines) => {
                 let new: Vec<Quad> = lines.iter().filter_map(|&l| uncovered(l, &held)).collect();
                 // Tall boxes can overlap each other.
                 held.extend(new.iter().map(Quad::bounds));
-                out.extend(new);
+                out.extend(new.into_iter().map(|q| (q, *score)));
             }
-            None => out.push(*quad),
+            None => out.push((*quad, *score)),
         }
     }
     out
@@ -160,7 +163,10 @@ mod tests {
             width: 400,
             height: 200,
         };
-        split_stacked(image, quads.to_vec())
+        let quads = quads.iter().map(|&q| (q, 0.5)).collect();
+        let out = split_stacked(image, quads);
+        assert!(out.iter().all(|q| q.1 == 0.5));
+        out.into_iter().map(|q| q.0).collect()
     }
 
     #[test]

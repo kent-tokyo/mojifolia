@@ -109,6 +109,35 @@ The v5 and v6 rows are from 0.1.0, before the reading order change noted under
 Tesseract is used as installed. Preprocessing such as rescaling or binarizing
 the scans was not tried and could improve its results.
 
+## Text detection on screens
+
+`scripts/make-screens.py` draws six mock application windows (light and dark, 1x
+and 2x, 1280x760 and 1920x1080, 11 to 14 px text, 914 texts) in IPA P Gothic.
+`scripts/eval-detection.py` ran `models/local-detect.toml` on them, one process
+per image, on 4 cores:
+
+| `--max-side` | Precision | Recall | Clickable | p50 |
+|---|---|---|---|---|
+| 640 | 43.5% | 31.0% | 69.6% | 0.14 s |
+| 960 (default) | 54.1% | 53.4% | 97.4% | 0.22 s |
+| 2560 | 96.8% | 95.5% | 97.4% | 0.71 s |
+
+*Clickable* is the share of texts whose center lies in exactly one detected box
+that holds no other text: a click on that box hits it. Precision and recall need
+an overlap (IoU) of 0.5, which small text misses easily when the image is shrunk,
+as a few pixels of margin count for much. On another set of five screens that has
+fewer items, all 549 texts were clickable at 960. With a loaded engine, detection
+took about 0.16 s at 960 and 0.08 s at 640 on a 1280x760 screen (measured with
+the boxes of local-v6, before this manifest).
+
+With `--region` on the 1280x760 light screen, p50 with a loaded engine was
+155 ms for the whole image, 76 ms for a 640x360 part and 30 ms for a 400x120
+part. The same parts of the 2x screen, twice as many pixels on each side, took
+154 ms and 74 ms. This was measured on 4 x86 cores, not on Apple Silicon.
+
+These are drawn screens, not real applications, and the box tightness was chosen
+on them. Expect less on icons, images behind text and very low contrast.
+
 ## Comparison with other engines
 
 mojifolia 0.2.0 (tag `v0.2.0`), PaddleOCR 3.8.0 (paddlepaddle 3.2.2), oar-ocr

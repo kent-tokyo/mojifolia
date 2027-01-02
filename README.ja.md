@@ -137,6 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | なし | 文書モデル、レイアウト、表、JSON(推論なし) |
 | `inference` | `Engine` |
 | `pdf` | 検索可能PDFと、保存済みの文字の取り出し。`inference` を含む |
+| `desktop` | `mojifolia::desktop`([ウィンドウの文字列検索](crates/mojifolia-desktop/README.md))。`inference` を含む |
 | `cli`(既定) | `mojifolia` コマンド。`pdf` を含む |
 
 ## pure Rust

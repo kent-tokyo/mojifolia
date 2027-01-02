@@ -419,7 +419,7 @@ fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<(Quad, f32)> 
         .iter()
         .map(|poly| poly.iter().map(|p| p.to_f32()).collect::<Vec<_>>())
         .collect();
-    rten::thread_pool().run(|| {
+    super::pool().run(|| {
         contours
             .par_iter()
             .filter_map(|points| {

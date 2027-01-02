@@ -6,44 +6,22 @@
 use std::path::Path;
 use std::process::Command;
 
-use mojifolia::Error;
+use mojifolia_core::Error;
 use sha2::{Digest, Sha256};
 use toml::{Table, Value};
 
 pub const USAGE: &str = "usage: mojifolia fetch-models <manifest.toml>...";
 
-/// Written to the given path when it does not exist, by file name.
-const MANIFESTS: [(&str, &str); 6] = [
-    (
-        "local-v6-auto.toml",
-        include_str!("../../models/local-v6-auto.toml"),
-    ),
-    (
-        "local-v6-accurate.toml",
-        include_str!("../../models/local-v6-accurate.toml"),
-    ),
-    (
-        "local-detect.toml",
-        include_str!("../../models/local-detect.toml"),
-    ),
-    ("local.toml", include_str!("../../models/local.toml")),
-    ("local-v6.toml", include_str!("../../models/local-v6.toml")),
-    (
-        "local-handwriting.toml",
-        include_str!("../../models/local-handwriting.toml"),
-    ),
-];
-
-pub fn run(manifests: &[String]) -> Result<(), Error> {
+pub fn run(manifests: &[String], known: &[(&str, &str)]) -> Result<(), Error> {
     for path in manifests {
         let path = Path::new(path);
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let name = path.file_name().unwrap_or_default();
-                let (_, text) = MANIFESTS
+                let (_, text) = known
                     .iter()
-                    .find(|(known, _)| name == *known)
+                    .find(|(file, _)| name == *file)
                     .ok_or_else(|| Error::ModelMissing(path.into()))?;
                 create_parent(path)?;
                 std::fs::write(path, text).map_err(io_error(path))?;
@@ -61,8 +39,8 @@ pub fn run(manifests: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Every table that names a file: `[detection]`, `[fine_detection]`, `[orientation]` and each of
-/// `[recognizers]`.
+/// Every table that names a file: `[detection]`, `[fine_detection]`,
+/// `[orientation]` and each of `[recognizers]`.
 fn models(manifest: &Table) -> impl Iterator<Item = &Table> {
     let single = ["detection", "fine_detection", "orientation"]
         .into_iter()
@@ -209,12 +187,25 @@ mod tests {
 
     #[test]
     fn every_known_manifest_lists_its_models() {
-        for (name, text) in MANIFESTS {
-            let manifest: Table = text.parse().unwrap();
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models");
+        let mut found = 0;
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "toml") {
+                continue;
+            }
+            let manifest: Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            let name = path.file_name().unwrap();
             let recognizers = if name == "local-detect.toml" { 0 } else { 2 };
             let fine = usize::from(name == "local-v6-auto.toml");
-            assert_eq!(models(&manifest).count(), 2 + recognizers + fine, "{name}");
+            assert_eq!(
+                models(&manifest).count(),
+                2 + recognizers + fine,
+                "{name:?}"
+            );
+            found += 1;
         }
+        assert_eq!(found, 6);
     }
 
     #[test]
@@ -226,7 +217,10 @@ mod tests {
         let text = "[detection]\npath = \"det.onnx\"\nsha256 = \"00\"\nsource = \"https://example.com/x\"\nrevision = \"1\"\n";
         std::fs::write(&manifest, text).unwrap();
         let manifest = manifest.to_str().unwrap().to_owned();
-        assert!(matches!(run(&[manifest]), Err(Error::ChecksumMismatch(_))));
+        assert!(matches!(
+            run(&[manifest], &[]),
+            Err(Error::ChecksumMismatch(_))
+        ));
         assert_eq!(std::fs::read(dir.join("det.onnx")).unwrap(), b"mine");
         std::fs::remove_dir_all(dir).unwrap();
     }

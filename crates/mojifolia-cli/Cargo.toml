@@ -1,0 +1,17 @@
+[package]
+name = "mojifolia-cli"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.94"
+description = "The command line tool behind the mojifolia crate, which is the one most users want"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/mojifolia"
+
+[dependencies]
+mojifolia-core = { version = "0.3.0", path = "../mojifolia-core", features = ["pdf"] }
+mojifolia-forms = { version = "0.3.0", path = "../mojifolia-forms" }
+mojifolia-invoice = { version = "0.3.0", path = "../mojifolia-invoice" }
+lexopt = "0.3"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+toml = "0.9"

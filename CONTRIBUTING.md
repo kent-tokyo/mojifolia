@@ -9,16 +9,16 @@ You need Rust 1.94 or later. Tests with real models also need `curl` for the
 download.
 
 ```sh
-cargo test                                            # no models needed
+cargo test --workspace                                # no models needed
 cargo run --release -- fetch-models models/local.toml models/local-v6.toml
-cargo test --release --all-features -- --include-ignored   # with real models
+cargo test --release --workspace --all-features -- --include-ignored   # with real models
 ```
 
 CI also runs these:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo check --no-default-features
 cargo check --no-default-features --features inference
 ```

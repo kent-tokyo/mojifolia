@@ -80,7 +80,7 @@ type = "amount"
 ```
 
 A template may also split numbered sections (`[sections]`), as
-[the one for safety data sheets](../src/sds.toml) does. An item
+[the one for safety data sheets](../crates/mojifolia-core/src/sds.toml) does. An item
 can list whole `titles` that are a heading without a number, and the numbers
 that it is `also_numbered` with.
 
@@ -135,7 +135,7 @@ another reading of one line would make it pass, a `suggestion`.
 ## Trade documents
 
 `--trade` picks one of four built-in templates
-([`src/trade/`](../src/trade)): commercial invoices, packing lists, export
+([`crates/mojifolia-core/src/trade/`](../crates/mojifolia-core/src/trade)): commercial invoices, packing lists, export
 declarations (customs form C-5010) and import declarations (C-5020). It prints
 the template, fields, item table and checks, or `null`.
 
@@ -146,7 +146,7 @@ mojifolia read invoice.pdf --trade
 ## Tax invoices of other countries
 
 `--tax-invoice` picks one of six built-in templates
-([`src/tax_invoice/`](../src/tax_invoice)) and prints the template, fields, item
+([`crates/mojifolia-core/src/tax_invoice/`](../crates/mojifolia-core/src/tax_invoice)) and prints the template, fields, item
 table and checks, or `null`. In Rust it is `mojifolia::tax_invoice::read`.
 Japanese invoices have their own command, [`--invoice`](#qualified-invoices).
 

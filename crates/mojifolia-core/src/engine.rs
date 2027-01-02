@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use rayon::prelude::*;
 
-use crate::backend::{incomplete, merge, Detector, Forms, Orienter, Reading, Recognizer, RgbImage};
+use crate::backend::{
+    incomplete, merge, pool, Detector, Forms, Orienter, Reading, Recognizer, RgbImage,
+};
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
 use crate::models::{DetectionSpec, Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
-    add_tables, build_page_with_rules, find_rules, Candidate, Detections, Direction, Error,
-    Language, LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Region, Rules, Score,
-    Transform, Warning, DETECTION_SCHEMA_VERSION,
+    add_tables, build_page_with_rules, table, Candidate, Detections, Direction, Error, Language,
+    LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Region, Rules, Score, Transform,
+    Warning, DETECTION_SCHEMA_VERSION,
 };
 
 /// Bounds on the work a single input can cause.
@@ -208,12 +210,30 @@ pub(crate) fn turn_pixels(
 
 /// Rules are looked for among pixels clearly darker than paper.
 fn dark_rules(image: RgbImage) -> Rules {
-    let dark: Vec<bool> = image
-        .data
-        .chunks(3)
-        .map(|p| p.iter().map(|&v| u32::from(v)).sum::<u32>() < 3 * 160)
-        .collect();
-    find_rules(&dark, image.width, image.height)
+    let (width, height) = (image.width, image.height);
+    pool().run(|| {
+        let dark: Vec<bool> = image
+            .data
+            .par_chunks(3)
+            .with_min_len(1 << 14)
+            .map(is_dark)
+            .collect();
+        if dark.len() != width * height {
+            return Rules::default();
+        }
+        let (horizontal, vertical) = rayon::join(
+            || table::horizontal(&dark, width, height),
+            || table::vertical(&dark, width, height),
+        );
+        Rules {
+            horizontal,
+            vertical,
+        }
+    })
+}
+
+fn is_dark(rgb: &[u8]) -> bool {
+    rgb.iter().map(|&v| u32::from(v)).sum::<u32>() < 3 * 160
 }
 
 struct OrientationSlot {
@@ -356,6 +376,7 @@ fn since(start: Option<std::time::Instant>) -> Duration {
 /// Holds the models. Create once and reuse for every page.
 ///
 /// ```no_run
+/// # extern crate mojifolia_core as mojifolia;
 /// use mojifolia::{Engine, Language, Options};
 ///
 /// let engine = Engine::from_manifest("models/local-v6.toml")?;
@@ -515,14 +536,14 @@ impl Engine {
             self.detector
                 .detect(image, options.limits.max_lines, max_side)
         };
-        let detection = rten::thread_pool().run(|| rayon::join(detect, load)).0?;
+        let detection = pool().run(|| rayon::join(detect, load)).0?;
         timings.detection = since(start);
         let start = clock();
 
-        // The search for ruled lines uses one thread, so it runs beside the
-        // readers, which rarely keep every thread busy to the end.
+        // The search for ruled lines runs beside the readers, which rarely keep
+        // every thread busy to the end.
         let quads = detection.quads;
-        let (outputs, rules) = rten::thread_pool().run(|| {
+        let (outputs, rules) = pool().run(|| {
             rayon::join(
                 || self.read_all(image, quads, options),
                 || dark_rules(image),
@@ -840,7 +861,7 @@ impl Engine {
         let mut order: Vec<usize> = (0..quads.len()).collect();
         order.sort_by(|&a, &b| length(&quads[b]).total_cmp(&length(&quads[a])));
         let next = AtomicUsize::new(0);
-        let mut outputs: Vec<_> = rten::thread_pool().run(|| {
+        let mut outputs: Vec<_> = pool().run(|| {
             (0..order.len())
                 .into_par_iter()
                 .with_max_len(1)
@@ -1182,7 +1203,8 @@ fn check_size(width: u32, height: u32, limits: Limits) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{skew_angle, turn_pixels};
+    use super::{dark_rules, is_dark, skew_angle, turn_pixels, RgbImage};
+    use crate::table::{find_rules, runs, Rules};
     use crate::{Point, Quad, Transform};
 
     #[test]
@@ -1218,5 +1240,35 @@ mod tests {
         let angle = skew_angle(&quads).unwrap();
         assert!((angle - 0.05).abs() < 1e-9, "{angle}");
         assert_eq!(skew_angle(&quads[..2]), None);
+    }
+
+    #[test]
+    fn rules_found_on_threads_are_the_serial_ones() {
+        let (width, height) = (301, 203);
+        let mut seed = 1_u32;
+        let data: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let random = seed >> 16;
+                let (x, y) = (i % width, i / width);
+                let dark = (x % 31 < 2 || y % 23 < 2) && !random.is_multiple_of(90)
+                    || random.is_multiple_of(13);
+                [if dark { 0 } else { 255 }; 3]
+            })
+            .collect();
+        let dark: Vec<bool> = data.chunks(3).map(is_dark).collect();
+        let serial = Rules {
+            horizontal: runs(height, width, |line, pos| dark[line * width + pos]),
+            vertical: runs(width, height, |line, pos| dark[pos * width + line]),
+        };
+        assert!(!serial.horizontal.is_empty() && !serial.vertical.is_empty());
+        let image = RgbImage {
+            data: &data,
+            width,
+            height,
+        };
+        assert_eq!(dark_rules(image), serial);
+        assert_eq!(find_rules(&dark, width, height), serial);
+        assert_eq!(find_rules(&[], 0, 5), Rules::default());
     }
 }

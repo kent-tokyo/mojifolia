@@ -18,20 +18,24 @@
 
 ## Source layout
 
+The `mojifolia` crate only re-exports the other crates and holds the command.
+Files named without a directory are in `crates/mojifolia-core/src/`.
+
 | File | Responsibility |
 |---|---|
-| `src/document.rs`, `geometry.rs`, `error.rs`, `language.rs` | Public data types, coordinates, errors |
-| `src/source.rs` | Builds a `Page` from recognized lines, without any model |
-| `src/layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
-| `src/models.rs`, `src/backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
-| `src/backend/net.rs`, `conv.rs`, `ops.rs` | Cuts a model around its slow operators and runs those itself |
-| `src/engine.rs` | Runs the steps above |
-| `src/export.rs` | hOCR, ALTO, TSV and PAGE XML |
-| `src/pdf.rs`, `src/pdf/` | Text layer, scanned PDF input, stored text |
-| `src/intake.rs`, `sds.rs` | One entry point for images and PDFs; safety data sheet sections |
-| `crates/mojifolia-forms`, `crates/mojifolia-invoice`, `src/form_input.rs` | Templates, checks and qualified invoices, from text with positions |
+| `document.rs`, `geometry.rs`, `error.rs`, `language.rs` | Public data types, coordinates, errors |
+| `source.rs` | Builds a `Page` from recognized lines, without any model |
+| `layout.rs`, `table.rs`, `review.rs`, `cjk.rs` | Reading order and ruby, tables, checks, scripts |
+| `models.rs`, `backend/` | Manifest; image preparation, inference with RTen, CTC decoding |
+| `backend/net.rs`, `conv.rs`, `ops.rs` | Cuts a model around its slow operators and runs those itself |
+| `engine.rs` | Runs the steps above |
+| `export.rs` | hOCR, ALTO, TSV and PAGE XML |
+| `pdf.rs`, `pdf/` | Text layer, scanned PDF input, stored text |
+| `intake.rs`, `sds.rs` | One entry point for images and PDFs; safety data sheet sections |
+| `crates/mojifolia-forms`, `crates/mojifolia-invoice`, `form_input.rs` | Templates, checks and qualified invoices, from text with positions |
+| `src/` | Re-exports of the `mojifolia` crate; `main.rs` and the manifests it holds |
 | `bindings/` | C, Python and MCP interfaces, in a workspace of their own |
-| `src/bin/mojifolia.rs`, `src/cli/fetch.rs` | Arguments, files and exit codes; the download of models |
+| `crates/mojifolia-cli` | Arguments, files and exit codes; the download of models |
 | `web/` | JavaScript interface and npm package, a crate of its own |
 | `tools/xtask` | Builds the npm package and the MCP bundles |
 

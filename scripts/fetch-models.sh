@@ -3,10 +3,15 @@
 # Needs curl, python3 (standard library only) and sha256sum or shasum.
 set -euo pipefail
 handwriting=
-if [ "${1:-}" = --handwriting ]; then
-  handwriting=1
+accurate=
+while true; do
+  case "${1:-}" in
+    --handwriting) handwriting=1 ;;
+    --accurate) accurate=1 ;;
+    *) break ;;
+  esac
   shift
-fi
+done
 dir="${1:-models}"
 mkdir -p "$dir"
 download() { # url file
@@ -57,9 +62,15 @@ fetch korean_PP-OCRv5_mobile_rec_onnx 5c6f574b8e2230adf4287b33e736d71b9fabd28e 9
 fetch PP-OCRv6_small_det_onnx 28fe5895c24fd108c19eb3e8479f4ab385fbfc62 d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e
 fetch PP-OCRv6_small_rec_onnx b8f84f0b80c529de40b4fbb3544b84fa7233a513 5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634
 fetch PP-LCNet_x1_0_doc_ori_onnx 7330ab7039123e46af2dc03154b9969aa412c61d af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92
-# The larger models of models/local-handwriting.toml, about 90 MB.
-if [ -n "$handwriting" ]; then
+# The larger models of models/local-handwriting.toml and
+# models/local-v6-accurate.toml.
+if [ -n "$handwriting$accurate" ]; then
   fetch PP-OCRv6_medium_rec_onnx 50c7eacafc52fa7bcf4194e8cd08e46f8558504b 9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba
+fi
+if [ -n "$accurate" ]; then
+  fetch PP-OCRv6_medium_det_onnx 61323801669c338b7891481ec7bac61ce31b576a eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1
+fi
+if [ -n "$handwriting" ]; then
   ko="$dir/korean_handwriting_rec"
   base=https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec/resolve/5daa70e3889a5bc4a6294ca47c584d387d00b654
   mkdir -p "$ko"

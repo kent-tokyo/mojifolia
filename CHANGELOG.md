@@ -7,6 +7,13 @@ version may contain breaking changes.
 
 ### Added
 
+- `models/local-v6-accurate.toml` (`scripts/fetch-models.sh --accurate`): the
+  larger PP-OCRv6 models, which find more text at about three times the time.
+- `local-v6.toml` detects a low-resolution page with small text a second time,
+  enlarged (`small_text` in the manifest).
+- Japanese and Chinese lines keep ordinary digits, letters and `%` where the
+  recognizer read their wide forms by a hair, and Traditional Chinese keeps the
+  usual form of a character.
 - Receipts: `mojifolia::invoice` reads items listed without a heading row (with
   counts, discounts and the reduced-rate mark), subtotal, payment method, money
   handed over, change, item count, time and telephone number, and checks them.

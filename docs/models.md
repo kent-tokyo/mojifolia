@@ -48,6 +48,17 @@ the middle dot only. On a page that has more old forms (kyujitai) than new ones,
 old forms are kept as read. Names written with unusual variants on a modern page
 can still come out in the common form.
 
+## Higher accuracy
+
+`models/local-v6-accurate.toml` uses the larger PP-OCRv6 models and reads pages
+at up to 2560 px. It finds more text, mostly in small or old print, and takes
+about three times as long as `local-v6.toml`, with about 2 GB of memory.
+
+```sh
+scripts/fetch-models.sh --accurate
+mojifolia recognize page.png --models models/local-v6-accurate.toml --lang ja
+```
+
 ## Handwriting
 
 Handwriting support is experimental. Use `models/local-handwriting.toml`:

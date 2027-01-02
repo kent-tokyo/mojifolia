@@ -52,8 +52,8 @@ pub use mojifolia_forms as forms;
 pub use mojifolia_invoice as invoice;
 
 pub use document::{
-    Attachment, Candidate, CharSpan, Line, LineStatus, ModelRef, Page, PageStatus, Score, Warning,
-    SCHEMA_VERSION,
+    Attachment, Candidate, CharSpan, Detections, Line, LineStatus, ModelRef, Page, PageStatus,
+    Region, Score, Warning, DETECTION_SCHEMA_VERSION, SCHEMA_VERSION,
 };
 pub use error::Error;
 pub use geometry::{Point, Quad, Transform};

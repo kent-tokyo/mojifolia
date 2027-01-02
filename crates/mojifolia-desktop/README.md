@@ -1,0 +1,69 @@
+# mojifolia-desktop
+
+Find a text such as 保存 in the window of a desktop application and get its
+coordinates on the screen. Written in Rust, on Windows and macOS.
+
+The accessibility interface of the system is asked first (UI Automation or
+AXUIElement). If it has no match, a picture of the window is read with
+mojifolia, which is needed for text that an application draws itself. Nothing
+is clicked, typed, saved or sent, password fields are never read and are
+painted over in the picture, and no administrator rights are needed.
+
+## Command line
+
+```sh
+scripts/fetch-models.sh
+cargo run --release -p mojifolia-desktop -- list
+cargo run --release -p mojifolia-desktop -- find 保存 --window 0x30b2c
+```
+
+Without `--window`, the window in front is searched. Each line of output is
+`x,y,width,height`, the kind (`Element` or `Line`), the source (`Ax` or `Ocr`)
+and the text. `--repeat 100` prints p50 and p95 of the time taken.
+
+## Rust
+
+```rust,no_run
+use mojifolia_desktop::{MojifoliaOcr, Search, TextFinder};
+
+let ocr = MojifoliaOcr::new("models/local-v6.toml");
+let mut finder = TextFinder::frontmost(Some(Box::new(ocr)))?;
+let result = finder.find("保存", &Search::default())?;
+for hit in &result.hits {
+    println!("{:?} {:?}", hit.rect.center(), hit.source);
+}
+# Ok::<(), mojifolia_desktop::Error>(())
+```
+
+## Python
+
+The [Python binding](../../docs/bindings.md) has the same search:
+
+```python
+import mojifolia
+
+finder = mojifolia.TextFinder("models/local-v6.toml")  # the window in front
+result = finder.find("保存")
+if result["status"] == "ok":
+    print(result["hits"][0]["rect"])
+```
+
+## Coordinates and results
+
+- Points on macOS and physical pixels on Windows, as the input functions of the
+  system take them. The origin is the top left of the main screen, so a screen
+  to the left of it has negative coordinates.
+- `match` is exact by default, so 保存 does not find 保存先.
+- A hit of kind `element` surrounds the whole control; `line` surrounds the text.
+- `status` tells `not_found` apart from `timeout`, `partial`, `access_denied`,
+  `target_gone`, `minimized`, `capture_failed` and `backend_unavailable`.
+
+## Permissions and limits
+
+- macOS 14 or later, with the Accessibility and Screen Recording permissions for
+  the program that runs the search.
+- Only the client area of a window on Windows is searched. Minimized windows are
+  not.
+- The macOS side is type checked but has not been run on a Mac, and no time or
+  accuracy has been measured there. The Windows side is tested in CI against a
+  window with standard controls.

@@ -1,0 +1,28 @@
+# Finds where text is on screenshots, without reading it (`mojifolia detect`).
+# It loads no recognizer and shrinks images to 960 px for speed. For photographed
+# or scanned pages use local-v6.toml. Boxes are tighter than there, so that
+# they fit the text of a screen. Get the models with scripts/fetch-models.sh
+schema_version = 1
+
+[detection]
+id = "PP-OCRv6_small_det"
+path = "PP-OCRv6_small_det_onnx/inference.onnx"
+sha256 = "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx"
+revision = "28fe5895c24fd108c19eb3e8479f4ab385fbfc62"
+channel_order = "bgr"
+mean = [0.485, 0.456, 0.406]
+std = [0.229, 0.224, 0.225]
+max_side = 960
+threshold = 0.2
+box_threshold = 0.45
+unclip_ratio = 0.7
+
+[orientation]
+id = "PP-LCNet_x1_0_doc_ori"
+path = "PP-LCNet_x1_0_doc_ori_onnx/inference.onnx"
+sha256 = "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92"
+license = "Apache-2.0"
+source = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx"
+revision = "7330ab7039123e46af2dc03154b9969aa412c61d"

@@ -7,6 +7,14 @@ version may contain breaking changes.
 
 ### Added
 
+- `mojifolia-desktop`: a Rust crate and command that finds a text in the window
+  of a Windows or macOS application, through the accessibility interface and
+  else through OCR. In Python, `mojifolia.TextFinder`. Experimental; not run on
+  a Mac.
+- Text detection on its own: `mojifolia detect`, `Engine::detect_bytes` and
+  `detect_rgb`, and the same from Python and C, with
+  `models/local-detect.toml` for screenshots. `--max-side` sets the size given to
+  the detector and `--region` limits detection to a part of the image.
 - Receipts: `mojifolia::invoice` reads items listed without a heading row (with
   counts, discounts and the reduced-rate mark), subtotal, payment method, money
   handed over, change, item count, time and telephone number, and checks them.

@@ -221,8 +221,9 @@ impl Target {
             })
     }
 
-    /// The accessibility window with the same frame. Two such are an error.
-    fn ax_window(&self) -> Result<CFRetained<AXUIElement>, Error> {
+    /// The accessibility windows with the same frame, at least one. Windows of
+    /// one application that lie exactly on each other cannot be told apart.
+    fn ax_windows(&self) -> Result<Vec<CFRetained<AXUIElement>>, Error> {
         let frame = self.frame()?;
         let close = |a: f64, b: f64| (a - b).abs() <= 2.0;
         let mut same = Vec::new();
@@ -236,12 +237,12 @@ impl Target {
                 same.push(candidate);
             }
         }
-        match same.len() {
-            1 => Ok(same.remove(0)),
-            n => Err(Error::Unavailable(format!(
-                "{n} accessibility windows match the window"
-            ))),
+        if same.is_empty() {
+            return Err(Error::Unavailable(
+                "no accessibility window matches the window".into(),
+            ));
         }
+        Ok(same)
     }
 }
 
@@ -258,7 +259,14 @@ impl Backend for Target {
         deadline: Instant,
         visit: &mut dyn FnMut(Element) -> bool,
     ) -> Result<bool, Error> {
-        let mut queue = VecDeque::from([self.ax_window()?]);
+        let mut windows = self.ax_windows()?;
+        if windows.len() > 1 {
+            return Err(Error::Unavailable(format!(
+                "{} accessibility windows match the window",
+                windows.len()
+            )));
+        }
+        let mut queue = VecDeque::from([windows.remove(0)]);
         let mut seen = 0;
         while let Some(element) = queue.pop_front() {
             if seen == MAX_NODES || Instant::now() >= deadline {
@@ -273,6 +281,10 @@ impl Backend for Target {
             // The value of a password field is never asked for.
             if string(&element, "AXSubrole")? != "AXSecureTextField" {
                 let mut texts = vec![string(&element, "AXTitle")?];
+                // Buttons drawn as a symbol, as in Calculator, are named here.
+                if texts[0].trim().is_empty() {
+                    texts.push(string(&element, "AXDescription")?);
+                }
                 let role = string(&element, "AXRole")?;
                 if [
                     "AXStaticText",
@@ -305,7 +317,9 @@ impl Backend for Target {
 
     fn secrets(&mut self) -> Result<Vec<Rect>, Error> {
         let deadline = Instant::now() + SECRETS_WAIT;
-        let mut queue = VecDeque::from([self.ax_window()?]);
+        // Every candidate, so that a password field of the captured window is
+        // painted over even when the windows cannot be told apart.
+        let mut queue = VecDeque::from(self.ax_windows()?);
         let mut found = Vec::new();
         let mut seen = 0;
         while let Some(element) = queue.pop_front() {

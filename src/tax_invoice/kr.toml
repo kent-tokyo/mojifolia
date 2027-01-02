@@ -1,0 +1,132 @@
+# Korean tax invoices (세금계산서). The supplier's box stands left of the
+# recipient's, with the same labels.
+[document]
+id = "kr.tax_invoice"
+title = "세금계산서"
+language = "ko"
+
+[format]
+currency = "KRW"
+
+[detect]
+keywords = ["세금계산서", "공급가액", "공급받는자", "등록번호", "세액", "승인번호"]
+minimum_matches = 2
+exclude = ["適格", "增值税"]
+
+[[fields]]
+id = "approval_number"
+labels = ["승인번호"]
+
+[[fields]]
+id = "supplier_id"
+labels = ["등록번호"]
+patterns = ["###-##-#####"]
+nth = { nth = 1, of = 2 }
+check_digit = "kr_business"
+
+[[fields]]
+id = "recipient_id"
+labels = ["등록번호"]
+patterns = ["###-##-#####"]
+nth = { nth = 2, of = 2 }
+check_digit = "kr_business"
+
+[[fields]]
+id = "supplier_name"
+labels = ["상호(법인명)", "상호"]
+nth = { nth = 1, of = 2 }
+
+[[fields]]
+id = "recipient_name"
+labels = ["상호(법인명)", "상호"]
+nth = { nth = 2, of = 2 }
+
+[[fields]]
+id = "date"
+labels = ["작성일자", "작성 연월일"]
+type = "date"
+
+[[fields]]
+id = "supply_value"
+labels = ["공급가액"]
+outside_tables = true
+type = "money"
+required = true
+
+[[fields]]
+id = "tax"
+labels = ["세액"]
+outside_tables = true
+type = "money"
+required = true
+
+[[fields]]
+id = "total"
+labels = ["합계금액"]
+type = "money"
+
+[[tables]]
+id = "items"
+minimum_columns = 3
+require = "amount"
+end = ["합계금액", "합계"]
+
+[[tables.columns]]
+id = "description"
+labels = ["품목"]
+
+[[tables.columns]]
+id = "quantity"
+labels = ["수량"]
+type = "decimal"
+
+[[tables.columns]]
+id = "unit_price"
+labels = ["단가"]
+type = "money"
+
+[[tables.columns]]
+id = "amount"
+labels = ["공급가액"]
+type = "money"
+
+[[tables.columns]]
+id = "tax"
+labels = ["세액"]
+type = "money"
+
+[[checks]]
+id = "total"
+equals = "total"
+sum = ["supply_value", "tax"]
+
+[[tax_checks]]
+id = "tax_rate"
+base = "supply_value"
+tax = "tax"
+rates = ["10%", "0%"]
+
+[[tax_checks]]
+id = "item_tax"
+table = "items"
+base = "amount"
+tax = "tax"
+rates = ["10%", "0%"]
+
+[[row_products]]
+id = "item_amount"
+table = "items"
+equals = "amount"
+factors = ["quantity", "unit_price"]
+
+[[column_sums]]
+id = "items_sum"
+table = "items"
+column = "amount"
+equals = "supply_value"
+
+[[column_sums]]
+id = "items_tax_sum"
+table = "items"
+column = "tax"
+equals = "tax"

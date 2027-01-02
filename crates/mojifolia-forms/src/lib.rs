@@ -30,6 +30,8 @@
 mod arithmetic;
 mod check;
 mod extract;
+mod format;
+mod identifier;
 mod input;
 mod item_lines;
 mod rate;
@@ -40,11 +42,13 @@ mod value;
 
 pub use check::{check_equals, Check, Status, Suggestion, Term};
 pub use extract::{Extraction, Table, TableRow};
+pub use format::{parse_formatted, Format};
+pub use identifier::{find_code, CheckDigit};
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
 pub use template::{
-    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, ItemLines, Position, RateLines, RateTotal,
-    RowProduct, Sum, TableSpec, Template, ValueType,
+    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, ItemLines, Nth, Position, RateLines,
+    RateTotal, RowProduct, Sum, TableSpec, TaxCheck, Template, ValueType,
 };
 pub use text::{narrow, Normalized};
 pub use value::{amounts_in, parse_amount, parse_date, parse_value, unit_in, Parsed, Value};

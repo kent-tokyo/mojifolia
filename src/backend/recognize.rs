@@ -3,6 +3,7 @@ use rten_tensor::prelude::*;
 use super::{ctc, load, run, stroke, RgbImage};
 use crate::models::{Files, RecognizerSpec};
 use crate::{CharSpan, Error, Quad};
+pub(crate) use ctc::Forms;
 
 pub(crate) struct Recognizer {
     model: super::Net,
@@ -35,13 +36,13 @@ impl Recognizer {
     }
 
     /// Read one line. `quad` is oriented so that text runs along its top edge.
-    /// `japanese` prefers Japanese character forms.
+    /// `forms` are the character forms to prefer.
     pub fn read(
         &self,
         image: RgbImage,
         quad: &Quad,
         max_width: usize,
-        japanese: bool,
+        forms: Forms,
     ) -> Result<Reading, Error> {
         let height = self.spec.height;
         let natural = (height as f64 * quad.width() / quad.height().max(1.0)).ceil() as usize;
@@ -81,7 +82,7 @@ impl Recognizer {
             &self.dictionary,
             self.spec.append_space,
             self.spec.space_threshold,
-            japanese,
+            forms,
         )?;
 
         // Character positions are estimated from CTC time steps.

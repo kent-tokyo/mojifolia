@@ -16,7 +16,7 @@ mod stroke;
 pub(crate) use detect::Detector;
 pub(crate) use image::RgbImage;
 pub(crate) use orient::Orienter;
-pub(crate) use recognize::{Reading, Recognizer};
+pub(crate) use recognize::{Forms, Reading, Recognizer};
 
 use rten_tensor::{NdTensor, Tensor};
 

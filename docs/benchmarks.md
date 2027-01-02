@@ -300,6 +300,48 @@ high-performance inference) were not tried.
 - Tables of real documents, and CAS numbers on real data sheets.
 - A GPU, and any preprocessing of the scans.
 
+### After 0.2.0: small print and the accurate configuration
+
+Measured on 2027-01-02 on 216 real `test` pages (public and private) that were
+not used to tune this change, and on the 100 synthetic pages above. "standard"
+is `models/local-v6.toml` and "accurate" is `models/local-v6-accurate.toml`;
+both are unreleased.
+
+Characters found, ignoring order, higher is better:
+
+| | ja (69) | zh-Hans (83) | zh-Hant (23) | ko (41) |
+|---|---|---|---|---|
+| mojifolia standard | 88.73% | 94.13% | 94.90% | 97.97% |
+| mojifolia accurate | **89.50%** | **97.36%** | **95.28%** | **98.14%** |
+| PaddleOCR same | 88.72% | 95.80% | 94.09% | 97.66% |
+| PaddleOCR default | 88.89% | 93.93% | 94.40% | 98.02% |
+
+The accurate configuration is ahead of PaddleOCR same in all four languages.
+Against PaddleOCR default the 95% interval over pages excludes zero for `ja` and
+`zh-Hans`; for `zh-Hant` and `ko` the two are too close to tell apart. The
+standard configuration is too close to either to tell apart in recall.
+
+CER without spaces, including reading order, lower is better:
+
+| | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| mojifolia standard | 38.5% | 22.6% | **12.3%** | 23.1% |
+| mojifolia accurate | **34.0%** | **18.2%** | 13.7% | **21.3%** |
+| PaddleOCR same | 80.2% | 45.8% | 22.4% | 43.7% |
+| PaddleOCR default | 80.4% | 46.7% | 22.9% | 43.4% |
+
+Synthetic pages, CER without spaces:
+
+| | ja | zh-Hans | zh-Hant | ko |
+|---|---|---|---|---|
+| mojifolia standard | 1.44% | 1.80% | 1.22% | 0.22% |
+| mojifolia accurate | 1.79% | 1.44% | 0.85% | 0.22% |
+| PaddleOCR default | 1.91% | 1.44% | 0.85% | 0.31% |
+
+On 19 of the real pages the standard configuration took 37 s in total (peak
+0.4 GB), the accurate one 186 s (2 GB, one process per page) and PaddleOCR
+default 233 s (models loaded once).
+
 ## Fixed sample pages
 
 One small page per row, from `tests/fixtures`. This is a regression check, not

@@ -10,6 +10,8 @@
 - [pure Rust](#pure-rust)です。CやC++のライブラリ、ONNX Runtime、Tesseract、Pythonは使いません
 - 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
 - hOCR、ALTO、TSV、PAGE XMLも出力できます
+- 文字を読まずに位置だけを返せます。画面のスクリーンショットにも使えます(`mojifolia detect`)
+- WindowsとmacOSのアプリのウィンドウから文字列を探して座標を返します([mojifolia-desktop](crates/mojifolia-desktop/README.md))
 - 段組み、縦書き、ルビに対応しています
 - スキャンしたPDFを検索可能にします
 - 請求書、貿易帳票、財務諸表、SDSの項目を取り出します([対応帳票](#対応帳票))
@@ -54,6 +56,9 @@ mojifolia fetch-models models/local-v6.toml
 ```sh
 # テキスト
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
+
+# 文字の位置だけ(画面のスクリーンショット向け。0.2.0には含まれません)
+mojifolia detect screen.png --models models/local-detect.toml
 
 # 位置、読み順、認識状態、スコアを含むJSON
 mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json
@@ -147,10 +152,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## pure Rust
 
-ライブラリ、コマンド、その依存関係は、すべての機能フラグを有効にしてもRustだけでできています。
+ライブラリ、コマンド、`mojifolia-desktop`と、それらの依存関係は、すべての機能フラグを有効にしてもRustだけでできています。
 推論は[RTen](https://github.com/robertknight/rten)とmojifolia自身の演算で行い、ONNX Runtimeは使いません。画像とPDFの読み込みもRustです。
 C、C++、アセンブリのファイルはコンパイルしません。依存関係に混ざるとテストが失敗します。
-なお、ほかのRustのプログラムと同じく、Rustの標準ライブラリはOSのCライブラリを使います。
+なお、ほかのRustのプログラムと同じく、Rustの標準ライブラリはOSのCライブラリを使います。`mojifolia-desktop`はWindowsとmacOSのライブラリも呼び出します。
 
 Rustではない部分は次のとおりです。
 

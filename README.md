@@ -14,6 +14,8 @@ the network.
   Python
 - Reads images to text, JSON with positions and reading order, or CSV tables
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
+- Finds where text is without reading it, also on screenshots (`mojifolia detect`)
+- Finds a text in a desktop application window on Windows and macOS ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
 - Reads the fields of [invoices, trade documents, financial statements and safety
@@ -61,6 +63,9 @@ For machines without network access, see
 ```sh
 # Text
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
+
+# Only where the text is, for example on a screenshot (not in 0.2.0)
+mojifolia detect screen.png --models models/local-detect.toml
 
 # JSON with positions, reading order, status and scores
 mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json
@@ -138,12 +143,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Pure Rust
 
-The library, the command line tool and everything they depend on, with every
-feature turned on, are Rust. Inference runs on
+The library, the command line tool, `mojifolia-desktop` and everything they depend
+on, with every feature turned on, are Rust. Inference runs on
 [RTen](https://github.com/robertknight/rten) and on mojifolia's own operators, not
 on ONNX Runtime. Images and PDFs are decoded in Rust too. No C, C++ or assembly
 file is compiled, and a test fails when a dependency would need one. As in every
 Rust program, the standard library uses the C library of the system.
+`mojifolia-desktop` also calls the libraries of Windows and macOS.
 
 What is not Rust:
 

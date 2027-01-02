@@ -46,6 +46,16 @@ int main(int argc, char **argv) {
     assert(strstr(json, "\"sections\""));
     mojifolia_string_free(json);
 
+    assert(mojifolia_detect(engine, image, image_len, "{\"detection_max_side\":640}", &json, &error) == MOJIFOLIA_OK);
+    assert(strstr(json, "\"regions\""));
+    mojifolia_string_free(json);
+    uint8_t white[32 * 32 * 3];
+    memset(white, 255, sizeof white);
+    assert(mojifolia_detect_rgb(engine, 32, 32, white, sizeof white, NULL, &json, &error) == MOJIFOLIA_OK);
+    assert(strstr(json, "\"regions\": []"));
+    mojifolia_string_free(json);
+    assert(mojifolia_detect(NULL, image, image_len, NULL, &json, NULL) == MOJIFOLIA_USAGE);
+
     mojifolia_engine_free(engine);
     free(pdf);
     free(image);

@@ -1,0 +1,46 @@
+name: desktop
+
+# Searches a real window on Windows. ci.yml tests the rest of the crate.
+on:
+  pull_request:
+    paths: &paths
+      - ".github/workflows/desktop.yml"
+      - "crates/mojifolia-desktop/**"
+      - "!**.md"
+  push:
+    branches: [claude/project-thread-4rk594]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: desktop-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: desktop-${{ runner.os }}-
+      - uses: actions/cache@v5
+        id: models
+        with:
+          path: models/*_onnx
+          key: models-${{ runner.os }}-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --locked -- fetch-models models/local.toml models/local-v6.toml
+      - run: cargo test --release -p mojifolia-desktop --test windows -- --include-ignored --nocapture

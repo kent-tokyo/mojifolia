@@ -8,12 +8,16 @@ mod fetch;
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
 [--lang ja|zh-Hans|zh-Hant|ko|auto] [--format text|json|csv|hocr|alto|tsv|page] [--text all|body|annotated] \
-[--orient] [--deskew] [--tables] [--review]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...";
+[--orient] [--deskew] [--tables] [--review] [--max-side <pixels>]\n       mojifolia detect <image> --models <manifest.toml> [--format json|tsv] [--orient] [--max-side <pixels>] [--region <left,top,width,height>]\n       mojifolia pdf <input.pdf | image>... --models <manifest.toml> --output <out.pdf> [--lang ...] [--dpi 150]\n       mojifolia pdf-text <input.pdf>\n       mojifolia read <image | input.pdf> [--models <manifest.toml>] [--format text|json|jsonl] [--sds | --invoice | --tax-invoice | --trade | --form <template.toml>] [--lang ...]\n       mojifolia fetch-models <manifest.toml>...";
 
 struct Args {
     image: String,
     /// The `pdf-text` command, which needs no model.
     stored_text: bool,
+    /// The `detect` command.
+    detect: bool,
+    max_side: Option<u32>,
+    region: Option<[u32; 4]>,
     /// The `read` command.
     document: Option<Extract>,
     /// Set for the `pdf` command.
@@ -72,10 +76,13 @@ fn parse() -> Result<Option<Args>, String> {
     let mut language = Language::Auto;
     let mut more = Vec::new();
     let (mut output, mut dpi) = (None, 150.0);
-    let mut format = Format::Text;
+    let mut format = None;
+    let mut max_side = None;
+    let mut region = None;
     let (mut tables, mut review) = (false, false);
     let mut extract = Vec::new();
     let mut text_mode = Text::All;
+    let mut text_mode_given = false;
     let (mut orientation, mut deskew) = (false, false);
     let text = |p: &mut lexopt::Parser| -> Result<String, String> {
         p.value()
@@ -91,11 +98,31 @@ fn parse() -> Result<Option<Args>, String> {
                     .parse()
                     .map_err(|_| "--dpi is a number")?;
             }
+            Long("max-side") => {
+                max_side = Some(
+                    text(&mut parser)?
+                        .parse()
+                        .ok()
+                        .filter(|&n: &u32| n > 0)
+                        .ok_or("--max-side is a number of pixels")?,
+                );
+            }
+            Long("region") => {
+                let value = text(&mut parser)?;
+                let numbers: Option<Vec<u32>> =
+                    value.split(',').map(|n| n.trim().parse().ok()).collect();
+                region = Some(
+                    numbers
+                        .and_then(|n| <[u32; 4]>::try_from(n).ok())
+                        .ok_or("--region is left,top,width,height in pixels")?,
+                );
+            }
             Long("models") => models = Some(text(&mut parser)?),
             Long("lang") => language = text(&mut parser)?.parse()?,
             Long("orient") => orientation = true,
             Long("deskew") => deskew = true,
             Long("text") => {
+                text_mode_given = true;
                 text_mode = match text(&mut parser)?.as_str() {
                     "all" => Text::All,
                     "body" => Text::Body,
@@ -111,7 +138,7 @@ fn parse() -> Result<Option<Args>, String> {
             Long("form") => extract.push(Extract::Form(text(&mut parser)?)),
             Long("review") => review = true,
             Long("format") => {
-                format = match text(&mut parser)?.as_str() {
+                format = Some(match text(&mut parser)?.as_str() {
                     "json" => Format::Json,
                     "jsonl" => Format::Jsonl,
                     "text" => Format::Text,
@@ -125,7 +152,7 @@ fn parse() -> Result<Option<Args>, String> {
                             "--format is text, json, jsonl, csv, hocr, alto, tsv or page".into(),
                         )
                     }
-                }
+                })
             }
             Value(v) => {
                 let v = v.string().map_err(|_| "argument is not UTF-8")?;
@@ -146,6 +173,23 @@ fn parse() -> Result<Option<Args>, String> {
         }
         models.get_or_insert_with(String::new);
     }
+    let detect = command.as_deref() == Some("detect");
+    if detect {
+        if !more.is_empty() || output.is_some() {
+            return Err("detect takes one image and writes to stdout".into());
+        }
+        if !matches!(format, None | Some(Format::Json | Format::Tsv)) {
+            return Err("detect writes json or tsv".into());
+        }
+        if tables || review || deskew || text_mode_given || language != Language::Auto {
+            return Err(
+                "detect takes only --models, --format, --orient, --max-side and --region".into(),
+            );
+        }
+    } else if region.is_some() {
+        return Err("--region belongs to 'detect'".into());
+    }
+    let format = format.unwrap_or(if detect { Format::Json } else { Format::Text });
     let read = command.as_deref() == Some("read");
     if read {
         if !more.is_empty() || output.is_some() {
@@ -165,7 +209,7 @@ fn parse() -> Result<Option<Args>, String> {
     }
     let extract = extract.pop().unwrap_or(Extract::Text);
     let pdf = match command.as_deref() {
-        Some("pdf-text" | "read") => None,
+        Some("pdf-text" | "read" | "detect") => None,
         Some("recognize") if more.is_empty() && output.is_none() => None,
         Some("recognize") => return Err("recognize takes one image and writes to stdout".into()),
         Some("pdf") => Some(PdfArgs {
@@ -173,10 +217,17 @@ fn parse() -> Result<Option<Args>, String> {
             output: output.ok_or("missing --output")?,
             dpi,
         }),
-        _ => return Err("expected the 'recognize', 'read', 'pdf' or 'pdf-text' command".into()),
+        _ => {
+            return Err(
+                "expected the 'recognize', 'detect', 'read', 'pdf' or 'pdf-text' command".into(),
+            )
+        }
     };
     Ok(Some(Args {
         stored_text: command.as_deref() == Some("pdf-text"),
+        detect,
+        max_side,
+        region,
         document: read.then_some(extract),
         image: image.ok_or("missing input path")?,
         pdf,
@@ -331,12 +382,18 @@ fn write_document(
 }
 
 fn run(args: &Args) -> Result<(), Error> {
-    let options = Options::default()
+    let mut options = Options::default()
         .with_language(args.language)
         .with_orientation(args.orientation)
         .with_deskew(args.deskew)
         .with_tables(args.tables)
         .with_review(args.review);
+    if let Some(region) = args.region {
+        options = options.with_region(region);
+    }
+    if let Some(max_side) = args.max_side {
+        options = options.with_detection_max_side(max_side);
+    }
     if let Some(pdf) = &args.pdf {
         return write_pdf(args, pdf, &options);
     }
@@ -348,6 +405,23 @@ fn run(args: &Args) -> Result<(), Error> {
         return write_document(args, extract, &bytes, &options);
     }
     let engine = Engine::from_manifest(&args.models)?;
+    if args.detect {
+        let found = engine.detect_bytes(&bytes, &options)?;
+        for w in &found.warnings {
+            eprintln!("warning: {}: {}", w.code, w.message);
+        }
+        eprintln!("regions: {}", found.regions.len());
+        let output = match args.format {
+            Format::Tsv => found.to_tsv(),
+            _ => found.to_json()?,
+        };
+        return writeln!(std::io::stdout(), "{}", output.trim_end_matches('\n')).map_err(
+            |source| Error::Io {
+                path: "<stdout>".into(),
+                source,
+            },
+        );
+    }
     let page = engine.recognize_bytes(&bytes, &options)?;
     for w in &page.warnings {
         eprintln!(

@@ -10,8 +10,17 @@ version may contain breaking changes.
 - `mojifolia fetch-models`: downloads the models of a manifest and checks them.
   It replaces `scripts/fetch-models.sh` and needs neither Python nor a shell. The
   manifest key `dict_source` names a dictionary that is a file of its own.
-- A test that the library, the bindings and the browser package depend on no crate
+- A test that the library, the desktop search, the bindings and the browser package
+  depend on no crate
   that builds or links C, C++ or assembly code.
+- `mojifolia-desktop`: a Rust crate and command that finds a text in the window
+  of a Windows or macOS application, through the accessibility interface and
+  else through OCR. In Python, `mojifolia.TextFinder`. Experimental; not run on
+  a Mac.
+- Text detection on its own: `mojifolia detect`, `Engine::detect_bytes` and
+  `detect_rgb`, and the same from Python and C, with
+  `models/local-detect.toml` for screenshots. `--max-side` sets the size given to
+  the detector and `--region` limits detection to a part of the image.
 - Receipts: `mojifolia::invoice` reads items listed without a heading row (with
   counts, discounts and the reduced-rate mark), subtotal, payment method, money
   handed over, change, item count, time and telephone number, and checks them.

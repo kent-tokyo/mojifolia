@@ -25,6 +25,8 @@ pub(crate) struct Detector {
 
 pub(crate) struct Detection {
     pub quads: Vec<Quad>,
+    /// Mean text probability inside each box, in the order of `quads`.
+    pub scores: Vec<f32>,
     /// Maps original image coordinates to detector input coordinates.
     pub resize: Transform,
 }
@@ -39,8 +41,14 @@ impl Detector {
         &self.spec
     }
 
-    pub fn detect(&self, image: RgbImage, max_boxes: usize) -> Result<Detection, Error> {
-        let (width, height) = self.input_size(image);
+    /// `max_side` replaces the one of the manifest.
+    pub fn detect(
+        &self,
+        image: RgbImage,
+        max_boxes: usize,
+        max_side: Option<u32>,
+    ) -> Result<Detection, Error> {
+        let (width, height) = self.input_size(image, max_side);
         let found = match self.band_list(image, width, height) {
             Some(bands) => match self.detect_bands(image, width, height, &bands)? {
                 Some(found) => found,
@@ -48,12 +56,12 @@ impl Detector {
             },
             None => self.run_band(image, width, height, 0, height)?,
         };
-        let resize = self.resize(image);
+        let resize = self.resize(image, max_side);
         let back = inverse(resize)?;
-        let quads = found
+        let (quads, scores): (Vec<_>, Vec<_>) = found
             .into_iter()
-            .map(|q| back.apply_quad(q))
-            .collect::<Vec<_>>();
+            .map(|(q, score)| (back.apply_quad(q), score))
+            .unzip();
         if quads.len() > max_boxes {
             return Err(Error::LimitExceeded {
                 what: "detected line count",
@@ -61,20 +69,25 @@ impl Detector {
                 actual: quads.len() as u64,
             });
         }
-        Ok(Detection { quads, resize })
+        Ok(Detection {
+            quads,
+            scores,
+            resize,
+        })
     }
 
     /// Size of the detector input for the whole page.
-    fn input_size(&self, image: RgbImage) -> (usize, usize) {
-        let scale = (self.spec.max_side as f64 / image.width.max(image.height) as f64).min(1.0);
+    fn input_size(&self, image: RgbImage, max_side: Option<u32>) -> (usize, usize) {
+        let max_side = max_side.map_or(self.spec.max_side, |m| m as usize);
+        let scale = (max_side as f64 / image.width.max(image.height) as f64).min(1.0);
         let round =
             |v: usize| ((v as f64 * scale / STRIDE as f64).round() as usize * STRIDE).max(STRIDE);
         (round(image.width), round(image.height))
     }
 
     /// Maps original image coordinates to detector input coordinates.
-    pub fn resize(&self, image: RgbImage) -> Transform {
-        let (width, height) = self.input_size(image);
+    pub fn resize(&self, image: RgbImage, max_side: Option<u32>) -> Transform {
+        let (width, height) = self.input_size(image, max_side);
         Transform::scale(
             width as f64 / image.width as f64,
             height as f64 / image.height as f64,
@@ -100,7 +113,7 @@ impl Detector {
     /// Bands in which `image` is detected, for [`Detector::detect_part`]. One
     /// if the page is small enough to be read at once.
     pub fn parts(&self, image: RgbImage) -> usize {
-        let (width, height) = self.input_size(image);
+        let (width, height) = self.input_size(image, None);
         self.band_list(image, width, height).map_or(1, |b| b.len())
     }
 
@@ -112,7 +125,7 @@ impl Detector {
         image: RgbImage,
         part: Option<usize>,
     ) -> Result<Option<Vec<Quad>>, Error> {
-        let (width, height) = self.input_size(image);
+        let (width, height) = self.input_size(image, None);
         let found = match (part, self.band_list(image, width, height)) {
             (Some(i), Some(bands)) => {
                 let Some(band) = bands.get(i) else {
@@ -122,8 +135,8 @@ impl Detector {
             }
             _ => Some(self.run_band(image, width, height, 0, height)?),
         };
-        let back = inverse(self.resize(image))?;
-        Ok(found.map(|f| f.into_iter().map(|q| back.apply_quad(q)).collect()))
+        let back = inverse(self.resize(image, None))?;
+        Ok(found.map(|f| f.into_iter().map(|q| back.apply_quad(q.0)).collect()))
     }
 
     /// Boxes of the rows `top..bottom` of the page resized to `width` x
@@ -136,7 +149,7 @@ impl Detector {
         height: usize,
         top: usize,
         bottom: usize,
-    ) -> Result<Vec<Quad>, Error> {
+    ) -> Result<Vec<(Quad, f32)>, Error> {
         let spec = &self.spec;
         let rows = bottom - top;
         let page_y = |y: usize| y as f64 * image.height as f64 / height as f64;
@@ -166,7 +179,7 @@ impl Detector {
             .try_into()
             .map_err(|_| Error::Inference("cannot reshape detector output".into()))?;
         let mut found = boxes(probs.view(), spec);
-        for point in found.iter_mut().flat_map(|q| &mut q.0) {
+        for point in found.iter_mut().flat_map(|q| &mut q.0 .0) {
             point.y += top as f64;
         }
         Ok(found)
@@ -182,10 +195,10 @@ impl Detector {
         width: usize,
         height: usize,
         bands: &[Band],
-    ) -> Result<Option<Vec<Quad>>, Error> {
+    ) -> Result<Option<Vec<(Quad, f32)>>, Error> {
         let mut found = Vec::new();
         for band in bands {
-            for quad in self.run_band(image, width, height, band.top, band.bottom)? {
+            for (quad, score) in self.run_band(image, width, height, band.top, band.bottom)? {
                 let (_, top, _, bottom) = quad.bounds();
                 let cut = (band.top > 0 && top <= (band.top + CUT_MARGIN) as f64)
                     || (band.bottom < height && bottom >= (band.bottom - CUT_MARGIN) as f64);
@@ -194,7 +207,7 @@ impl Detector {
                 }
                 let center = (top + bottom) / 2.0;
                 if center >= band.from as f64 && center < band.to as f64 {
-                    found.push(quad);
+                    found.push((quad, score));
                 }
             }
         }
@@ -252,7 +265,7 @@ fn bands(width: usize, height: usize, limit: usize, ink: impl Fn(usize) -> usize
 
 /// Boxes of the connected regions of `probs`, grown back by the DB unclip
 /// distance `area * ratio / perimeter`.
-fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<Quad> {
+fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<(Quad, f32)> {
     let mask = probs.map(|p| *p > spec.threshold);
     let contours: Vec<_> = find_contours(mask.view(), RetrievalMode::External)
         .iter()
@@ -262,7 +275,8 @@ fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<Quad> {
         contours
             .par_iter()
             .filter_map(|points| {
-                if mean_inside(probs, points) < spec.box_threshold {
+                let score = mean_inside(probs, points);
+                if score < spec.box_threshold {
                     return None;
                 }
                 let mut rect = min_area_rect(&simplify_polygon(points, 1.0))?;
@@ -272,10 +286,11 @@ fn boxes(probs: NdTensorView<f32, 2>, spec: &DetectionSpec) -> Vec<Quad> {
                 }
                 let grow = w * h * spec.unclip_ratio / (2.0 * (w + h));
                 rect.resize(w + 2.0 * grow, h + 2.0 * grow);
-                Some(upright(rect.corners().map(|p| Point {
+                let quad = upright(rect.corners().map(|p| Point {
                     x: f64::from(p.x),
                     y: f64::from(p.y),
-                })))
+                }));
+                Some((quad, score))
             })
             .collect()
     })

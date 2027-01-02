@@ -13,7 +13,11 @@ use toml::{Table, Value};
 pub const USAGE: &str = "usage: mojifolia fetch-models <manifest.toml>...";
 
 /// Written to the given path when it does not exist, by file name.
-const MANIFESTS: [(&str, &str); 3] = [
+const MANIFESTS: [(&str, &str); 4] = [
+    (
+        "local-detect.toml",
+        include_str!("../../models/local-detect.toml"),
+    ),
     ("local.toml", include_str!("../../models/local.toml")),
     ("local-v6.toml", include_str!("../../models/local-v6.toml")),
     (
@@ -199,7 +203,8 @@ mod tests {
     fn every_known_manifest_lists_its_models() {
         for (name, text) in MANIFESTS {
             let manifest: Table = text.parse().unwrap();
-            assert_eq!(models(&manifest).count(), 4, "{name}");
+            let recognizers = if name == "local-detect.toml" { 0 } else { 2 };
+            assert_eq!(models(&manifest).count(), 2 + recognizers, "{name}");
         }
     }
 

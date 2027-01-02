@@ -49,6 +49,13 @@ the middle dot only. On a page that has more old forms (kyujitai) than new ones,
 old forms are kept as read. Names written with unusual variants on a modern page
 can still come out in the common form.
 
+## Detection only
+
+`models/local-detect.toml` is for `mojifolia detect` on screenshots. It lists no
+recognizer, shrinks images to 960 px and draws tighter boxes
+(`unclip_ratio = 0.7`) than the other manifests. It uses the files that
+`local-v6.toml` uses.
+
 ## Handwriting
 
 Handwriting support is experimental. Use `models/local-handwriting.toml`:

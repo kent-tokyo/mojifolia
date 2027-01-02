@@ -59,6 +59,7 @@ languages call it through `bindings/`.
 | Part | State |
 |---|---|
 | Library and command, all features | Rust only, with all dependencies. SIMD uses the intrinsics of Rust |
+| `crates/mojifolia-desktop` | Rust. Calls the libraries of Windows and macOS through declarations in Rust. Its test on Windows opens a window with PowerShell |
 | C, Python and MCP interfaces | Rust, with a C header. The Python module uses PyO3 and links to Python itself |
 | Browser package | Rust compiled to WebAssembly. The JavaScript around it loads the module and shares work between workers |
 | Models | Data. ONNX files are read and run by Rust code |
@@ -67,8 +68,8 @@ languages call it through `bindings/`.
 | `scripts/`, `bench/` | Python and shell, for drawing test pages, measuring and comparing. Needed by nobody who uses mojifolia |
 | `bench/rust` | Runs ONNX Runtime to compare with it. Not a dependency of anything |
 
-`tests/pure_rust.rs` reads the lock files of the library, the bindings and the
-browser package, for all systems and features. It fails on a crate that compiles
+`tests/pure_rust.rs` reads the lock files of the library with the desktop search, the
+bindings and the browser package, for all systems and features. It fails on a crate that compiles
 or looks for C, C++ or assembly code. A few `-sys` crates are allowed because they
 only declare functions of Windows or the browser.
 

@@ -1,5 +1,9 @@
 /// Written to the given path when it does not exist, by file name.
-const MANIFESTS: [(&str, &str); 5] = [
+const MANIFESTS: [(&str, &str); 6] = [
+    (
+        "local-v6-auto.toml",
+        include_str!("../models/local-v6-auto.toml"),
+    ),
     (
         "local-v6-accurate.toml",
         include_str!("../models/local-v6-accurate.toml"),

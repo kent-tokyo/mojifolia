@@ -257,10 +257,17 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 `arithmetic` is `passed` only when the total agrees with other figures (the
 `total` or `change` rule) and no sum failed. `review` lists what to compare with
 the original: `total_not_confirmed`, `tax_10_not_checked`,
-`conflicting_amounts_10` (two figures are stated for a rate) and failed rules
-such as `items_sum_failed`.
+`conflicting_amounts_10` (two figures are stated for a rate),
+`items_not_confirmed` (no sum agrees with the items), `issuer_not_confirmed`
+(a shop's name read from the head of a receipt) and failed rules such as
+`items_sum_failed`.
 Dollars beside yen totals are not read and give `foreign_currency`. An empty list does not mean that every character was
 read right.
+
+On a receipt, `issuer.name` is the shop and branch at its head and
+`issuer.company` the line naming a company. A total set apart from its label is
+taken only when the payment or the change agrees with it. A tax printed without
+its rate gets the rate the total shows.
 
 Returns and discounts stated per rate beside the sales, as on a payment notice,
 are in `returns` and are taken off the total. A document titled 返還請求書 is a

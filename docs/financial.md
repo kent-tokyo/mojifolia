@@ -1,7 +1,8 @@
 # Financial statements
 
-`mojifolia::financial` reads the rows of a balance sheet, income statement or
-cash flow statement and checks their totals. It is experimental.
+`mojifolia::financial` reads the rows of a balance sheet, income statement,
+cash flow statement or statement of changes in equity and checks their totals,
+under Japanese GAAP and, less reliably, IFRS. It is experimental.
 
 ```rust
 use mojifolia::financial::{check, read_statement, Status};
@@ -34,6 +35,13 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
 - Note marks such as ※1 and a column of note numbers are left out. A name
   wrapped over two lines with its amounts between them is one row.
 - The title gives the kind of statement and whether it is consolidated (連結).
+- Changes in equity (株主資本等変動計算書, 持分変動計算書) are split into one
+  document for each year and part of the table, since their columns differ.
+  Down each column the closing balance is checked against the opening one and
+  the changes, and across the rows total columns are found from the amounts.
+- A statement with names that only IFRS uses has `ifrs` set, and its known
+  accounts get element names of the IFRS part of the taxonomy (`jpigp_cor`),
+  such as `RevenueIFRS`.
 - `check_trial_balance` checks the 合計 row of a trial balance whose account
   names come first and whose headings name 借方 and 貸方. Rows ending in 計 or
   利益 are taken as subtotals. Layouts with the account names in the middle are
@@ -112,7 +120,7 @@ turned 54 of 189 wrong amounts on the development set and 42 of 116 on the held
 out set into unreadable ones. The others still pass unnoticed where no rule
 covers them. The held-out set had been measured once before this change, so it
 is no longer unseen. The kind of statement, the unit and the period columns
-were right on every held-out statement. IFRS statements are not supported.
+were right on every held-out statement.
 
 The PDFs themselves store their text, which is exact. Read from it with
 `find_statements`, without OCR:
@@ -142,3 +150,17 @@ Ten further Japanese GAAP reports were then scored in totals only, without
 looking at their errors: 1046/1048 amounts were correct, as with version 0.3.0,
 and 97.7% of one digit changes were noticed (3613/3698). Two rules failed, the
 same number as with 0.3.0.
+
+### IFRS and changes in equity
+
+Ten annual reports under IFRS were used to add IFRS and changes in equity. Read
+from their text, 1089/1105 amounts of known accounts were correct and 8 rules
+failed on the unchanged statements, all in changes in equity. Ten further IFRS
+reports, scored in totals only, are much worse: 1050/1145 correct and 65 failed
+rules, 28 of them in changes in equity. Since the text of these reports is
+exact, such failures are mostly false alarms. Treat IFRS results with care.
+
+On the Japanese GAAP reports the rules of changes in equity failed twice in 26
+reports, where the stored text ran several cells together. With these rules,
+98.0% of one digit changes were noticed (5100/5205) on the ten reports scored in
+totals only.

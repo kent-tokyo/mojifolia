@@ -54,7 +54,64 @@ struct Rule {
     parts: &'static [(&'static str, i8, bool)],
 }
 
+/// A part that is subtracted however the statement signs it.
+const LESS: i8 = -2;
+
 const RULES: &[Rule] = &[
+    // IFRS
+    Rule {
+        id: "ifrs.assets",
+        total: "AssetsIFRS",
+        parts: &[
+            ("CurrentAssetsIFRS", 1, false),
+            ("NonCurrentAssetsIFRS", 1, false),
+        ],
+    },
+    Rule {
+        id: "ifrs.liabilities",
+        total: "LiabilitiesIFRS",
+        parts: &[
+            ("TotalCurrentLiabilitiesIFRS", 1, false),
+            ("NonCurrentLabilitiesIFRS", 1, false),
+        ],
+    },
+    Rule {
+        id: "ifrs.liabilities_and_equity",
+        total: "LiabilitiesAndEquityIFRS",
+        parts: &[("LiabilitiesIFRS", 1, false), ("EquityIFRS", 1, false)],
+    },
+    Rule {
+        id: "ifrs.balance",
+        total: "AssetsIFRS",
+        parts: &[("LiabilitiesAndEquityIFRS", 1, false)],
+    },
+    Rule {
+        id: "ifrs.gross_profit",
+        total: "GrossProfitIFRS",
+        parts: &[("RevenueIFRS", 1, false), ("CostOfSalesIFRS", LESS, false)],
+    },
+    Rule {
+        id: "ifrs.net_increase",
+        total: "NetIncreaseDecreaseInCashAndCashEquivalentsIFRS",
+        parts: &[
+            ("NetCashProvidedByUsedInOperatingActivitiesIFRS", 1, false),
+            ("NetCashProvidedByUsedInInvestingActivitiesIFRS", 1, false),
+            ("NetCashProvidedByUsedInFinancingActivitiesIFRS", 1, false),
+            (
+                "EffectOfExchangeRateChangesOnCashAndCashEquivalentsIFRS",
+                1,
+                true,
+            ),
+        ],
+    },
+    Rule {
+        id: "ifrs.ending_balance",
+        total: "CashAndCashEquivalentsAtEndIFRS",
+        parts: &[
+            ("CashAndCashEquivalentsAtBeginningIFRS", 1, false),
+            ("NetIncreaseDecreaseInCashAndCashEquivalentsIFRS", 1, false),
+        ],
+    },
     Rule {
         id: "bs.assets",
         total: "Assets",
@@ -208,10 +265,16 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
             continue;
         };
         let mut used = vec![(total, 1i8)];
+        // Costs that are shown as negative amounts are added, not subtracted.
+        let shown_negative = |i: usize| {
+            let values = items[i].values.iter().flatten();
+            values.filter_map(Value::amount).any(|n| n < 0)
+        };
         let mut complete = true;
         for &(name, sign, optional) in rule.parts {
             match find(name) {
                 // The total is on the left, so its parts count against it.
+                Some(i) if sign == LESS => used.push((i, if shown_negative(i) { -1 } else { 1 })),
                 Some(i) => used.push((i, -sign)),
                 None => complete &= optional,
             }
@@ -228,13 +291,25 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
         }
         // Other changes in cash, such as from a new subsidiary, are listed
         // between the increase of the year and the closing balance.
-        if rule.id == "cf.ending_balance" {
-            let increase = find("NetIncreaseDecreaseInCashAndCashEquivalents");
+        if rule.id == "cf.ending_balance" || rule.id == "ifrs.ending_balance" {
+            let increase = used.last().map(|u| u.0);
             let after = used.iter().skip(1).map(|u| u.0).max().unwrap_or(total);
             if increase.is_some() {
-                let others = (after + 1..total).filter(|&i| items[i].concept.is_none());
+                let others = (after + 1..total)
+                    .filter(|&i| items[i].concept.is_none() || is_exchange(&items[i]));
                 used.extend(others.map(|i| (i, -1)));
             }
+        }
+        // So are other changes in cash before an IFRS increase of the year.
+        if rule.id == "ifrs.net_increase" {
+            let after = used.iter().skip(1).map(|u| u.0).max().unwrap_or(total);
+            let others = (after + 1..total).filter(|&i| items[i].concept.is_none());
+            used.extend(others.map(|i| (i, -1)));
+        }
+        // Some statements show the effect of exchange rates after the increase
+        // of the year, which then adds to the closing balance.
+        if rule.id.ends_with("net_increase") {
+            used.retain(|&(i, _)| i < total || !is_exchange(&items[i]));
         }
         let tolerance = match unit {
             Some(u) if u > 1 => used.len() as u64 - 2,
@@ -295,6 +370,7 @@ pub fn check(items: &[Item], unit: Option<i64>) -> Vec<Check> {
         }
     }
     out.extend(check_sums(items, unit, columns));
+    out.extend(check_across(items, unit, columns));
     out
 }
 
@@ -302,19 +378,115 @@ fn squeezed(label: &str) -> String {
     label.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// The effect of exchange rates on cash.
+fn is_exchange(item: &Item) -> bool {
+    item.concept
+        .is_some_and(|c| c.starts_with("EffectOfExchangeRate"))
+}
+
 /// A row that adds up the rows above it.
 fn is_total(item: &Item) -> bool {
     let name = squeezed(&item.label);
     name.ends_with("合計")
         || name == "小計"
+        // IFRS adds profit and other comprehensive income under this name.
+        || name == "当期包括利益"
         || matches!(
             item.concept,
             Some(
                 "NetCashProvidedByUsedInOperatingActivities"
                     | "NetCashProvidedByUsedInInvestmentActivities"
                     | "NetCashProvidedByUsedInFinancingActivities"
+                    | "NetCashProvidedByUsedInOperatingActivitiesIFRS"
+                    | "NetCashProvidedByUsedInInvestingActivitiesIFRS"
+                    | "NetCashProvidedByUsedInFinancingActivitiesIFRS"
             )
         )
+}
+
+/// A balance row of the changes in equity, such as 当期末残高 or
+/// "2025年3月31日 残高".
+fn is_balance(item: &Item) -> bool {
+    let name = squeezed(&item.label);
+    // "退職給付債務の期末残高" in the notes is not one.
+    name.ends_with("残高")
+        && !name.contains("現金")
+        && (name.starts_with('当') || name.starts_with('期') || name.contains('日'))
+}
+
+/// Where the balance before `total` is among the rows not yet added up.
+fn balance_before(items: &[Item], open: &[usize], total: usize) -> Option<usize> {
+    let name = squeezed(&items[total].label);
+    if !is_balance(&items[total]) || name.contains("首残高") {
+        return None;
+    }
+    open.iter().rposition(|&i| is_balance(&items[i]))
+}
+
+/// Checks the total columns of changes in equity, such as 株主資本合計, against
+/// the columns to their left, as [`check_sums`] does with rows.
+fn check_across(items: &[Item], unit: Option<i64>, columns: usize) -> Vec<Check> {
+    let mut out = Vec::new();
+    if !items.iter().any(is_balance) {
+        return out;
+    }
+    // A cell that was not read leaves the row unchecked.
+    let read = |i: usize, c: usize| {
+        items[i].values.get(c)?.as_ref()?;
+        part(&items[i], c)
+    };
+    let gap = |i: usize, total: usize, parts: &[usize]| -> Option<i64> {
+        let stated = items[i].values.get(total)?.as_ref()?.amount()?;
+        parts
+            .iter()
+            .try_fold(stated, |rest, &c| rest.checked_sub(read(i, c)?))
+    };
+    let mut open: Vec<usize> = Vec::new();
+    for total in 0..columns {
+        let stated = |i: &usize| {
+            let value = items[*i].values.get(total).and_then(Option::as_ref);
+            value.and_then(Value::amount).is_some_and(|n| n != 0)
+        };
+        let rows: Vec<usize> = (0..items.len()).filter(stated).collect();
+        let mut best = (0, 0);
+        for from in (0..open.len().saturating_sub(1)).rev() {
+            let parts = &open[from..];
+            let count = rows
+                .iter()
+                .filter(|&&i| {
+                    gap(i, total, parts)
+                        .is_some_and(|d| d.unsigned_abs() <= slack(unit, parts.len()))
+                })
+                .count();
+            if count > best.0 {
+                best = (count, from);
+            }
+        }
+        // Most rows have to agree before a column is taken for a total.
+        let several = open.len().saturating_sub(best.1) >= 2;
+        if several && best.0 >= 2 && best.0 * 3 >= rows.len() * 2 {
+            let parts = open.split_off(best.1);
+            for &i in &rows {
+                let Some(difference) = gap(i, total, &parts) else {
+                    continue;
+                };
+                out.push(Check {
+                    rule: "equity.across",
+                    column: total,
+                    status: if difference.unsigned_abs() <= slack(unit, parts.len()) {
+                        Status::Passed
+                    } else {
+                        Status::Failed
+                    },
+                    difference: Some(difference),
+                    items: vec![i],
+                    suggestions: Vec::new(),
+                });
+            }
+        }
+        open.push(total);
+    }
+    out
 }
 
 /// What a cell adds to a sum. A dash or an empty cell adds nothing.
@@ -432,6 +604,35 @@ fn check_sums(items: &[Item], unit: Option<i64>, columns: usize) -> Vec<Check> {
                     out.push(sum_check(items, "sum.net", unit, column, total, &parts));
                 }
             }
+        } else if let Some(from) = balance_before(items, &open, total) {
+            // A balance is the one before it and the changes since.
+            let parts = open.split_off(from);
+            let unadded = parts[1..].iter().any(|&i| is_total(&items[i]));
+            let agreed = (0..columns).any(|c| {
+                gap(items, total, &parts, c, None)
+                    .is_some_and(|d| d.unsigned_abs() <= slack(unit, parts.len()))
+            });
+            // A total still listed with its rows would be counted twice.
+            // Nothing lies between the balances of two tables set one under the other.
+            if parts.len() > 1 && (agreed || !unadded) {
+                for column in 0..columns {
+                    // A total of changes without a cell here was not read.
+                    let unread = parts.iter().any(|&i| {
+                        is_total(&items[i])
+                            && items[i].values.get(column).is_none_or(Option::is_none)
+                    });
+                    if !unread {
+                        out.push(sum_check(
+                            items,
+                            "equity.balance",
+                            unit,
+                            column,
+                            total,
+                            &parts,
+                        ));
+                    }
+                }
+            }
         } else if is_total(item) {
             let agrees = |parts: &[usize], column| {
                 let stated = items[total].values.get(column).and_then(Option::as_ref);
@@ -491,6 +692,12 @@ const BETWEEN: &[(&str, &str, &str)] = &[
         "IncomeBeforeIncomeTaxes",
     ),
     ("pl_cf.profit", "ProfitLoss", "ProfitLoss"),
+    (
+        "pl_cf.income_before_taxes",
+        "ProfitLossBeforeTaxIFRS",
+        "ProfitLossBeforeTaxIFRS",
+    ),
+    ("pl_cf.profit", "ProfitLossIFRS", "ProfitLossIFRS"),
 ];
 
 /// Compares the amounts that the income statement and the cash flows share.
@@ -753,6 +960,7 @@ mod tests {
         let statement = |kind, unit, amount: &str| Statement {
             kind: Some(kind),
             consolidated: Some(true),
+            ifrs: false,
             unit: Some(unit),
             columns: vec![crate::financial::Column {
                 heading: None,
@@ -770,6 +978,41 @@ mod tests {
         };
         assert_eq!(status("5,000"), (Status::Unknown, Status::Passed));
         assert_eq!(status("8,000"), (Status::Unknown, Status::Failed));
+    }
+
+    #[test]
+    fn exchange_rates_after_the_increase() {
+        let items = vec![
+            Item::new("営業活動によるキャッシュ・フロー", &["500"]),
+            Item::new("投資活動によるキャッシュ・フロー", &["△200"]),
+            Item::new("財務活動によるキャッシュ・フロー", &["△100"]),
+            Item::new("現金及び現金同等物の増減額", &["200"]),
+            Item::new("現金及び現金同等物の期首残高", &["1,000"]),
+            Item::new("現金及び現金同等物に係る換算差額", &["30"]),
+            Item::new("現金及び現金同等物の期末残高", &["1,230"]),
+        ];
+        let checks = check(&items, None);
+        assert_eq!(checks.len(), 2);
+        assert!(checks.iter().all(|c| c.status == Status::Passed));
+    }
+
+    #[test]
+    fn changes_in_equity() {
+        let rows = |closing: &str| {
+            vec![
+                Item::new("当期首残高", &["100", "200", "300"]),
+                Item::new("当期純利益", &["－", "50", "50"]),
+                Item::new("当期末残高", &["100", closing, "350"]),
+            ]
+        };
+        let failed = |closing: &str| {
+            let checks = check(&rows(closing), None);
+            assert!(checks.iter().any(|c| c.status == Status::Passed));
+            checks.iter().filter(|c| c.status == Status::Failed).count()
+        };
+        assert_eq!(failed("250"), 0);
+        // Wrong down the column and across the row.
+        assert_eq!(failed("280"), 2);
     }
 
     #[test]

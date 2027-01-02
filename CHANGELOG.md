@@ -10,6 +10,9 @@ version may contain breaking changes.
 - Financial statements: totals are checked against the rows listed above them,
   and `financial::check_between` compares the amounts that the income statement
   and the cash flows share. The MCP server returns the latter as `between`.
+- Financial statements: statements of changes in equity
+  (`Kind::ChangesInEquity`) and IFRS account names and rules
+  (`Statement::ifrs`), which are less reliable than Japanese GAAP.
 
 ### Fixed
 

@@ -441,11 +441,11 @@ impl Server {
     }
 
     #[tool(
-        description = "Read a Japanese balance sheet, income statement, cash flow statement or trial balance \
+        description = "Read a Japanese balance sheet, income statement, cash flow statement, changes in equity or trial balance \
         into rows of amounts, as JSON, and check its totals. For a report with several statements, \
         `statement` is null: choose from `found` and call again with its `number`. Multiply each \
         `value` by `unit`. An amount that is blank or unreadable has no `value`. Tell the user about \
-        `checks` and `between` that failed: `items` in them are row indexes from 0. IFRS is not supported.",
+        `checks` and `between` that failed: `items` in them are row indexes from 0. For IFRS statements the checks are less reliable.",
         annotations(
             title = "Read a financial statement",
             read_only_hint = true,

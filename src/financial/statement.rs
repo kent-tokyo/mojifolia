@@ -1,8 +1,9 @@
 //! Rows of account names and amounts from positioned text.
 
-use mojifolia_forms::{parse_amount, unit_in, Document, Parsed, Piece, Value, ValueType};
+use mojifolia_forms::{narrow, parse_amount, unit_in, Document, Parsed, Piece, Value, ValueType};
 use serde::Serialize;
 
+use super::accounts::{ifrs_concept, is_ifrs_name};
 use super::check::without_note_number;
 use super::{concept, Item};
 
@@ -13,6 +14,7 @@ pub enum Kind {
     BalanceSheet,
     IncomeStatement,
     CashFlows,
+    ChangesInEquity,
     TrialBalance,
 }
 
@@ -38,6 +40,8 @@ pub struct Statement {
     pub kind: Option<Kind>,
     /// `true` when the title says 連結, `false` for a title without it.
     pub consolidated: Option<bool>,
+    /// The account names are those of IFRS.
+    pub ifrs: bool,
     /// Multiplier of the first unit note, such as 1000 for 千円.
     pub unit: Option<i64>,
     pub columns: Vec<Column>,
@@ -53,6 +57,9 @@ pub(super) fn title(text: &str) -> Option<(Kind, bool)> {
     }
     let kind = [
         ("貸借対照表", Kind::BalanceSheet),
+        ("財政状態計算書", Kind::BalanceSheet),
+        ("持分変動計算書", Kind::ChangesInEquity),
+        ("株主資本等変動計算書", Kind::ChangesInEquity),
         ("損益計算書", Kind::IncomeStatement),
         ("キャッシュ・フロー計算書", Kind::CashFlows),
         ("キャッシュフロー計算書", Kind::CashFlows),
@@ -172,7 +179,8 @@ fn doubt_wide_amounts(items: &mut [Item]) {
     let cells: Vec<(f64, f64)> = items
         .iter()
         .flat_map(|i| i.values.iter().flatten())
-        .filter(|v| v.amount().is_some() && v.raw.contains(','))
+        // Stored text may end in spaces, which widen the box.
+        .filter(|v| v.amount().is_some() && v.raw.contains(',') && v.raw == v.raw.trim())
         .map(|v| (characters(&v.raw), v.rect.right - v.rect.left))
         .collect();
     let median = |mut all: Vec<f64>| {
@@ -195,7 +203,8 @@ fn doubt_wide_amounts(items: &mut [Item]) {
     for value in items.iter_mut().flat_map(|i| i.values.iter_mut().flatten()) {
         let spare = (value.rect.right - value.rect.left - padding) / width - characters(&value.raw);
         // Only a bare number can hold a lost mark.
-        if spare > 1.2 && value.raw.starts_with(|c: char| c.is_ascii_digit()) {
+        let bare = value.raw == value.raw.trim();
+        if spare > 1.2 && bare && value.raw.starts_with(|c: char| c.is_ascii_digit()) {
             let others = without_note_number(&value.raw);
             if !others.is_empty() {
                 value.parsed = Parsed::Unreadable;
@@ -291,8 +300,12 @@ pub fn read_statement(document: &Document) -> Statement {
     // A column of note numbers stands left of the amounts.
     let holds = |c: &(f64, f64), p: &Piece| c.0 <= p.rect.right && p.rect.right <= c.1;
     let is_note_number = |p: &&Piece| {
-        let s = p.text.trim();
-        s.len() <= 2 && s.bytes().all(|b| b.is_ascii_digit())
+        // "24", or a list such as "４，21".
+        let s: String = p.text.trim().chars().map(narrow).collect();
+        s.split([',', '、']).all(|n| {
+            let n = n.trim();
+            (1..=2).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+        })
     };
     while columns.len() > 1
         && rows
@@ -344,17 +357,33 @@ pub fn read_statement(document: &Document) -> Statement {
                     || (from < middle && middle <= right)
             };
             let lines = || above.iter().rev().filter(over).map(|p| p.text.trim());
-            Column {
-                heading: lines()
+            // The columns of changes in equity are named over several lines.
+            let heading = if named.is_some_and(|n| n.0 == Kind::ChangesInEquity) {
+                let mut parts: Vec<&str> = lines()
+                    .take_while(|h| unit_in(h).is_none() && bare_unit(h).is_none())
+                    .take(3)
+                    .collect();
+                parts.reverse();
+                (!parts.is_empty()).then(|| parts.concat())
+            } else {
+                lines()
                     .next()
                     .filter(|h| unit_in(h).is_none())
-                    .map(str::to_owned),
+                    .map(str::to_owned)
+            };
+            Column {
+                heading,
                 // "前連結会計年度" often stands over a line with the date.
                 period: lines().find_map(period),
             }
         })
         .collect();
 
+    let ifrs = rows.iter().any(|(name, _)| {
+        let label: String = name.iter().map(|p| p.text.trim()).collect();
+        is_ifrs_name(&label)
+    });
+    let mut profit = false;
     let mut items: Vec<Item> = rows
         .into_iter()
         .map(|(name, pieces)| {
@@ -369,8 +398,17 @@ pub fn read_statement(document: &Document) -> Statement {
                 }
                 values[column(piece)] = Some(value);
             }
+            let mut found = if ifrs {
+                ifrs_concept(&label)
+            } else {
+                concept(&label)
+            };
+            // IFRS repeats 当期利益 over its split between the owners.
+            if found == Some("ProfitLossIFRS") && std::mem::replace(&mut profit, true) {
+                found = None;
+            }
             Item {
-                concept: concept(&label),
+                concept: found,
                 left: name[0].rect.left,
                 label,
                 values,
@@ -381,6 +419,7 @@ pub fn read_statement(document: &Document) -> Statement {
     Statement {
         kind: named.map(|n| n.0),
         consolidated: named.map(|n| n.1),
+        ifrs,
         unit,
         columns: headings,
         items,

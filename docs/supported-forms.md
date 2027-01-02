@@ -81,15 +81,17 @@ There is no command for these yet. Use `mojifolia::financial` in Rust or the
 [MCP server](mcp.md).
 
 - **Read:** balance sheet (貸借対照表), income statement (損益計算書), cash flow
-  statement (キャッシュ・フロー計算書) and trial balance (試算表), consolidated or
-  not: account names, amounts of each period, unit.
-- **Checked:** the relations between the main totals, and debit against credit.
+  statement (キャッシュ・フロー計算書), changes in equity (株主資本等変動計算書) and
+  trial balance (試算表), consolidated or not, under Japanese GAAP or IFRS:
+  account names, amounts of each period, unit.
+- **Checked:** the relations between the main totals, each total against the
+  rows above it, and debit against credit.
 - **Measured:** In eight annual reports held out from development, 99.6% of the
   amounts of known accounts were right with the stored text of the PDF, and 94.0%
   with OCR. The pages were clean renderings, not
   scans. Trial balances were tested on sample pages only.
-- **Not done:** IFRS statements, statements of changes in equity, and trial
-  balances with the account names in the middle.
+- **Not reliable yet:** IFRS statements, where checks can raise false alarms.
+- **Not done:** trial balances with the account names in the middle.
 
 Details: [financial.md](financial.md)
 

@@ -1,7 +1,8 @@
 //! Where the statements of a longer document are.
 
-use mojifolia_forms::{Document, Row};
+use mojifolia_forms::{unit_in, Document, Row};
 
+use super::accounts::ifrs_concept;
 use super::statement::{title, Kind};
 use super::{concept, read_statement};
 
@@ -41,7 +42,47 @@ fn document<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Document {
 /// Rows with an account name that is known.
 fn known(document: &Document) -> usize {
     let items = read_statement(document).items;
-    items.iter().filter(|i| concept(&i.label).is_some()).count()
+    let known = |label: &str| {
+        concept(label).is_some() || ifrs_concept(label).is_some() || label.contains("残高")
+    };
+    items.iter().filter(|i| known(&i.label)).count()
+}
+
+/// The changes in equity of each year and each part of the table have columns
+/// of their own. A part ends with 当期末残高, and at the end of a page.
+fn equity_parts(rows: Vec<&Row>) -> Vec<Vec<&Row>> {
+    // The title and the unit hold for every part.
+    let head: Vec<&Row> = [
+        rows.iter().find(|r| title(&r.text()).is_some()),
+        rows.iter().find(|r| unit_in(&r.text()).is_some()),
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+    .collect();
+    let mut parts: Vec<Vec<&Row>> = vec![Vec::new()];
+    let mut page = None;
+    for row in rows {
+        let text: String = row.text().split_whitespace().collect();
+        if page.replace(row.page).is_some_and(|p| p != row.page) {
+            parts.push(Vec::new());
+        }
+        let end = text.contains("末残高");
+        if let Some(part) = parts.last_mut() {
+            part.push(row);
+        }
+        if end {
+            parts.push(Vec::new());
+        }
+    }
+    for part in parts.iter_mut().filter(|p| !p.is_empty()) {
+        for row in head.iter().rev() {
+            if !part.iter().any(|r| std::ptr::eq(*r, *row)) {
+                part.insert(0, row);
+            }
+        }
+    }
+    parts
 }
 
 /// The statements of a document, each for [`read_statement`], in their order.
@@ -93,10 +134,21 @@ pub fn find_statements(report: &Document) -> Vec<Document> {
     }
     found
         .into_iter()
+        .flat_map(|(kind, rows)| match kind {
+            Kind::ChangesInEquity => equity_parts(rows)
+                .into_iter()
+                .map(|part| (kind, part))
+                .collect(),
+            _ => vec![(kind, rows)],
+        })
         .map(|(kind, rows)| (kind, document(rows)))
         // A table in the notes can carry the same title.
         .filter(|(kind, rows)| match kind {
             Kind::TrialBalance => read_statement(rows).items.len() >= 2,
+            Kind::ChangesInEquity => {
+                let read = read_statement(rows);
+                read.items.iter().any(|i| i.label.contains("残高")) && read.columns.len() >= 2
+            }
             // Two periods, sometimes with notes or shares beside them.
             _ => known(rows) >= 2 && read_statement(rows).columns.len() <= 4,
         })

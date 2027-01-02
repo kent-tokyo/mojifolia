@@ -64,7 +64,7 @@ pub fn read(document: &Document) -> Invoice {
             has(&["銀行", "信用金庫", "信用組合", "農協"]) && has(&["普通", "当座", "支店"])
                 || has(&["口座番号", "口座名義"])
         })
-        .collect();
+        .collect::<Vec<String>>();
     let mut invoice = Invoice {
         document_type: if titled_return(document) {
             Kind::Return
@@ -93,6 +93,7 @@ pub fn read(document: &Document) -> Invoice {
         payment_method: payment_method(document),
         transaction_time: time(document),
         phone: phone(document),
+        accounts: crate::account::accounts(&bank_account),
         bank_account,
         validation: crate::verify::empty(),
     };

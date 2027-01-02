@@ -1,5 +1,5 @@
 use mojifolia_forms::{Document, Parsed, Piece, Rect, Status};
-use mojifolia_invoice::{read, Invoice, Kind};
+use mojifolia_invoice::{check_account, read, AccountStatus, Invoice, Kind, KnownAccount};
 
 /// Rows of `(x, text)`, 30 apart.
 fn document(rows: &[&[(f64, &str)]]) -> Document {
@@ -363,4 +363,44 @@ fn a_return_invoice_is_named_as_one() {
     ]));
     assert_eq!(invoice.document_type, Kind::Return);
     assert_eq!(status(&invoice, "tax_10"), Status::Passed);
+}
+
+#[test]
+fn a_changed_account_is_noticed() {
+    let invoice = read(&document(&[
+        &[(500.0, "見本物産株式会社")],
+        &[(500.0, "登録番号 T7000012050002")],
+        &[(
+            40.0,
+            "お振込先:見本銀行(0999) 本店営業部(001) 普通預金 １２３４５６７",
+        )],
+        &[(40.0, "口座名義 ミホンブツサン(カ")],
+    ]));
+    let account = &invoice.accounts[0];
+    assert_eq!(account.bank.as_deref(), Some("見本銀行"));
+    assert_eq!(account.branch.as_deref(), Some("本店営業部"));
+    assert_eq!(account.kind.as_deref(), Some("ordinary"));
+    assert_eq!(account.number.as_deref(), Some("1234567"));
+    assert_eq!(account.holder.as_deref(), Some("ミホンブツサン(カ"));
+    let known = |issuer: &str, number: &str| {
+        [KnownAccount {
+            issuer: issuer.into(),
+            number: number.into(),
+            bank: Some("見本銀行".into()),
+            branch: None,
+        }]
+    };
+    let status = |k: &[KnownAccount]| check_account(&invoice, k);
+    assert_eq!(
+        status(&known("T7000012050002", "1234567")),
+        AccountStatus::Matched
+    );
+    assert_eq!(
+        status(&known("見本物産株式会社", "7654321")),
+        AccountStatus::Changed
+    );
+    assert_eq!(
+        status(&known("T1111111111111", "1234567")),
+        AccountStatus::UnknownIssuer
+    );
 }

@@ -3,6 +3,7 @@
 //! required entries can show. It does not decide whether an invoice qualifies
 //! for tax purposes, and it does not look up registration numbers.
 
+mod account;
 mod number;
 mod rates;
 mod read;
@@ -11,6 +12,7 @@ mod verify;
 use mojifolia_forms::{Check, Value};
 use serde::Serialize;
 
+pub use account::{check_account, Account, AccountStatus, KnownAccount};
 pub use number::{corporate_check_digit_ok, find_registration_number};
 pub use rates::rate_applies;
 pub use read::read;
@@ -121,6 +123,8 @@ pub struct Invoice {
     pub phone: Option<Value>,
     /// Lines naming the account to pay into, as written.
     pub bank_account: Vec<String>,
+    /// The parts of those lines.
+    pub accounts: Vec<Account>,
     pub validation: Validation,
 }
 

@@ -218,7 +218,14 @@ customs examples of the two declarations, not on real ones.
 `--invoice` gives the kind (`jp_qualified_invoice`, or
 `jp_simplified_invoice` when no recipient is named), number, dates, issuer and
 registration number, recipient, items, the amount and tax of each rate, total,
-bank account lines and `validation`:
+bank account lines, their parts (`accounts`: bank, branch, kind, number,
+holder) and `validation`:
+
+`mojifolia::invoice::check_account` compares the accounts with ones you have on
+file for the issuer (by registration number or name) and gives `matched`,
+`changed`, `unknown_issuer` or `not_found`. Nothing is sent anywhere. A change is
+a reason to ask the issuer through a contact you already had; a match does not
+show that an invoice is genuine.
 
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,

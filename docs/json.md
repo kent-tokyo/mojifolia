@@ -71,3 +71,22 @@ reading is kept in `candidates`.
 | `unassigned` | IDs of lines inside the table that fit no cell |
 
 Every grid position is covered by exactly one cell, so empty cells are listed too.
+
+## Detection
+
+`mojifolia detect` and `Detections::to_json` write one object per image. This
+describes `schema_version` `1.0`. Coordinates are as above.
+
+| Field | Content |
+|---|---|
+| `schema_version` | Version of this format |
+| `width`, `height` | Size of the input image, also with a region |
+| `models` | As for a page, without recognizers |
+| `warnings` | `orientation_uncertain` with `--orient` |
+| `regions` | One per text line, top to bottom and then left to right. This is not a reading order |
+| `regions[].quad`, `direction` | As for a line |
+| `regions[].score` | Mean text probability inside the box, 0 to 1. Not a measured accuracy |
+
+A box is a line or a run of text, not a word or a character. With the same
+manifest the boxes are the ones `recognize` starts from; `recognize` may still
+split a line of ruby.

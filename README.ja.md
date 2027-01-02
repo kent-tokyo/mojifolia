@@ -9,6 +9,7 @@
 
 - 画像を読み取り、テキスト、位置と読み順を含むJSON、表のCSVを出力します
 - hOCR、ALTO、TSV、PAGE XMLも出力できます
+- 文字を読まずに位置だけを返せます。画面のスクリーンショットにも使えます(`mojifolia detect`)
 - 段組み、縦書き、ルビに対応しています
 - スキャンしたPDFを検索可能にします
 - 請求書、貿易帳票、財務諸表、SDSの項目を取り出します([対応帳票](#対応帳票))
@@ -48,6 +49,9 @@ bash fetch-models.sh models
 ```sh
 # テキスト
 mojifolia recognize page.png --models models/local-v6.toml --lang ja
+
+# 文字の位置だけ(画面のスクリーンショット向け。0.2.0には含まれません)
+mojifolia detect screen.png --models models/local-detect.toml
 
 # 位置、読み順、認識状態、スコアを含むJSON
 mojifolia recognize page.png --models models/local-v6.toml --lang ja --format json

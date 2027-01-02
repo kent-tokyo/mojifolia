@@ -44,6 +44,15 @@ fn options(language: &str, orient: bool, deskew: bool, tables: bool, review: boo
     )
 }
 
+fn detect_options(orient: bool, max_side: Option<u32>, region: Option<[u32; 4]>) -> Options {
+    let mut options = Options::default().with_orientation(orient);
+    options.region = region;
+    match max_side {
+        Some(pixels) => options.with_detection_max_side(pixels),
+        None => options,
+    }
+}
+
 /// Holds the models. Create once and reuse.
 #[pyclass(frozen)]
 struct Engine(Core);
@@ -78,6 +87,46 @@ impl Engine {
             &options,
             Intake::to_json,
         )
+    }
+
+    /// Where the text lines of a PNG, JPEG or WebP are, without reading them.
+    #[pyo3(signature = (data, *, orient=false, max_side=None, region=None))]
+    fn detect<'py>(
+        &self,
+        py: Python<'py>,
+        data: &Bound<'py, PyBytes>,
+        orient: bool,
+        max_side: Option<u32>,
+        region: Option<[u32; 4]>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = detect_options(orient, max_side, region);
+        let data = data.as_bytes();
+        let json = py
+            .detach(|| self.0.detect_bytes(data, &options)?.to_json())
+            .map_err(error)?;
+        py.import("json")?.call_method1("loads", (json,))
+    }
+
+    /// Like `detect` for 8-bit RGB pixels, row major without padding, such as
+    /// a screen capture. This skips image encoding and decoding.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (width, height, rgb, *, orient=false, max_side=None, region=None))]
+    fn detect_rgb<'py>(
+        &self,
+        py: Python<'py>,
+        width: u32,
+        height: u32,
+        rgb: &Bound<'py, PyBytes>,
+        orient: bool,
+        max_side: Option<u32>,
+        region: Option<[u32; 4]>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = detect_options(orient, max_side, region);
+        let rgb = rgb.as_bytes();
+        let json = py
+            .detach(|| self.0.detect_rgb(width, height, rgb, &options)?.to_json())
+            .map_err(error)?;
+        py.import("json")?.call_method1("loads", (json,))
     }
 
     /// Like `read`, but returns safety data sheet sections.

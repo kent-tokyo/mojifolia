@@ -32,6 +32,15 @@ class Bindings(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.read(data, language="xx")
 
+    def test_detection(self):
+        engine = mojifolia.Engine("models/local-detect.toml")
+        data = pathlib.Path("tests/fixtures/pages/ja.png").read_bytes()
+        self.assertEqual(len(engine.detect(data)["regions"]), 6)
+        blank = engine.detect_rgb(32, 32, bytes([255]) * (32 * 32 * 3), max_side=640)
+        self.assertEqual(blank["regions"], [])
+        with self.assertRaises(ValueError):
+            engine.detect(data, region=(0, 0, 0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

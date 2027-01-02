@@ -5,6 +5,90 @@ use crate::{Direction, Error, Flag, Language, Quad, Role, Table, Transform};
 /// Version of the JSON produced by [`Page::to_json`].
 pub const SCHEMA_VERSION: &str = "1.2";
 
+/// Version of the JSON produced by [`Detections::to_json`].
+pub const DETECTION_SCHEMA_VERSION: &str = "1.0";
+
+/// Where the text lines of an image are, without their text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Detections {
+    pub schema_version: String,
+    pub width: u32,
+    pub height: u32,
+    pub models: Vec<ModelRef>,
+    pub warnings: Vec<Warning>,
+    /// Top to bottom, then left to right. This is not a reading order.
+    pub regions: Vec<Region>,
+}
+
+/// One text line, in the coordinates of the input image.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    pub quad: Quad,
+    pub direction: Direction,
+    /// Mean probability of text inside the box, from 0 to 1. It is a score of
+    /// the detection model, not a measured accuracy.
+    pub score: f32,
+}
+
+impl Detections {
+    pub fn to_json(&self) -> Result<String, Error> {
+        serde_json::to_string_pretty(self).map_err(|e| Error::InvalidDocument(e.to_string()))
+    }
+
+    /// One row per region: the axis-aligned box in whole pixels, its center,
+    /// the direction and the score, tab separated with a header row.
+    pub fn to_tsv(&self) -> String {
+        let mut out =
+            String::from("left\ttop\twidth\theight\tcenter_x\tcenter_y\tdirection\tscore\n");
+        for r in &self.regions {
+            let (l, t, right, bottom) = r.quad.bounds();
+            let (l, t) = (l.max(0.0).floor(), t.max(0.0).floor());
+            let right = right.min(self.width.into()).ceil();
+            let bottom = bottom.min(self.height.into()).ceil();
+            let direction = match r.direction {
+                Direction::Horizontal => "horizontal",
+                Direction::Vertical => "vertical",
+            };
+            out.push_str(&format!(
+                "{l}\t{t}\t{}\t{}\t{}\t{}\t{direction}\t{:.3}\n",
+                right - l,
+                bottom - t,
+                ((l + right) / 2.0).round(),
+                ((t + bottom) / 2.0).round(),
+                r.score
+            ));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Detections, Region};
+    use crate::{Direction, Quad};
+
+    #[test]
+    fn tsv_boxes_stay_inside_the_image() {
+        let found = Detections {
+            schema_version: "1.0".into(),
+            width: 100,
+            height: 50,
+            models: Vec::new(),
+            warnings: Vec::new(),
+            regions: vec![Region {
+                quad: Quad::from_rect(-2.5, 10.2, 40.0, 20.0),
+                direction: Direction::Horizontal,
+                score: 0.5,
+            }],
+        };
+        let tsv = found.to_tsv();
+        assert_eq!(
+            tsv.lines().nth(1),
+            Some("0\t10\t38\t21\t19\t21\thorizontal\t0.500")
+        );
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub schema_version: String,

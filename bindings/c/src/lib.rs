@@ -155,6 +155,59 @@ pub unsafe extern "C" fn mojifolia_read_sds(
 }
 
 /// # Safety
+/// See `mojifolia.h`.
+#[no_mangle]
+pub unsafe extern "C" fn mojifolia_detect(
+    engine: *const MojifoliaEngine,
+    data: *const u8,
+    len: usize,
+    options_json: *const c_char,
+    json: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> i32 {
+    guard(error, || {
+        let (Some(engine), false, false) = (engine.as_ref(), json.is_null(), data.is_null()) else {
+            return Err(usage("null argument"));
+        };
+        *json = std::ptr::null_mut();
+        let options = Options::from_json(text(options_json)?).map_err(fail)?;
+        let bytes = std::slice::from_raw_parts(data, len);
+        let found = engine.0.detect_bytes(bytes, &options).map_err(fail)?;
+        *json = owned(found.to_json().map_err(fail)?);
+        Ok(())
+    })
+}
+
+/// # Safety
+/// See `mojifolia.h`.
+#[no_mangle]
+pub unsafe extern "C" fn mojifolia_detect_rgb(
+    engine: *const MojifoliaEngine,
+    width: u32,
+    height: u32,
+    rgb: *const u8,
+    len: usize,
+    options_json: *const c_char,
+    json: *mut *mut c_char,
+    error: *mut *mut c_char,
+) -> i32 {
+    guard(error, || {
+        let (Some(engine), false, false) = (engine.as_ref(), json.is_null(), rgb.is_null()) else {
+            return Err(usage("null argument"));
+        };
+        *json = std::ptr::null_mut();
+        let options = Options::from_json(text(options_json)?).map_err(fail)?;
+        let pixels = std::slice::from_raw_parts(rgb, len);
+        let found = engine
+            .0
+            .detect_rgb(width, height, pixels, &options)
+            .map_err(fail)?;
+        *json = owned(found.to_json().map_err(fail)?);
+        Ok(())
+    })
+}
+
+/// # Safety
 /// `string` came from this library and is not used again.
 #[no_mangle]
 pub unsafe extern "C" fn mojifolia_string_free(string: *mut c_char) {

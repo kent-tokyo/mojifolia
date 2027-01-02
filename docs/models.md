@@ -86,36 +86,61 @@ recognizer, shrinks images to 960 px and draws tighter boxes
 Handwriting support is experimental. Use `models/local-handwriting.toml`:
 
 ```sh
-mojifolia fetch-models models/local-handwriting.toml   # about 100 MB
+mojifolia fetch-models models/local-handwriting.toml   # about 120 MB
 mojifolia recognize memo.jpg --models models/local-handwriting.toml --lang ja
 ```
 
-It keeps the detector of `local-v6.toml` and changes two recognizers:
-PP-OCRv6_medium_rec, and a Korean model further trained on handwriting,
-[korean-handwriting-rec](https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec).
-Both are marked Apache-2.0. The Korean model is a personal project trained on
-AI Hub data, which has its own terms, so check them before you use it. Thin pen
-strokes in Japanese and Chinese lines are thickened (`thicken_below`).
+It keeps the detector of `local-v6.toml` and changes the recognizers:
+
+| Language | Recognizer |
+|---|---|
+| Japanese, and `auto` | PP-OCRv6_small_rec, trained further for mojifolia on lines drawn with handwriting-like fonts |
+| Chinese | PP-OCRv6_medium_rec. Thin pen strokes are thickened (`thicken_below`) |
+| Korean | [korean-handwriting-rec](https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec), a Korean model trained further on handwriting |
+
+All are marked Apache-2.0. The Korean model is a personal project trained on
+AI Hub data, which has its own terms, so check them before you use it. Name the
+language of Chinese pages with `--lang`: `auto` reads them with the Japanese
+recognizer.
 
 Character error rate on pages that were not used to choose the settings, spaces
 ignored, lower is better:
 
 | Pages | `local-v6` | `local-handwriting` |
 |---|---|---|
-| Japanese, real: one short memo by 28 writers | 33.5% | 20.3% |
+| Japanese, real: one short memo by 28 writers | 35.4% | 10.5% |
 | Korean, real: lines drawn from the pen strokes of one writer | 37.7% | 20.8% |
 | Simplified Chinese, real: CASIA-HWDB lines stacked into pages | 23.3% | 23.6% |
 
-The Chinese rate includes reading order errors from the uneven stacked lines.
-Ignoring order, 94.4% of the characters were found with `local-v6` and 95.9%
-with `local-handwriting`. Traditional Chinese was not measured on real
-handwriting. Free notes, tables and cursive writing were not measured enough to
-say anything. The test sets are small and narrow.
+The Japanese rate was 20.7% before the recognizer was trained further. It is
+measured with `scripts/eval-handwriting.py`. All writers copied the same two
+sentences, so it says little about other words. Only 3 of the 28 memos are read
+without an error. The Chinese rate includes reading order errors from the uneven
+stacked lines. Ignoring order, 94.4% of the characters were found with `local-v6`
+and 95.9% with `local-handwriting`. Traditional Chinese was not measured on real
+handwriting. Free notes, filled-in forms, tables and cursive writing were not
+measured enough to say anything. The test sets are small and narrow.
 
-Use the default manifests for print: on pages in handwriting-like fonts, the
-Korean handwriting model reads slightly worse than the printed one.
-`scripts/make-handwriting.py` makes such pages to notice regressions. Fonts are
-far easier than real handwriting.
+Use the default manifests for print. The Japanese recognizer reads it about as well
+(synthetic pages 1.1% against 1.4%, 46 pages of old books 34.3% against 33.2%,
+spaces ignored), but the Korean handwriting model reads print worse.
+`scripts/make-handwriting.py` makes pages in handwriting-like fonts to notice
+regressions. Fonts are far easier than real handwriting.
+
+### Training the Japanese recognizer
+
+`scripts/train-handwriting.py` draws lines with eight handwriting-like Japanese
+fonts, and some Latin and Chinese ones, from Google Fonts, all under the SIL Open Font License: each letter is
+reduced to its centre line, redrawn with a pen of random width, bent, and placed
+unevenly. The text is sentences from Aozora Bunko
+([aozorabunko-clean](https://huggingface.co/datasets/globis-university/aozorabunko-clean),
+CC BY 4.0), made-up names, addresses, dates, amounts and orders, and rare
+characters. An hour on four CPU cores was enough. A learning rate three times
+higher made real handwriting worse. No real handwriting was used for training. The
+fonts and the text are not part of the model file or of this repository.
+
+Simplified Chinese in brush-like fonts is read worse after this training (20.9%
+against 14.7%), which is why Chinese keeps its own recognizer.
 
 ## Manifest
 

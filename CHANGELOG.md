@@ -52,6 +52,9 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
 ### Changed
 
+- `models/local-handwriting.toml` reads Japanese with a recognizer trained further
+  on handwriting-like fonts (`scripts/train-handwriting.py`). Character errors on
+  28 real memos went from 20.7% to 10.5%. Run `fetch-models` again to get it.
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.

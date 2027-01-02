@@ -7,7 +7,9 @@ kent-tokyo/ocrs-cjk, commit bf18a1d), Copyright (c) 2023 Ocrs project
 contributors, MIT OR Apache-2.0.
 
 Models are not distributed with this crate. The PaddleOCR models fetched by
-`mojifolia fetch-models` are published by PaddlePaddle under Apache-2.0.
+`mojifolia fetch-models` are published by PaddlePaddle under Apache-2.0. The
+Japanese handwriting model is PP-OCRv6_small_rec changed by further training, under
+the same license.
 
 The table of old and new Japanese character forms in
 crates/mojifolia-core/src/cjk.rs is derived from the JPShinjitai tables of

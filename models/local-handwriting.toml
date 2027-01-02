@@ -40,7 +40,24 @@ min_width = 320
 append_space = true
 space_threshold = 0.005
 thicken_below = 5.0
-languages = ["ja", "zh-Hans", "zh-Hant"]
+languages = ["zh-Hans", "zh-Hant"]
+
+[recognizers.japanese]
+id = "japanese-handwriting-rec-v1"
+path = "japanese_handwriting_rec/inference.onnx"
+sha256 = "690fb0441e3c0ea96d18a4a3d9966ba88b087d687127bd7b08dfbe51d86683c5"
+license = "Apache-2.0"
+source = "https://mojifolia.com/models/japanese-handwriting-rec"
+revision = "v1"
+channel_order = "bgr"
+dict_path = "japanese_handwriting_rec/dict.txt"
+dict_sha256 = "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d"
+dict_source = "dict.txt"
+height = 48
+min_width = 48
+append_space = true
+space_threshold = 0.005
+languages = ["ja"]
 
 [recognizers.korean]
 id = "korean-handwriting-rec"

@@ -67,6 +67,7 @@ tolerance = 0
 id = "items"
 minimum_columns = 2          # headings needed to find the table
 end = ["小計", "合計"]       # a row starting with one of these ends it
+continue_with = "amount"     # go on to a page without a heading row
 
 [[tables.columns]]
 id = "name"
@@ -217,7 +218,14 @@ customs examples of the two declarations, not on real ones.
 `--invoice` gives the kind (`jp_qualified_invoice`, or
 `jp_simplified_invoice` when no recipient is named), number, dates, issuer and
 registration number, recipient, items, the amount and tax of each rate, total,
-bank account lines and `validation`:
+bank account lines, their parts (`accounts`: bank, branch, kind, number,
+holder) and `validation`:
+
+`mojifolia::invoice::check_account` compares the accounts with ones you have on
+file for the issuer (by registration number or name) and gives `matched`,
+`changed`, `unknown_issuer` or `not_found`. Nothing is sent anywhere. A change is
+a reason to ask the issuer through a contact you already had; a match does not
+show that an invoice is genuine.
 
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
@@ -234,6 +242,20 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 | `subtotal` | The items add up to the stated subtotal |
 | `change` | Money handed over is the total plus the change |
 | `item_count` | The counts add up to the stated number (does not affect `arithmetic`) |
+
+`arithmetic` is `passed` only when the total agrees with other figures (the
+`total` or `change` rule) and no sum failed. `review` lists what to compare with
+the original: `total_not_confirmed`, `tax_10_not_checked`,
+`conflicting_amounts_10` (two figures are stated for a rate) and failed rules
+such as `items_sum_failed`.
+Amounts in dollars, euros or pounds are not read yet and give
+`foreign_currency`. An empty list does not mean that every character was
+read right.
+
+Returns and discounts stated per rate beside the sales, as on a payment notice,
+are in `returns` and are taken off the total. A document titled 返還請求書 is a
+`jp_return_invoice`. Items go on to a following page without a repeated heading
+row, and sums carried over (繰越) are not items.
 
 Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
 `missing_qualified` and `missing_simplified` list required entries that were

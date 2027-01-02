@@ -5,18 +5,28 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Added
+
+- Invoices: returns and discounts stated per rate are read into `returns` and
+  taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
+  list of what to compare with the original.
+- Invoices: `accounts` with the parts of the bank account lines, and
+  `check_account` to compare them with the accounts on file.
+- Form templates: `continue_with` lets a table go on to a page without a
+  heading row. Invoice items now do.
+- `mojifolia_desktop::Backend::matching`, which has a default.
+
 ### Changed
 
+- Invoices: `arithmetic` is `passed` only when the total was compared with other
+  figures. The amount to pay of a payment notice (支払金額合計 and the like) is
+  preferred over the sum before returns.
 - `mojifolia-desktop` on macOS: a search through the accessibility interface
   takes about a fifth of the time in a window with 1,200 controls, and one
   through OCR about two thirds. Texts and coordinates are the same.
 - On Macs with Apple silicon, recognition uses efficiency cores beside the
   performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
   gives the former number.
-
-### Added
-
-- `mojifolia_desktop::Backend::matching`, which has a default.
 
 ## 0.3.0 - 2027-01-02
 

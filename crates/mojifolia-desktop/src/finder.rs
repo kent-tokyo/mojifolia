@@ -327,7 +327,7 @@ impl TextFinder {
                 deadline.min(start + search.ax_budget)
             };
             let (id, started, generation) = (window.id, self.started, self.generation);
-            let complete = self.backend.elements(limit, &mut |element| {
+            let listed = self.backend.elements(limit, &mut |element| {
                 let Some(rect) = element.rect.intersect(&area) else {
                     return true; // scrolled out or outside the region
                 };
@@ -348,7 +348,18 @@ impl TextFinder {
                     });
                 }
                 !(first && results.iter().all(|r| !r.hits.is_empty()))
-            })?;
+            });
+            let complete = match listed {
+                Ok(complete) => complete,
+                // The picture can still be read.
+                Err(Error::Unavailable(why))
+                    if search.mode == Mode::Auto && self.reader.is_some() =>
+                {
+                    results.iter_mut().for_each(|r| r.reason.clone_from(&why));
+                    false
+                }
+                Err(e) => return Err(e),
+            };
             if complete {
                 results
                     .iter_mut()

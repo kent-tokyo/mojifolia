@@ -65,11 +65,9 @@ if result["status"] == "ok":
   the program that runs the search.
 - Only the client area of a window on Windows is searched. Minimized windows are
   not.
-- On macOS, a control whose name is only in `AXDescription`, such as the buttons
-  of Calculator, is not found through the accessibility interface.
-- On macOS, two windows of one application with the same position and size
-  cannot be told apart. The search then ends with an error and does not go on to
-  OCR. `--mode ocr` avoids this.
+- On macOS, two windows of one application that lie exactly on each other
+  cannot be told apart by the accessibility interface: `auto` then reads the
+  picture, and `ax` reports `backend_unavailable`.
 - Checked on one Mac, an Apple M4 with its built-in Retina display. OCR boxes
   were within about 4 points of the text, and their centres about 1 point off.
   External displays have not been checked.

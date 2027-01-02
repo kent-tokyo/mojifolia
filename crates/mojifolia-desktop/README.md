@@ -70,7 +70,12 @@ if result["status"] == "ok":
 - On macOS, two windows of one application with the same position and size
   cannot be told apart. The search then ends with an error and does not go on to
   OCR. `--mode ocr` avoids this.
-- On an Apple M4, searching a window with about 1,200 controls through the
-  accessibility interface took 231 ms, and the first OCR of 640×360 pixels 176
-  to 181 ms. Searching a real screen with OCR has not been checked on a Mac.
+- Checked on one Mac, an Apple M4 with its built-in Retina display. OCR boxes
+  were within about 4 points of the text, and their centres about 1 point off.
+  External displays have not been checked.
+- Time on that Mac, p95: less than 1 ms for a repeated search, 1 to 17 ms for a
+  small window through the accessibility interface (24 to 74 ms the first time),
+  260 ms with about 1,200 controls, 195 ms for the OCR of 640×360 pixels with
+  two lines and 304 ms for 640×360 points with seven lines. The first search
+  after the start takes 0.4 to 0.6 s.
 - The Windows side is tested in CI against a window with standard controls.

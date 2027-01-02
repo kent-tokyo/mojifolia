@@ -397,7 +397,7 @@ mod tests {
                     _ => {}
                 }
             }
-            let labels = decode(&probs, 9, &dict, false, None, false).unwrap();
+            let labels = decode(&probs, 9, &dict, false, None, Forms::Any).unwrap();
             labels.iter().map(|l| l.text).collect::<String>()
         };
         assert_eq!(read(&[1, 2, 3], 0.01), "g/l");

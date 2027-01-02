@@ -28,7 +28,7 @@ pub(crate) fn decode<'a>(
     dictionary: &'a [String],
     append_space: bool,
     space_threshold: Option<f32>,
-    japanese: bool,
+    forms: Forms,
 ) -> Result<Vec<Label<'a>>, Error> {
     if classes != dictionary.len() + 1 + usize::from(append_space) {
         return Err(Error::DictionaryMismatch {
@@ -44,23 +44,34 @@ pub(crate) fn decode<'a>(
         let best = best_class(row)?;
         let (mut class, mut score) = best;
         let mut old = None;
-        if japanese && !in_japanese(dictionary, class) {
-            // The general model also reads Chinese. In Japanese text, prefer
-            // the Japanese form when the model considered it too.
+        if !written(forms, dictionary, class) {
+            // The general model reads all three scripts. Prefer the form of
+            // the language when the model considered it too.
             let form = row
                 .iter()
                 .enumerate()
                 .skip(1)
                 .filter(|&(c, &p)| {
-                    p > JAPANESE_FORM
-                        && in_japanese(dictionary, c)
+                    p > LANGUAGE_FORM
+                        && written(forms, dictionary, c)
                         && same_kind(label_of(dictionary, class), label_of(dictionary, c))
                 })
                 .max_by(|a, b| a.1.total_cmp(b.1));
             if let Some((c, &p)) = form {
                 let read = label_of(dictionary, class);
-                old = single(read).filter(|&c| is_old_form(c)).map(|_| read);
+                let japanese = forms == Forms::Japanese;
+                old = single(read)
+                    .filter(|&c| japanese && is_old_form(c))
+                    .map(|_| read);
                 (class, score) = (c, p);
+            }
+        }
+        // Digits and letters are often read in their wide form where the page
+        // has the ordinary one: take the ordinary one if it was considered.
+        if let Some(half) = single(label_of(dictionary, class)).and_then(narrow) {
+            let found = (1..row.len()).find(|&i| single(label_of(dictionary, i)) == Some(half));
+            if let Some(i) = found.filter(|&i| row[i] > NARROW_FORM) {
+                (class, score) = (i, row[i]);
             }
         }
         if class != 0 && class != previous {
@@ -141,13 +152,46 @@ fn same_kind(read: &str, other: &str) -> bool {
     (han(read) && han(other)) || (read == "·" && other == "・")
 }
 
-/// Smallest probability at which a Japanese form replaces a Chinese one.
-const JAPANESE_FORM: f32 = 0.005;
+/// Characters of Big5 that Traditional Chinese text normally writes another
+/// way (淨).
+const TRADITIONAL_VARIANTS: [&str; 1] = ["凈"];
+/// Smallest probability at which the form of the language replaces another.
+const LANGUAGE_FORM: f32 = 0.005;
+/// Smallest probability at which an ordinary letter or digit replaces its wide
+/// form.
+const NARROW_FORM: f32 = 0.05;
 
-/// Whether the label can be written in Shift_JIS, the usual Japanese set.
-fn in_japanese(dictionary: &[String], class: usize) -> bool {
-    let label = class.checked_sub(1).and_then(|c| dictionary.get(c));
-    label.is_none_or(|x| !encoding_rs::SHIFT_JIS.encode(x).2)
+/// The character forms that a language is written with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Forms {
+    Any,
+    Japanese,
+    Traditional,
+}
+
+/// Whether the label can be written in the usual character set of the
+/// language: Shift_JIS for Japanese and Big5 for Traditional Chinese.
+fn written(forms: Forms, dictionary: &[String], class: usize) -> bool {
+    let Some(x) = class.checked_sub(1).and_then(|c| dictionary.get(c)) else {
+        return true;
+    };
+    match forms {
+        Forms::Any => true,
+        Forms::Japanese => !encoding_rs::SHIFT_JIS.encode(x).2,
+        // Signs and letters are left alone: only Han characters have forms.
+        Forms::Traditional => {
+            !single(x).is_some_and(is_han)
+                || !(TRADITIONAL_VARIANTS.contains(&x.as_str()) || encoding_rs::BIG5.encode(x).2)
+        }
+    }
+}
+
+/// The ordinary form of a wide digit, Latin letter or percent sign. Wide
+/// punctuation is the usual one in CJK text and is kept.
+fn narrow(c: char) -> Option<char> {
+    matches!(c, '％' | '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
+        .then(|| char::from_u32(u32::from(c) - 0xFEE0))
+        .flatten()
 }
 
 const DIGIT_SPACE: f32 = 0.2;
@@ -173,7 +217,7 @@ fn may_space(before: &str, after: &str, probability: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use super::{decode, Forms};
 
     fn one_hot(classes: &[usize], n: usize) -> Vec<f32> {
         classes
@@ -190,7 +234,7 @@ mod tests {
     fn collapses_repeats_and_keeps_doubles_separated_by_blank() {
         let dict = dict();
         let probs = one_hot(&[0, 1, 1, 0, 1, 4, 4, 2, 3, 0], 5);
-        let labels = decode(&probs, 5, &dict, true, None, false).unwrap();
+        let labels = decode(&probs, 5, &dict, true, None, Forms::Any).unwrap();
         let text: String = labels.iter().map(|l| l.text).collect();
         assert_eq!(text, "ーー 🇯🇵\u{3000}");
         assert_eq!(labels[1].step, 4);
@@ -213,8 +257,8 @@ mod tests {
     #[test]
     fn rejects_wrong_dictionary_size_and_nan() {
         let dict = dict();
-        assert!(decode(&[0.0; 5], 5, &dict, false, None, false).is_err());
-        assert!(decode(&[f32::NAN; 5], 5, &dict, true, None, false).is_err());
+        assert!(decode(&[0.0; 5], 5, &dict, false, None, Forms::Any).is_err());
+        assert!(decode(&[f32::NAN; 5], 5, &dict, true, None, Forms::Any).is_err());
     }
 
     #[test]
@@ -225,7 +269,7 @@ mod tests {
             let mut probs = one_hot(&[a, 0, b], 5);
             probs[5] = 0.99;
             probs[9] = 0.01;
-            let labels = decode(&probs, 5, &dict, true, threshold, false).unwrap();
+            let labels = decode(&probs, 5, &dict, true, threshold, Forms::Any).unwrap();
             labels.iter().map(|l| l.text).collect::<String>()
         };
         assert_eq!(read(1, 2, Some(0.005)), "A の");
@@ -239,10 +283,10 @@ mod tests {
         let mut probs = one_hot(&[1, 0, 2], 4);
         probs[4] = 0.99;
         probs[7] = 0.01;
-        let labels = decode(&probs, 4, &dict, true, Some(0.005), false).unwrap();
+        let labels = decode(&probs, 4, &dict, true, Some(0.005), Forms::Any).unwrap();
         assert_eq!(labels.len(), 2);
         probs[7] = 0.3;
-        let labels = decode(&probs, 4, &dict, true, Some(0.005), false).unwrap();
+        let labels = decode(&probs, 4, &dict, true, Some(0.005), Forms::Any).unwrap();
         assert_eq!(labels.len(), 3);
     }
 
@@ -252,7 +296,12 @@ mod tests {
         let dict = ["剂", "剤"].map(String::from).to_vec();
         let read = |other: f32, japanese| {
             let probs = [0.0, 1.0 - other, other];
-            let labels = decode(&probs, 3, &dict, false, None, japanese).unwrap();
+            let forms = if japanese {
+                Forms::Japanese
+            } else {
+                Forms::Any
+            };
+            let labels = decode(&probs, 3, &dict, false, None, forms).unwrap();
             labels[0].text.to_owned()
         };
         assert_eq!(read(0.01, true), "剤");
@@ -261,10 +310,27 @@ mod tests {
     }
 
     #[test]
+    fn prefers_ordinary_digits_and_traditional_forms_with_evidence() {
+        let dict = ["％", "%", "凈", "淨", "参", "參"]
+            .map(String::from)
+            .to_vec();
+        let mut probs = vec![0.0; 21];
+        (probs[1], probs[2]) = (0.9, 0.1);
+        (probs[10], probs[11]) = (0.99, 0.01);
+        (probs[19], probs[20]) = (0.99, 0.01);
+        let read = |forms| {
+            let labels = decode(&probs, 7, &dict, false, None, forms).unwrap();
+            labels.iter().map(|l| l.text).collect::<String>()
+        };
+        assert_eq!(read(Forms::Any), "%凈参");
+        assert_eq!(read(Forms::Traditional), "%淨參");
+    }
+
+    #[test]
     fn keeps_signs_and_remembers_a_replaced_old_form() {
         let dict = ["²", "2", "稅", "税"].map(String::from).to_vec();
         let probs = [0.0, 0.8, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 0.2];
-        let labels = decode(&probs, 5, &dict, false, None, true).unwrap();
+        let labels = decode(&probs, 5, &dict, false, None, Forms::Japanese).unwrap();
         assert_eq!(labels[0].text, "²");
         assert_eq!((labels[1].text, labels[1].old), ("税", Some("稅")));
     }

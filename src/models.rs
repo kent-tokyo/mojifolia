@@ -49,6 +49,10 @@ pub(crate) struct DetectionSpec {
     /// Run the detector on horizontal bands of the page with at most about this
     /// many input pixels each, which bounds its memory. Off when absent.
     pub band_pixels: Option<usize>,
+    /// Detect a page that is smaller than `max_side` a second time, enlarged,
+    /// when its median box is lower than this many pixels. Off when absent.
+    /// Pages read in parts are not enlarged.
+    pub small_text: Option<f32>,
 }
 
 /// Classifier with the outputs 0, 90, 180 and 270 degrees.

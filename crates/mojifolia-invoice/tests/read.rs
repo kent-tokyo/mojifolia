@@ -1,5 +1,7 @@
 use mojifolia_forms::{Document, Parsed, Piece, Rect, Status};
-use mojifolia_invoice::{check_account, read, AccountStatus, Invoice, Kind, KnownAccount};
+use mojifolia_invoice::{
+    check_account, read, to_jp_pint, AccountStatus, Invoice, Kind, KnownAccount, PintSettings,
+};
 
 /// Rows of `(x, text)`, 30 apart.
 fn document(rows: &[&[(f64, &str)]]) -> Document {
@@ -532,4 +534,82 @@ fn items_without_a_sum_are_to_be_compared() {
     ]));
     let review = &invoice.validation.review;
     assert!(review.contains(&"items_not_confirmed".to_owned()));
+}
+
+fn pint_invoice(total: &str) -> Invoice {
+    read(&document(&[
+        &[(300.0, "請求書")],
+        &[
+            (40.0, "サンプル物産株式会社 御中"),
+            (500.0, "請求書番号: INV-002"),
+        ],
+        &[(500.0, "発行日 2027年5月10日")],
+        &[(500.0, "見本商事株式会社")],
+        &[(500.0, "登録番号 T7000012050002")],
+        &[
+            (40.0, "取引日"),
+            (160.0, "品名"),
+            (400.0, "数量"),
+            (500.0, "単価"),
+            (620.0, "金額"),
+        ],
+        &[
+            (40.0, "2027/4/2"),
+            (160.0, "りんご ※"),
+            (410.0, "10"),
+            (500.0, "500"),
+            (620.0, "5,000"),
+        ],
+        &[
+            (40.0, "2027/4/9"),
+            (160.0, "紙 <A4> & 封筒"),
+            (410.0, "5"),
+            (500.0, "2,200"),
+            (620.0, "11,000"),
+        ],
+        &[
+            (160.0, "10%対象"),
+            (400.0, "11,000"),
+            (500.0, "消費税"),
+            (620.0, "1,100"),
+        ],
+        &[
+            (160.0, "8%対象"),
+            (400.0, "5,000"),
+            (500.0, "消費税"),
+            (620.0, "400"),
+        ],
+        &[(40.0, "ご請求金額"), (220.0, total)],
+    ]))
+}
+
+fn endpoints() -> PintSettings {
+    let mut settings = PintSettings::default();
+    settings.seller.endpoint = Some("0221:T7000012050002".into());
+    settings.buyer.endpoint = Some("0188:1234567890123".into());
+    settings
+}
+
+#[test]
+fn an_invoice_is_written_as_jp_pint() {
+    let xml = to_jp_pint(&pint_invoice("¥17,500"), &endpoints()).unwrap();
+    for part in [
+        "<cbc:CustomizationID>urn:peppol:pint:billing-1@jp-1</cbc:CustomizationID>",
+        "<cbc:ID>INV-002</cbc:ID>",
+        "<cbc:StartDate>2027-04-02</cbc:StartDate><cbc:EndDate>2027-04-09</cbc:EndDate>",
+        "<cbc:CompanyID>T7000012050002</cbc:CompanyID>",
+        "<cbc:TaxAmount currencyID=\"JPY\">1500</cbc:TaxAmount>",
+        "<cbc:PayableAmount currencyID=\"JPY\">17500</cbc:PayableAmount>",
+        "&lt;A4&gt; &amp;",
+    ] {
+        assert!(xml.contains(part), "{part}\n{xml}");
+    }
+}
+
+#[test]
+fn jp_pint_is_not_written_from_what_is_missing_or_wrong() {
+    let missing = to_jp_pint(&pint_invoice("¥17,600"), &PintSettings::default()).unwrap_err();
+    for what in ["seller_endpoint", "buyer_endpoint", "total_does_not_match"] {
+        assert!(missing.contains(&what.to_owned()), "{missing:?}");
+    }
 }

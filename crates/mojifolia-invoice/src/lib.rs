@@ -6,6 +6,7 @@
 mod account;
 mod currency;
 mod number;
+mod pint;
 mod rates;
 mod read;
 mod registry;
@@ -16,6 +17,7 @@ use serde::Serialize;
 
 pub use account::{check_account, Account, AccountStatus, KnownAccount};
 pub use number::{corporate_check_digit_ok, find_registration_number};
+pub use pint::{to_jp_pint, PintParty, PintSettings};
 pub use rates::rate_applies;
 pub use read::read;
 pub use registry::{lookup_url, registration_on};

@@ -334,6 +334,19 @@ models, model loading included, on a 4-core x86 machine with AVX-512:
 The recognized text was the same on every line. Korean pages gained most (−37%
 of 216-page totals), other languages 12–16%. Arm and WebAssembly were not timed.
 
+### Work that ran on one thread
+
+Measured the same way against the version above (da675e4): the recognizers load
+during detection, long lines are read first, and resizing, the search for ruled
+lines and the detector's pooling, joins, sums and products use all threads.
+
+| Real pages | Total before | Total after | Median before / after | Peak memory before / after |
+|---|---|---|---|---|
+| 216, not used for tuning | 326.6 s | 293.0 s (−10.3%) | 1.31 / 1.18 s | 466 / 411 MB |
+| 114, used for tuning | 162.3 s | 144.8 s (−10.8%) | 1.19 / 1.06 s | 410 / 387 MB |
+
+The recognized text was the same on every line.
+
 ## Repeat the measurements
 
 Generated pages need Pillow and the Noto CJK fonts.

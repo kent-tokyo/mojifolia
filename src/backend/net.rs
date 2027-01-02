@@ -1,5 +1,5 @@
 //! A model as RTen runs it, except for the convolutions that [`Conv`] runs
-//! faster. The ONNX graph is cut around those, and each piece in between is
+//! faster and, on large inputs, the operators of [`Wide`]. The ONNX graph is cut around those, and each piece in between is
 //! loaded as a model of its own.
 
 use std::collections::{HashMap, HashSet};
@@ -12,6 +12,7 @@ use rten_onnx::onnx::{
 use rten_tensor::{NdTensor, NdTensorView, Tensor};
 
 use super::conv::Conv;
+use super::ops::Wide;
 use crate::Error;
 
 pub(crate) struct Net {
@@ -31,7 +32,13 @@ struct Step {
 
 enum Op {
     Graph(Box<rten::Model>),
+    Own(Own),
+}
+
+/// An operator that is run here and not by RTen.
+enum Own {
     Conv(Conv),
+    Wide(Wide),
 }
 
 fn load_model(bytes: Vec<u8>) -> Result<rten::Model, Error> {
@@ -41,7 +48,17 @@ fn load_model(bytes: Vec<u8>) -> Result<rten::Model, Error> {
 impl Net {
     /// Load an ONNX model. A graph that cannot be cut is run as it is.
     pub fn load(bytes: Vec<u8>) -> Result<Self, Error> {
-        if let Some(net) = ModelProto::parse_buf(&bytes).ok().and_then(split) {
+        Self::cut(bytes, false)
+    }
+
+    /// Like [`Net::load`], for a model whose inputs are as large as a page.
+    pub fn load_wide(bytes: Vec<u8>) -> Result<Self, Error> {
+        Self::cut(bytes, true)
+    }
+
+    fn cut(bytes: Vec<u8>, wide: bool) -> Result<Self, Error> {
+        let parsed = ModelProto::parse_buf(&bytes).ok();
+        if let Some(net) = parsed.and_then(|model| split(model, wide)) {
             return Ok(net);
         }
         Ok(Self::whole(load_model(bytes)?))
@@ -84,17 +101,26 @@ impl Net {
                         .run(inputs, model.output_ids(), None)
                         .map_err(|e| Error::Inference(e.to_string()))?
                 }
-                Op::Conv(conv) => {
-                    let view: NdTensorView<f32, 4> = inputs[0]
-                        .as_view()
-                        .try_into()
-                        .ok()
-                        .and_then(|v: rten_tensor::TensorView<f32>| v.try_into().ok())
+                Op::Own(own) => {
+                    let views = inputs
+                        .iter()
+                        .map(|value| {
+                            value
+                                .as_view()
+                                .try_into()
+                                .ok()
+                                .and_then(|v: rten_tensor::TensorView<f32>| v.try_into().ok())
+                        })
+                        .collect::<Option<Vec<NdTensorView<f32, 4>>>>()
                         .ok_or_else(|| {
-                            Error::UnsupportedModel("convolution input is not 4D float".into())
+                            Error::UnsupportedModel("operator input is not 4D float".into())
                         })?;
-                    let out = conv.run(view).ok_or_else(|| {
-                        Error::UnsupportedModel("convolution input has a wrong shape".into())
+                    let out = match own {
+                        Own::Conv(conv) => conv.run(views[0]),
+                        Own::Wide(op) => op.run(&views),
+                    }
+                    .ok_or_else(|| {
+                        Error::UnsupportedModel("operator input has a wrong shape".into())
                     })?;
                     vec![Value::from(Tensor::<f32>::from(out))]
                 }
@@ -161,13 +187,54 @@ fn floats(tensor: &TensorProto) -> Option<Vec<f32>> {
     (usize::try_from(len).ok()? == values.len()).then_some(values)
 }
 
-/// A convolution of the graph that [`Conv`] takes over, with a batch
-/// normalization that follows it folded into its weights.
+/// A node of the graph that is run here. A batch normalization that follows
+/// a convolution is folded into its weights.
 struct Taken {
-    conv: Conv,
-    input: String,
+    op: Own,
+    inputs: Vec<String>,
     output: String,
     nodes: usize,
+}
+
+/// A node that [`Wide`] takes over. `makers` is the operator that makes each
+/// value.
+fn take_wide(
+    node: &NodeProto,
+    constants: &HashMap<&str, &TensorProto>,
+    makers: &HashMap<&str, &str>,
+) -> Option<Taken> {
+    let computed = node
+        .input
+        .iter()
+        .all(|n| !n.is_empty() && !constants.contains_key(n.as_str()));
+    if !computed || node.output.len() != 1 {
+        return None;
+    }
+    let op = match node.op_type.as_deref()? {
+        "Add" if node.input.len() == 2 => Wide::Add,
+        // Only the channel weights of a squeeze and excitation block: other
+        // products are parts of an activation that RTen runs as one.
+        "Mul" if node.input.len() == 2 => {
+            let weights = |n: &String| makers.get(n.as_str()) == Some(&"HardSigmoid");
+            node.input.iter().any(weights).then_some(Wide::Mul)?
+        }
+        "Concat" if attribute(node, "axis").and_then(|a| a.i) == Some(1) => Wide::Concat,
+        "MaxPool" => {
+            let same = attribute(node, "auto_pad").and_then(|a| a.s.as_deref());
+            let plain = ints(node, "kernel_shape", &[])? == [2, 2]
+                && ints(node, "strides", &[1, 1])? == [1, 1]
+                && ints(node, "dilations", &[1, 1])? == [1, 1]
+                && same == Some("SAME_UPPER");
+            plain.then_some(Wide::MaxPool)?
+        }
+        _ => return None,
+    };
+    Some(Taken {
+        op: Own::Wide(op),
+        inputs: node.input.clone(),
+        output: node.output[0].clone(),
+        nodes: 1,
+    })
 }
 
 fn take(
@@ -244,24 +311,26 @@ fn take(
         pads,
     )?;
     Some(Taken {
-        conv,
-        input: node.input.first()?.clone(),
+        op: Own::Conv(conv),
+        inputs: vec![node.input.first()?.clone()],
         output,
         nodes: taken,
     })
 }
 
-/// A part of the graph before it is built: RTen nodes or a taken convolution.
+/// A part of the graph before it is built: RTen nodes or a node run here.
 enum Part<'a> {
     Graph(Vec<&'a NodeProto>),
-    Conv(Conv, String, String),
+    Own(Own, Vec<String>, String),
 }
 
 impl Part<'_> {
     /// Names read from outside the part and names it makes.
     fn names(&self, constants: &HashMap<&str, &TensorProto>) -> (Vec<&str>, Vec<&str>) {
         match self {
-            Part::Conv(_, input, output) => (vec![input], vec![output]),
+            Part::Own(_, inputs, output) => {
+                (inputs.iter().map(String::as_str).collect(), vec![output])
+            }
             Part::Graph(nodes) => {
                 let made: Vec<&str> = nodes
                     .iter()
@@ -328,9 +397,9 @@ fn piece(
     part.write_buf().ok()
 }
 
-/// `None` if there is no convolution to take over, or if the graph is not of
-/// the plain form that can be cut.
-fn split(model: ModelProto) -> Option<Net> {
+/// `None` if there is nothing to take over, or if the graph is not of the
+/// plain form that can be cut.
+fn split(model: ModelProto, wide: bool) -> Option<Net> {
     let graph = model.graph.as_ref()?;
     // A subgraph could read values of the graph around it.
     if graph
@@ -360,13 +429,25 @@ fn split(model: ModelProto) -> Option<Net> {
         .filter(|n| n.op_type.as_deref() != Some("Constant"))
         .collect();
 
+    let makers: HashMap<&str, &str> = nodes
+        .iter()
+        .flat_map(|n| {
+            let op = n.op_type.as_deref().unwrap_or_default();
+            n.output.iter().map(move |o| (o.as_str(), op))
+        })
+        .collect();
+
     let mut parts: Vec<Part> = Vec::new();
     let mut at = 0;
-    let mut convolutions = 0;
+    let mut taken = 0;
     while at < nodes.len() {
-        if let Some(t) = take(&nodes[at..], &constants, &uses) {
-            parts.push(Part::Conv(t.conv, t.input, t.output));
-            convolutions += 1;
+        let own = take(&nodes[at..], &constants, &uses).or_else(|| {
+            wide.then(|| take_wide(nodes[at], &constants, &makers))
+                .flatten()
+        });
+        if let Some(t) = own {
+            parts.push(Part::Own(t.op, t.inputs, t.output));
+            taken += 1;
             at += t.nodes;
         } else {
             match parts.last_mut() {
@@ -376,7 +457,7 @@ fn split(model: ModelProto) -> Option<Net> {
             at += 1;
         }
     }
-    if convolutions == 0 {
+    if taken == 0 {
         return None;
     }
 
@@ -433,14 +514,14 @@ fn split(model: ModelProto) -> Option<Net> {
     // between threads, then load them at once: that is most of the cost.
     enum Built {
         Graph(Vec<u8>),
-        Conv(Conv),
+        Own(Own),
     }
     let mut built = Vec::with_capacity(parts.len());
     for (((part, (inputs, outputs, kept)), done), read) in
         parts.into_iter().zip(wiring).zip(done).zip(reads)
     {
         let op = match part {
-            Part::Conv(conv, ..) => Built::Conv(conv),
+            Part::Own(own, ..) => Built::Own(own),
             Part::Graph(nodes) => {
                 let read: Vec<&str> = read.iter().map(String::as_str).collect();
                 let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
@@ -454,7 +535,7 @@ fn split(model: ModelProto) -> Option<Net> {
             .into_par_iter()
             .map(|(op, inputs, outputs, done)| {
                 let op = match op {
-                    Built::Conv(conv) => Op::Conv(conv),
+                    Built::Own(own) => Op::Own(own),
                     Built::Graph(bytes) => Op::Graph(Box::new(load_model(bytes).ok()?)),
                 };
                 Some(Step {
@@ -480,7 +561,7 @@ mod tests {
     use rten_tensor::prelude::*;
     use rten_tensor::NdTensor;
 
-    use super::{load_model, Net, Op};
+    use super::{load_model, Net, Op, Own};
 
     /// Every downloaded model gives what RTen alone gives, up to rounding.
     #[test]
@@ -505,22 +586,30 @@ mod tests {
             let expected = Net::whole(load_model(bytes.clone()).unwrap())
                 .run(input.clone())
                 .unwrap();
-            let net = Net::load(bytes).unwrap();
-            let convolutions = net
-                .steps
-                .iter()
-                .filter(|s| matches!(s.op, Op::Conv(_)))
-                .count();
-            assert!(convolutions > 0, "{name} was not cut");
-            let out = net.run(input).unwrap();
-            assert_eq!(out.shape(), expected.shape(), "{name}");
-            let worst = out
-                .iter()
-                .zip(expected.iter())
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f32::max);
-            println!("{name}: {convolutions} convolutions, worst difference {worst}");
-            assert!(worst < 1e-2, "{name} differs by {worst}");
+            // Only the detector is loaded wide.
+            let mut nets = vec![Net::load(bytes.clone()).unwrap()];
+            if name.contains("_det_") {
+                nets.push(Net::load_wide(bytes).unwrap());
+            }
+            for net in nets {
+                let convolutions = net
+                    .steps
+                    .iter()
+                    .filter(|s| matches!(s.op, Op::Own(Own::Conv(_))))
+                    .count();
+                assert!(convolutions > 0, "{name} was not cut");
+                let own = net.steps.iter().filter(|s| matches!(s.op, Op::Own(_)));
+                let own = own.count();
+                let out = net.run(input.clone()).unwrap();
+                assert_eq!(out.shape(), expected.shape(), "{name}");
+                let worst = out
+                    .iter()
+                    .zip(expected.iter())
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max);
+                println!("{name}: {own} operators here, worst difference {worst}");
+                assert!(worst < 1e-2, "{name} differs by {worst}");
+            }
         }
     }
 }

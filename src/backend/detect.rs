@@ -5,7 +5,7 @@ use rten_imageproc::{find_contours, min_area_rect, simplify_polygon, RetrievalMo
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
 
-use super::{load, run, RgbImage};
+use super::{load_wide, run, RgbImage};
 use crate::models::{DetectionSpec, Files};
 use crate::{Error, Point, Quad, Transform};
 
@@ -31,7 +31,7 @@ pub(crate) struct Detection {
 
 impl Detector {
     pub fn load(spec: DetectionSpec, files: &mut Files) -> Result<Self, Error> {
-        let model = load(spec.model_bytes(files)?)?;
+        let model = load_wide(spec.model_bytes(files)?)?;
         Ok(Self { model, spec })
     }
 

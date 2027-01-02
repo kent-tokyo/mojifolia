@@ -50,6 +50,10 @@ version may contain breaking changes.
 
 ### Changed
 
+- Reading is faster again: the recognizers load during detection on every page,
+  long lines are read first, and the resizing of large pages, the search for
+  ruled lines and some operators of the detector use all threads. On 216 real
+  pages the total time fell by 10% with the same text, and peak memory fell.
 - The MCP tool `read_document` returns positions only with `positions`. They made
   a page too long for most assistants.
 - Reading is faster: depthwise and small dense convolutions, which RTen 0.28

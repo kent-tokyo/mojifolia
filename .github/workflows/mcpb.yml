@@ -46,7 +46,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - if: steps.models.outputs.cache-hit != 'true'
-        run: cargo run --release --locked -- fetch-models models/local.toml models/local-v6.toml
+        run: cargo run --locked -- fetch-models models/local.toml models/local-v6.toml
       - if: runner.os == 'Linux'
         timeout-minutes: 2
         run: npx --yes @anthropic-ai/mcpb@2.1.2 validate bindings/mcp/manifest.json

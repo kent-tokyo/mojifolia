@@ -80,7 +80,7 @@ type = "amount"
 ```
 
 A template may also split numbered sections (`[sections]`), as
-[the one for safety data sheets](../src/sds.toml) does. An item
+[the one for safety data sheets](../crates/mojifolia-core/src/sds.toml) does. An item
 can list whole `titles` that are a heading without a number, and the numbers
 that it is `also_numbered` with.
 
@@ -135,7 +135,7 @@ another reading of one line would make it pass, a `suggestion`.
 ## Trade documents
 
 `--trade` picks one of four built-in templates
-([`src/trade/`](../src/trade)): commercial invoices, packing lists, export
+([`crates/mojifolia-core/src/trade/`](../crates/mojifolia-core/src/trade)): commercial invoices, packing lists, export
 declarations (customs form C-5010) and import declarations (C-5020). It prints
 the template, fields, item table and checks, or `null`.
 
@@ -146,7 +146,7 @@ mojifolia read invoice.pdf --trade
 ## Tax invoices of other countries
 
 `--tax-invoice` picks one of six built-in templates
-([`src/tax_invoice/`](../src/tax_invoice)) and prints the template, fields, item
+([`crates/mojifolia-core/src/tax_invoice/`](../crates/mojifolia-core/src/tax_invoice)) and prints the template, fields, item
 table and checks, or `null`. In Rust it is `mojifolia::tax_invoice::read`.
 Japanese invoices have their own command, [`--invoice`](#qualified-invoices).
 
@@ -227,6 +227,17 @@ file for the issuer (by registration number or name) and gives `matched`,
 a reason to ask the issuer through a contact you already had; a match does not
 show that an invoice is genuine.
 
+An invoice whose total cannot be read as yen but has amounts in dollars, euros
+or pounds gets `currency`, its figures become `money` values with decimals,
+and `tax_in_yen` of each rate is read. With an exchange rate on the page (TTM,
+レート, `1USD=…`) the rule `tax_in_yen_10` checks it within one yen. Check
+differences of such an invoice are in hundredths.
+
+To look up a registration number, `lookup_url` builds the address of the
+National Tax Agency's Web-API for a day and `registration_on` reads the
+response. Neither sends anything: you need your own application ID and fetch
+the address yourself.
+
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
 `change`, `item_count`, `payment_method` (`cash`, `credit_card`, `debit_card`,
@@ -248,8 +259,7 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 the original: `total_not_confirmed`, `tax_10_not_checked`,
 `conflicting_amounts_10` (two figures are stated for a rate) and failed rules
 such as `items_sum_failed`.
-Amounts in dollars, euros or pounds are not read yet and give
-`foreign_currency`. An empty list does not mean that every character was
+Dollars beside yen totals are not read and give `foreign_currency`. An empty list does not mean that every character was
 read right.
 
 Returns and discounts stated per rate beside the sales, as on a payment notice,
@@ -262,7 +272,7 @@ Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
 not found.
 
 **Limits.** This is not a ruling on whether an invoice qualifies for tax
-purposes. Registration numbers are not looked up (`registration` is always
+purposes. `read` does not look up registration numbers (`registration` is
 `not_checked`); a warning asks to compare a number whose digits are not a
 corporate number, which is also normal for sole proprietors. It has been measured only
 on sample invoices and receipts

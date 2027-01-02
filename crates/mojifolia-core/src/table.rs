@@ -96,13 +96,34 @@ pub fn find_rules(dark: &[bool], width: usize, height: usize) -> Rules {
         return Rules::default();
     }
     Rules {
-        horizontal: runs(height, width, |line, pos| dark[line * width + pos]),
-        vertical: runs(width, height, |line, pos| dark[pos * width + line]),
+        horizontal: horizontal(dark, width, height),
+        vertical: vertical(dark, width, height),
     }
 }
 
+/// The horizontal half of [`find_rules`], for a mask of the right length.
+pub(crate) fn horizontal(dark: &[bool], width: usize, height: usize) -> Vec<Rule> {
+    runs(height, width, |line, pos| dark[line * width + pos])
+}
+
+/// The vertical half of [`find_rules`], for a mask of the right length.
+pub(crate) fn vertical(dark: &[bool], width: usize, height: usize) -> Vec<Rule> {
+    // Reading down the columns misses the cache, so the mask is turned first,
+    // in bands of rows that stay in it.
+    const BAND: usize = 16;
+    let mut turned = vec![false; dark.len()];
+    for (top, band) in dark.chunks(width.max(1) * BAND).enumerate() {
+        for x in 0..width {
+            for (y, row) in band.chunks_exact(width).enumerate() {
+                turned[x * height + top * BAND + y] = row[x];
+            }
+        }
+    }
+    runs(width, height, |line, pos| turned[line * height + pos])
+}
+
 /// Runs of at least `MIN_RULE` along `length`, merged across adjacent lines.
-fn runs(lines: usize, length: usize, dark: impl Fn(usize, usize) -> bool) -> Vec<Rule> {
+pub(crate) fn runs(lines: usize, length: usize, dark: impl Fn(usize, usize) -> bool) -> Vec<Rule> {
     // (first line, last line, from, to)
     let mut open: Vec<(usize, usize, usize, usize)> = Vec::new();
     let mut done = Vec::new();

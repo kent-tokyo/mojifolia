@@ -633,11 +633,26 @@ dependencies = [
 name = "mojifolia"
 version = "0.3.0"
 dependencies = [
+ "mojifolia-core",
+ "mojifolia-forms",
+ "mojifolia-invoice",
+]
+
+[[package]]
+name = "mojifolia-capi"
+version = "0.3.0"
+dependencies = [
+ "mojifolia",
+]
+
+[[package]]
+name = "mojifolia-core"
+version = "0.3.0"
+dependencies = [
  "encoding_rs",
  "image",
  "lopdf",
  "mojifolia-forms",
- "mojifolia-invoice",
  "rayon",
  "rten",
  "rten-imageproc",
@@ -652,19 +667,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mojifolia-capi"
-version = "0.3.0"
-dependencies = [
- "mojifolia",
-]
-
-[[package]]
 name = "mojifolia-desktop"
 version = "0.3.0"
 dependencies = [
  "block2",
  "libc",
- "mojifolia",
+ "mojifolia-core",
  "objc2",
  "objc2-application-services",
  "objc2-core-foundation",

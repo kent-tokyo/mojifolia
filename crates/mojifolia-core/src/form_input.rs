@@ -1,4 +1,4 @@
-//! Recognized lines as input for [`crate::forms`].
+//! Recognized lines as input for [`mojifolia_forms`].
 
 use mojifolia_forms::{Document, Piece, Rect};
 
@@ -43,10 +43,11 @@ impl Page {
             .collect()
     }
 
-    /// The page as input for [`crate::forms`] templates and invoices. Join the
+    /// The page as input for [`mojifolia_forms`] templates and invoices. Join the
     /// pieces of several pages with [`Document::from_pieces`].
     ///
     /// ```
+    /// # extern crate mojifolia_core as mojifolia;
     /// use mojifolia::{build_page, Quad, RecognizedLine};
     ///
     /// let line = RecognizedLine::text(Quad::from_rect(10.0, 10.0, 100.0, 20.0), "請求書");

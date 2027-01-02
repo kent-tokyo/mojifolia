@@ -1,9 +1,13 @@
+//! The command line tool of mojifolia, as a library.
+//!
+//! Most users want the [`mojifolia`](https://crates.io/crates/mojifolia) crate:
+//! `cargo install mojifolia` installs the command.
+
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
-use mojifolia::{Engine, Error, Language, Limits, Options};
+use mojifolia_core::{Engine, Error, Language, Limits, Options};
 
-#[path = "../cli/fetch.rs"]
 mod fetch;
 
 const USAGE: &str = "usage: mojifolia recognize <image> --models <manifest.toml> \
@@ -276,9 +280,9 @@ fn write_pdf(args: &Args, pdf: &PdfArgs, options: &Options) -> Result<(), Error>
     let engine = Engine::from_manifest(&args.models)?;
     let bytes = match files.as_slice() {
         [one] if one.starts_with(b"%PDF") => {
-            let (bytes, outcomes) = mojifolia::pdf::add_text_layer(&engine, one, options)?;
+            let (bytes, outcomes) = mojifolia_core::pdf::add_text_layer(&engine, one, options)?;
             for (i, outcome) in outcomes.iter().enumerate() {
-                use mojifolia::pdf::PageOutcome;
+                use mojifolia_core::pdf::PageOutcome;
                 match outcome {
                     PageOutcome::Added(page) => {
                         eprintln!("page {}: {} lines", i + 1, page.lines.len())
@@ -291,7 +295,7 @@ fn write_pdf(args: &Args, pdf: &PdfArgs, options: &Options) -> Result<(), Error>
             }
             bytes
         }
-        _ => mojifolia::pdf::images_to_pdf(&engine, &files, options, pdf.dpi)?.0,
+        _ => mojifolia_core::pdf::images_to_pdf(&engine, &files, options, pdf.dpi)?.0,
     };
     std::fs::OpenOptions::new()
         .write(true)
@@ -303,8 +307,8 @@ fn write_pdf(args: &Args, pdf: &PdfArgs, options: &Options) -> Result<(), Error>
 
 /// Pages are separated by a form feed.
 fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
-    use mojifolia::pdf::TextStatus;
-    let pages = mojifolia::pdf::extract_text(bytes, limits)?;
+    use mojifolia_core::pdf::TextStatus;
+    let pages = mojifolia_core::pdf::extract_text(bytes, limits)?;
     for p in &pages {
         match p.status {
             TextStatus::Text => {}
@@ -323,9 +327,9 @@ fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
 }
 
 /// The fields and tables of a template.
-fn fill(path: &str, document: &mojifolia::forms::Document) -> Result<String, Error> {
+fn fill(path: &str, document: &mojifolia_forms::Document) -> Result<String, Error> {
     let toml = std::fs::read_to_string(path).map_err(io_error(path))?;
-    let template = mojifolia::forms::Template::from_toml(&toml)
+    let template = mojifolia_forms::Template::from_toml(&toml)
         .map_err(|e| Error::InvalidOptions(e.to_string()))?;
     serde_json::to_string(&template.fill(document))
         .map_err(|e| Error::InvalidDocument(e.to_string()))
@@ -341,7 +345,7 @@ fn write_document(
     let engine = (!args.models.is_empty())
         .then(|| Engine::from_manifest(&args.models))
         .transpose()?;
-    let document = mojifolia::read_document(engine.as_ref(), bytes, options)?;
+    let document = mojifolia_core::read_document(engine.as_ref(), bytes, options)?;
     for p in &document.pages {
         if let Some(warning) = &p.warning {
             eprintln!("warning: page {}: {warning}", p.page_number);
@@ -358,16 +362,16 @@ fn write_document(
         }
         // The rest is only useful as data.
         (Extract::Sds, _) => document.sds().to_json()?,
-        (Extract::Invoice, _) => mojifolia::invoice::read(&document.form_document()).to_json(),
+        (Extract::Invoice, _) => mojifolia_invoice::read(&document.form_document()).to_json(),
         (Extract::TaxInvoice, _) => {
-            let read = mojifolia::tax_invoice::read(&document.form_document());
+            let read = mojifolia_core::tax_invoice::read(&document.form_document());
             if read.is_none() {
                 eprintln!("warning: not a tax invoice this version reads");
             }
             serde_json::to_string(&read).map_err(|e| Error::InvalidDocument(e.to_string()))?
         }
         (Extract::Trade, _) => {
-            let read = mojifolia::trade::read(&document.form_document());
+            let read = mojifolia_core::trade::read(&document.form_document());
             if read.is_none() {
                 eprintln!("warning: not a trade document this version reads");
             }
@@ -487,12 +491,12 @@ fn exit_code(error: &Error) -> u8 {
 }
 
 /// The `fetch-models` command, which shares no option with the others.
-fn fetch_models(manifests: &[String]) -> ExitCode {
+fn fetch_models(manifests: &[String], known: &[(&str, &str)]) -> ExitCode {
     if manifests.is_empty() || manifests.iter().any(|a| a.starts_with('-')) {
         eprintln!("{}", fetch::USAGE);
         return ExitCode::from(2);
     }
-    match fetch::run(manifests) {
+    match fetch::run(manifests, known) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -501,13 +505,16 @@ fn fetch_models(manifests: &[String]) -> ExitCode {
     }
 }
 
-fn main() -> ExitCode {
+/// Run the command with the arguments of the process. `known` holds the file
+/// names and texts of the manifests that `fetch-models` writes when they are
+/// missing.
+pub fn main(known: &[(&str, &str)]) -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     if let Some(("fetch-models", manifests)) = args.split_first().map(|(a, b)| (a.as_str(), b)) {
-        return fetch_models(manifests);
+        return fetch_models(manifests, known);
     }
     match parse() {
         Ok(None) => {

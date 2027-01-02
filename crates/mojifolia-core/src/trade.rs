@@ -1,10 +1,10 @@
 //! Trade documents: commercial invoices, packing lists and Japanese export and
-//! import declarations, read with built-in [`crate::forms`] templates. No rule
+//! import declarations, read with built-in [`mojifolia_forms`] templates. No rule
 //! of customs law is judged, and no code is looked up.
 
 use serde::Serialize;
 
-use crate::forms::{Document, Extraction, Template};
+use mojifolia_forms::{Document, Extraction, Template};
 
 const TEMPLATES: [&str; 4] = [
     include_str!("trade/commercial_invoice.toml"),
@@ -36,6 +36,7 @@ pub fn templates() -> Vec<Template> {
 /// it is none of these kinds.
 ///
 /// ```
+/// # extern crate mojifolia_core as mojifolia;
 /// use mojifolia::{build_page, trade, Quad, RecognizedLine};
 ///
 /// let line = |y, text| RecognizedLine::text(Quad::from_rect(10.0, y, 200.0, 20.0), text);

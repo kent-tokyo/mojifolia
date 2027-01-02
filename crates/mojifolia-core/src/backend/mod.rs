@@ -9,6 +9,7 @@ mod net;
 mod ops;
 pub(crate) use merge::{incomplete, merge};
 mod orient;
+mod pool;
 mod recognize;
 mod stacked;
 mod stroke;
@@ -16,6 +17,7 @@ mod stroke;
 pub(crate) use detect::Detector;
 pub(crate) use image::RgbImage;
 pub(crate) use orient::Orienter;
+pub(crate) use pool::{pool, run_options};
 pub(crate) use recognize::{Forms, Reading, Recognizer};
 
 use rten_tensor::{NdTensor, Tensor};

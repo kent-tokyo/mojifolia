@@ -5,6 +5,9 @@ version may contain breaking changes.
 
 ## Unreleased
 
+`mojifolia` is now an umbrella crate: the library is in `mojifolia-core` and the
+command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
+
 ### Added
 
 - Financial statements: totals are checked against the rows listed above them,
@@ -18,14 +21,27 @@ version may contain breaking changes.
   list of what to compare with the original.
 - Invoices: `accounts` with the parts of the bank account lines, and
   `check_account` to compare them with the accounts on file.
+- Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
+  and `registration_on` for the registration number Web-API (nothing is sent).
+- Invoices: English total labels, totals written as `JPY`, company names ending
+  in Ltd, Inc, G.K. or K.K. or set one character at a time.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
+- `mojifolia_desktop::Backend::matching`, which has a default.
+- A `desktop` feature, off by default: `mojifolia::desktop` is
+  `mojifolia-desktop`.
 
 ### Changed
 
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.
+- `mojifolia-desktop` on macOS: a search through the accessibility interface
+  takes about a fifth of the time in a window with 1,200 controls, and one
+  through OCR about two thirds. Texts and coordinates are the same.
+- On Macs with Apple silicon, recognition uses efficiency cores beside the
+  performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
+  gives the former number.
 
 ### Fixed
 

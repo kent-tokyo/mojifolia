@@ -90,6 +90,10 @@ pub(crate) struct RecognizerSpec {
     pub revision: String,
     pub dict_path: PathBuf,
     pub dict_sha256: String,
+    /// Where `dict_path` comes from in `source`, if not from `inference.yml`.
+    /// Read by `mojifolia fetch-models`.
+    #[allow(dead_code)]
+    pub dict_source: Option<String>,
     pub channel_order: ChannelOrder,
     pub height: usize,
     pub min_width: usize,

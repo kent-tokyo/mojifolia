@@ -1,4 +1,4 @@
-// Reads a fixture page with the built package: scripts/build-web.sh, then
+// Reads a fixture page with the built package: `tools/xtask` web, then
 // node --test web/tests/web.test.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

@@ -5,12 +5,12 @@ that contain personal or confidential data, or that you may not redistribute.
 
 ## Build and test
 
-You need Rust 1.94 or later. Tests with real models also need `curl` and
-`python3` for the download.
+You need Rust 1.94 or later. Tests with real models also need `curl` for the
+download.
 
 ```sh
 cargo test                                            # no models needed
-scripts/fetch-models.sh
+cargo run --release -- fetch-models models/local.toml models/local-v6.toml
 cargo test --release --all-features -- --include-ignored   # with real models
 ```
 
@@ -27,7 +27,7 @@ The npm package in `web/` has its own workflow. It needs the
 `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.132:
 
 ```sh
-scripts/build-web.sh
+cargo run --manifest-path tools/xtask/Cargo.toml -- web
 node --test web/tests/web.test.mjs
 ```
 
@@ -44,7 +44,8 @@ For a release, start it on the tag and attach its files to the GitHub release.
 To repeat it on your system:
 
 ```sh
-scripts/build-mcpb.py && bindings/mcp/tests/bundle.py out/*.mcpb
+cargo run --manifest-path tools/xtask/Cargo.toml -- mcpb
+cargo run --manifest-path tools/xtask/Cargo.toml -- check-mcpb out/*.mcpb
 ```
 
 The `coverage` workflow measures test coverage after a merge and sends it to
@@ -55,6 +56,10 @@ CI does not run for changes to Markdown files only. The Rust examples in
 
 ## Rules for changes
 
+- mojifolia is [pure Rust](docs/design.md#pure-rust). Write features in Rust, also
+  when they are meant for Python, and do not add a dependency that builds or links
+  C or C++. `tests/pure_rust.rs` checks this. Python is fine in `scripts/` for
+  drawing test pages and measuring.
 - Read the decisions in [docs/design.md](docs/design.md) first. In particular,
   recognized text is not corrected and failed lines are not hidden.
 - For changes to recognition or layout, give numbers from before and after. See

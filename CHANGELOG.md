@@ -7,6 +7,11 @@ version may contain breaking changes.
 
 ### Added
 
+- `mojifolia fetch-models`: downloads the models of a manifest and checks them.
+  It replaces `scripts/fetch-models.sh` and needs neither Python nor a shell. The
+  manifest key `dict_source` names a dictionary that is a file of its own.
+- A test that the library, the bindings and the browser package depend on no crate
+  that builds or links C, C++ or assembly code.
 - Receipts: `mojifolia::invoice` reads items listed without a heading row (with
   counts, discounts and the reduced-rate mark), subtotal, payment method, money
   handed over, change, item count, time and telephone number, and checks them.
@@ -28,7 +33,7 @@ version may contain breaking changes.
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
 - MCP server: `list_files`, `read_invoice`, `read_tax_invoice`, `read_trade`,
   `read_financial_statement` and `read_form`, and
-  `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
+  `orient` for turned pages. `tools/xtask` packs it with the models for Claude Desktop.
 - `financial::find_statements` finds the statements in a longer report.
 - `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
@@ -52,6 +57,8 @@ version may contain breaking changes.
 
 ### Changed
 
+- The npm package and the MCP bundles are built by a Rust program, `tools/xtask`,
+  instead of Python scripts. Their content is the same.
 - Reading is faster again: the recognizers load during detection on every page,
   long lines are read first, and the resizing of large pages, the search for
   ruled lines and some operators of the detector use all threads. On 216 real

@@ -3,13 +3,15 @@
 [![codecov](https://codecov.io/gh/kent-tokyo/mojifolia/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/mojifolia)
 
 Local OCR for printed Japanese, Simplified Chinese, Traditional Chinese and
-Korean documents, written in Rust. Recognition runs on your machine and never
-uses the network.
+Korean documents, in pure Rust. Recognition runs on your machine and never uses
+the network.
 
 [Japanese README](https://github.com/kent-tokyo/mojifolia/blob/HEAD/README.ja.md) |
 [Documentation](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/README.md) |
 [Changelog](https://github.com/kent-tokyo/mojifolia/blob/HEAD/CHANGELOG.md)
 
+- [Pure Rust](#pure-rust): no C or C++ library, no ONNX Runtime, no Tesseract, no
+  Python
 - Reads images to text, JSON with positions and reading order, or CSV tables
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Handles columns, vertical text and ruby
@@ -44,8 +46,14 @@ curl -fL -o models/local-v6.toml "$base/models/local-v6.toml"
 bash fetch-models.sh models
 ```
 
-In a clone of the repository, `scripts/fetch-models.sh` is enough. For machines
-without network access, see
+The main branch, and the next release, do this without `python3` and a shell
+script, also on Windows:
+
+```sh
+mojifolia fetch-models models/local-v6.toml
+```
+
+For machines without network access, see
 [offline install](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/models.md#offline-install).
 
 ## Command line
@@ -127,6 +135,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `inference` | `Engine` |
 | `pdf` | Searchable PDF and stored text. Implies `inference` |
 | `cli` (default) | The `mojifolia` command. Implies `pdf` |
+
+## Pure Rust
+
+The library, the command line tool and everything they depend on, with every
+feature turned on, are Rust. Inference runs on
+[RTen](https://github.com/robertknight/rten) and on mojifolia's own operators, not
+on ONNX Runtime. Images and PDFs are decoded in Rust too. No C, C++ or assembly
+file is compiled, and a test fails when a dependency would need one. As in every
+Rust program, the standard library uses the C library of the system.
+
+What is not Rust:
+
+- The models are data: PaddleOCR weights in ONNX files.
+- `fetch-models` runs the `curl` of your system. Nothing else does.
+- The C, Python and MCP interfaces are written in Rust. The C header and, in the
+  npm package, a little JavaScript are what the other side needs.
+- Scripts that draw test pages, measure accuracy and compare with other OCR
+  programs are Python. They are not part of the library.
+
+Details are in the
+[design notes](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/design.md#pure-rust).
 
 ## Other languages and tools
 

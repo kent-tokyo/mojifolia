@@ -1,20 +1,18 @@
 """Run from the repository root after installing the wheel."""
 import pathlib
-import sys
 import unittest
 
 import mojifolia
 
-sys.path.insert(0, "bindings/tests")
-from sample_pdf import pdf  # noqa: E402
+SAMPLE = pathlib.Path("bindings/tests/sample.pdf").read_bytes()
 
 
 class Bindings(unittest.TestCase):
     def test_stored_text_needs_no_models(self):
-        page = mojifolia.read_stored(pdf())["pages"][0]
+        page = mojifolia.read_stored(SAMPLE)["pages"][0]
         self.assertEqual(page["source"], "stored")
         self.assertEqual(page["text"], "1. Identification\nCAS 64-17-5")
-        sds = mojifolia.read_stored_sds(pdf())
+        sds = mojifolia.read_stored_sds(SAMPLE)
         self.assertEqual(sds["cas_numbers"][0]["number"], "64-17-5")
 
     def test_errors(self):

@@ -5,7 +5,7 @@ name: coverage
 on:
   push:
     branches: [main, claude/project-thread-4rk594]
-    paths: [".github/workflows/coverage.yml", "Cargo.toml", "Cargo.lock", "src/**", "tests/**", "models/*.toml", "scripts/fetch-models.sh", "!**.md"]
+    paths: [".github/workflows/coverage.yml", "Cargo.toml", "Cargo.lock", "src/**", "tests/**", "models/*.toml", "!**.md"]
   pull_request:
     paths: [".github/workflows/coverage.yml"]
   workflow_dispatch:
@@ -38,14 +38,16 @@ jobs:
           key: coverage-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: coverage-${{ runner.os }}-
       - uses: actions/cache@v5
+        id: models
         with:
           path: models/*_onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: models-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
       - run: rustup toolchain install stable --profile minimal -c llvm-tools && rustup default stable
       - uses: taiki-e/install-action@81b89d44df846439960c6ad4e5581e1a72ab5ba7 # v2.91.16
         with:
           tool: cargo-llvm-cov
-      - run: scripts/fetch-models.sh
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked --all-features -- fetch-models models/local.toml models/local-v6.toml
       # Includes the tests that run the real models.
       - run: cargo llvm-cov --release --all-features --lcov --output-path lcov.info -- --include-ignored
       - run: cargo llvm-cov report --release --summary-only

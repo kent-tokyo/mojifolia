@@ -2,7 +2,7 @@ name: web
 
 on:
   pull_request:
-    paths: [".github/workflows/web.yml", "Cargo.toml", "src/**", "web/**", "!web/**.md", "models/*.toml", "scripts/*.sh", "scripts/half-weights.py"]
+    paths: [".github/workflows/web.yml", "Cargo.toml", "src/**", "web/**", "!web/**.md", "models/*.toml", "tools/xtask/**"]
   workflow_dispatch:
 
 concurrency:
@@ -26,20 +26,25 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/bin/wasm-bindgen
             web/target
-          key: web-${{ runner.os }}-${{ hashFiles('web/Cargo.lock') }}
+            tools/xtask/target
+          key: web-${{ runner.os }}-${{ hashFiles('web/Cargo.lock', 'tools/xtask/Cargo.lock') }}
           restore-keys: web-${{ runner.os }}-
       - uses: actions/cache@v5
+        id: models
         with:
           path: models/*_onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: models-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
       - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy -t wasm32-unknown-unknown && rustup default stable
       - run: wasm-bindgen --version | grep -Fx 'wasm-bindgen 0.2.132' || cargo install wasm-bindgen-cli --version 0.2.132 --locked --force
-      - run: scripts/fetch-models.sh
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked -- fetch-models models/local.toml models/local-v6.toml
       - run: cargo fmt --check
         working-directory: web
+      - run: cargo fmt --check && cargo clippy --locked -- -D warnings
+        working-directory: tools/xtask
       - run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
         working-directory: web
-      - run: scripts/build-web.sh
+      - run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -- web
       - run: node --test web/tests/web.test.mjs
       - run: npm pack ./web/pkg
       # Publish this file: npm publish kent-tokyo-mojifolia-<version>.tgz --access public

@@ -10,8 +10,8 @@ on:
     paths:
       - ".github/workflows/mcpb.yml"
       - "bindings/mcp/manifest.json"
-      - "bindings/mcp/tests/bundle.py"
-      - "scripts/build-mcpb.py"
+      - "tools/xtask/src/main.rs"
+      - "tools/xtask/src/mcpb.rs"
 
 concurrency:
   group: mcpb-${{ github.ref }}
@@ -34,22 +34,24 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # Windows would otherwise change the line ends of the shell script.
+      # Windows would otherwise change the line ends of the files in the bundle.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - uses: actions/cache@v5
+        id: models
         with:
           path: models/*_onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: models-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: scripts/fetch-models.sh
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked -- fetch-models models/local.toml models/local-v6.toml
       - if: runner.os == 'Linux'
         timeout-minutes: 2
         run: npx --yes @anthropic-ai/mcpb@2.1.2 validate bindings/mcp/manifest.json
-      - run: python3 scripts/build-mcpb.py out
-      - run: python3 bindings/mcp/tests/bundle.py out/*.mcpb
+      - run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -- mcpb out
+      - run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -- check-mcpb out/*.mcpb
       - uses: actions/upload-artifact@v5
         with:
           name: mcpb-${{ runner.os }}

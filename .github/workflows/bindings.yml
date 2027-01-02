@@ -56,11 +56,13 @@ jobs:
           key: bindings-${{ runner.os }}-${{ hashFiles('bindings/Cargo.lock') }}
           restore-keys: bindings-${{ runner.os }}-
       - uses: actions/cache@v5
+        id: models
         with:
           path: models/*_onnx
-          key: models-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: models-${{ hashFiles('models/local.toml', 'models/local-v6.toml') }}
       - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
-      - run: scripts/fetch-models.sh
+      - if: steps.models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked -- fetch-models models/local.toml models/local-v6.toml
       - run: cargo fmt --all --check
         working-directory: bindings
       - run: cargo clippy --locked --release --all-targets -- -D warnings

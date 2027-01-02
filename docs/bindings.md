@@ -11,7 +11,7 @@ way: an image or a PDF goes in, one result per page comes out.
 
 The interfaces are built from a clone of the repository. None of them is
 published to a package registry. Get the models first with
-`scripts/fetch-models.sh`.
+`cargo run --release -- fetch-models models/local-v6.toml`.
 
 ## Rust
 

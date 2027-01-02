@@ -92,12 +92,13 @@ guarantee.
 
 ## Build a bundle
 
-You need Rust 1.94 or later, Python 3.11 or later, and `curl`. On a Mac,
+You need Rust 1.94 or later and `curl`. On a Mac,
 first run `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 
 ```sh
-scripts/fetch-models.sh
-scripts/build-mcpb.py     # out/mojifolia-mcp-<system>.mcpb, for this system
+cargo run --release -- fetch-models models/local-v6.toml
+# out/mojifolia-mcp-<system>.mcpb, for this system
+cargo run --manifest-path tools/xtask/Cargo.toml -- mcpb
 ```
 
 To build only the server:

@@ -103,7 +103,55 @@ pub(crate) fn decode<'a>(
         }
         previous = class;
     }
+    look_alikes(&mut out, |step, label| {
+        let class = dictionary.iter().position(|d| d == label)? + 1;
+        Some((
+            dictionary[class - 1].as_str(),
+            probs[step * classes + class],
+        ))
+    });
     Ok(out)
+}
+
+/// Smallest probability at which a sign replaces one that looks the same.
+const LOOK_ALIKE: f32 = 0.003;
+
+/// Some signs differ from others by their place only. Where just one of them
+/// can stand, take it if the model considered it: the litre of "mg/l", read as
+/// "I" or "1", and the "<" before a number, read as "く". `considered` gives a
+/// label and its probability at a time step.
+fn look_alikes<'a>(
+    labels: &mut [Label<'a>],
+    considered: impl Fn(usize, &str) -> Option<(&'a str, f32)>,
+) {
+    let alphanumeric = |x: &str| x.chars().all(|c| c.is_ascii_alphanumeric());
+    for i in 0..labels.len() {
+        let (before, rest) = labels.split_at_mut(i);
+        let Some((label, after)) = rest.split_first_mut() else {
+            return;
+        };
+        let last = |n: usize| before.iter().rev().nth(n).map(|l| l.text);
+        let meant = match label.text {
+            "I" | "1" | "|" => {
+                let per_gram = last(0) == Some("/") && last(1) == Some("g");
+                let ends = after.first().is_none_or(|l| !alphanumeric(l.text));
+                (per_gram && ends).then_some("l")
+            }
+            "く" | "〈" => {
+                let next = after.iter().map(|l| l.text).find(|&x| x != " ");
+                let number = next.is_some_and(|x| x.chars().all(|c| c.is_ascii_digit()));
+                // A word such as "続く" may come before a number.
+                let starts = last(0).is_none_or(|x| x.chars().all(|c| !c.is_alphanumeric()));
+                (number && starts).then_some("<")
+            }
+            _ => None,
+        };
+        if let Some((text, p)) = meant.and_then(|sign| considered(label.step, sign)) {
+            if p > LOOK_ALIKE {
+                label.text = text;
+            }
+        }
+    }
 }
 
 /// The first class with the highest probability.
@@ -333,5 +381,31 @@ mod tests {
         let labels = decode(&probs, 5, &dict, false, None, Forms::Japanese).unwrap();
         assert_eq!(labels[0].text, "²");
         assert_eq!((labels[1].text, labels[1].old), ("税", Some("稅")));
+    }
+
+    #[test]
+    fn a_sign_is_taken_over_its_look_alike_only_in_its_place() {
+        let dict = ["g", "/", "I", "l", "く", "<", "1", "続"]
+            .map(String::from)
+            .to_vec();
+        let read = |classes: &[usize], sign: f32| {
+            let mut probs = one_hot(classes, 9);
+            for (row, &class) in probs.chunks_mut(9).zip(classes) {
+                match class {
+                    3 | 7 => row[4] = sign,
+                    5 => row[6] = sign,
+                    _ => {}
+                }
+            }
+            let labels = decode(&probs, 9, &dict, false, None, false).unwrap();
+            labels.iter().map(|l| l.text).collect::<String>()
+        };
+        assert_eq!(read(&[1, 2, 3], 0.01), "g/l");
+        assert_eq!(read(&[1, 2, 7], 0.01), "g/l");
+        assert_eq!(read(&[1, 2, 3], 0.001), "g/I");
+        assert_eq!(read(&[1, 2, 7, 0, 7], 0.01), "g/11");
+        assert_eq!(read(&[2, 3], 0.01), "/I");
+        assert_eq!(read(&[5, 7], 0.01), "<1");
+        assert_eq!(read(&[8, 5, 7], 0.01), "続く1");
     }
 }

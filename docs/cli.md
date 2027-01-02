@@ -82,7 +82,7 @@ mojifolia pdf-text document.pdf
   reading order. Line breaks depend on how the PDF was made: a PDF written by
   `mojifolia pdf` comes out as one line per page.
 - A warning on stderr names pages with no text, and pages whose characters
-  cannot be mapped reliably. Use `recognize` or `pdf` on those.
+  cannot be mapped reliably. Use `recognize` on an image of those.
 
 ## `mojifolia read`
 

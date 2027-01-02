@@ -41,8 +41,9 @@ Japanese print from the 1870s to the 1940s (21 tuning pages, old character forms
 counted as equal to the new ones): CER 41.0% with v5, 24.5% with v6. These pages
 were used for tuning, so expect worse results elsewhere.
 
-`pdf-text` on 199 pages of Japanese safety data sheets returned 99.1% of the
-characters, with a warning on 5 pages.
+`pdf-text` on 199 pages of Japanese safety data sheets returned the same
+characters as `pdftotext` (over 99.9%, order not compared), with no warning.
+Version 0.2.0 returned 99.1%, with a warning on 5 pages.
 
 ## Synthetic pages
 

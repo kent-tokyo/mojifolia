@@ -5,7 +5,7 @@ use rten_imageproc::{find_contours, min_area_rect, simplify_polygon, RetrievalMo
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
 
-use super::{load_wide, run, RgbImage};
+use super::{load_wide, run, stacked, RgbImage};
 use crate::models::{DetectionSpec, Files};
 use crate::{Error, Point, Quad, Transform};
 
@@ -69,10 +69,12 @@ impl Detector {
             height as f64 / image.height as f64,
         );
         let back = inverse(resize)?;
-        let (quads, scores): (Vec<_>, Vec<_>) = found
+        let found = found
             .into_iter()
             .map(|(q, score)| (back.apply_quad(q), score))
-            .unzip();
+            .collect();
+        let (quads, scores): (Vec<_>, Vec<_>) =
+            stacked::split_stacked(image, found).into_iter().unzip();
         if quads.len() > max_boxes {
             return Err(Error::LimitExceeded {
                 what: "detected line count",
@@ -159,7 +161,11 @@ impl Detector {
             _ => Some(self.run_band(image, width, height, 0, height)?),
         };
         let back = inverse(self.resize(image, None))?;
-        Ok(found.map(|f| f.into_iter().map(|q| back.apply_quad(q.0)).collect()))
+        Ok(found.map(|f| {
+            let quads = f.into_iter().map(|q| (back.apply_quad(q.0), q.1)).collect();
+            let split = stacked::split_stacked(image, quads);
+            split.into_iter().map(|q| q.0).collect()
+        }))
     }
 
     /// Boxes of the rows `top..bottom` of the page resized to `width` x

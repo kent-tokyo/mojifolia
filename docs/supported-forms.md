@@ -15,7 +15,7 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 | [Japanese export declaration](#trade-documents) C-5010 (輸出申告書) | `read --trade` | One official example | Not yet |
 | [Japanese import declaration](#trade-documents) C-5020 (輸入(納税)申告書) | `read --trade` | Sample documents, one official example | Not yet |
 | [Japanese financial statements](#financial-statements) (財務諸表), experimental | Rust library, MCP server | 16 real annual reports, sample pages | Not yet |
-| [Safety data sheet](#safety-data-sheets) (SDS) | `read --sds` | 41 real sheets | 0.2.0 |
+| [Safety data sheet](#safety-data-sheets) (SDS) | `read --sds` | 101 real sheets | 0.2.0 |
 | [Your own form](#other-forms) | `read --form` | - | Not yet |
 
 "Not yet" means that it is on the default branch only. "Sample documents" are
@@ -99,10 +99,12 @@ Details: [financial.md](financial.md)
 - **Read:** the 16 numbered sections and the CAS numbers, in Japanese, Chinese,
   Korean or English.
 - **Checked:** the check digit of each CAS number, and which sections are missing.
-- **Measured:** 35 of 41 published sheets with stored text split into all 16
-  sections. The rules were written while looking at these sheets.
+- **Measured:** 90 of 101 published sheets with stored text split into all 16
+  sections. The rules were written while looking at 90 of the sheets; the other
+  11 all split. Of the sheets that did not, two store text that cannot be read
+  and three are not written in the 16 sections.
 - **Not done:** splitting the text inside a section into values. Two-column
-  layouts and sheets without numbered headings split badly.
+  layouts split badly.
 
 Details: [bindings.md](bindings.md#safety-data-sheets)
 

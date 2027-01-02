@@ -166,7 +166,7 @@ impl RgbImage<'_> {
         if width * height >= LARGE_CROP {
             // A page: one task for each row of each channel.
             if let Some(data) = out.data_mut() {
-                rten::thread_pool().run(|| {
+                super::pool().run(|| {
                     data.par_chunks_mut(padded_width)
                         .enumerate()
                         .for_each(|(i, line)| {

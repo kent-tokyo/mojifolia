@@ -119,7 +119,29 @@ def era(d):
 <table class=r><tr><td>総合計</td><td class=n>¥{y(d['total'])}</td></tr></table>"""
 
 
-SETS = {"dev": [(standard, False), (receipt, True), (rate_column, False), (boxed, False)],
+def billing(d):
+    rows = [(i["name"] + mark(i), f"{i['quantity']}個", y(i["unit_price"]), y(i["amount"])) for i in d["items"]]
+    tax = "".join(f"<p>{r}%対象額 {y(b)}円　消費税額 {y(t)}円</p>" for r, (b, t) in d["taxes"].items())
+    return f"""<h1>ご利用明細 兼 請求書</h1><p>{d['recipient']} 御中</p><div style='text-align:right'>
+<p>{d['issuer']}</p><p>事業者登録番号 {d['registration']}</p><p>書類番号 {d['number']}</p><p>作成日 {jdate(d['date'])}</p></div>
+<p>今回ご請求額　<b>{y(d['total'])}円</b></p>
+{table(['ご利用内容', '数', '単価', 'ご利用金額'], rows)}{tax}<p>※印は軽減税率(8%・1%)の対象</p>
+<p>お振込先 架空銀行(0000) 本店営業部 普通 1234567 口座名義 カクウシヨウジ(カ</p>"""
+
+
+def statement(d):
+    rows = [(f"{n}", i["name"] + mark(i), y(i["quantity"]), y(i["unit_price"]), y(i["amount"]))
+            for n, i in enumerate(d["items"], 1)]
+    tax = [(f"{r}%", y(b), y(t), y(b if d["included"] else b + t)) for r, (b, t) in d["taxes"].items()]
+    return f"""<div class=two><div><p>{d['recipient']}　御中</p><p>下記のとおりご請求申し上げます。</p></div>
+<div><h1>請求書</h1><p>NO　{d['number']}</p><p>{d['date'][0]}.{d['date'][1]}.{d['date'][2]}</p><p>{d['issuer']}</p>
+<p>インボイス登録番号：{d['registration']}</p></div></div>
+<table class=r><tr><th>税込請求金額</th><td class=n>{y(d['total'])}円</td></tr></table>
+{table(['No', '品番・品名', '数量', '単価(税抜)', '金額(税抜)'], rows)}
+{table(['税率区分', '税抜金額', '消費税額', '税込金額'], tax)}"""
+
+
+SETS = {"check": [(billing, False), (statement, False)], "dev": [(standard, False), (receipt, True), (rate_column, False), (boxed, False)],
         "test": [(delivery, False), (era, False)]}
 CSS = """<meta charset=utf-8><style>body{font-family:IPAGothic;font-size:15px;margin:30px}
 table{border-collapse:collapse;margin:8px 0}td,th{padding:4px 14px}.r td,.r th{border:1px solid #000}
@@ -133,7 +155,7 @@ def main():
     p.add_argument("--count", type=int, default=5)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    rng = random.Random(1 if args.set == "dev" else 2)
+    rng = random.Random({"dev": 1, "test": 2, "check": 3}[args.set])
     flags = ["--headless", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer"]
     for layout, included in SETS[args.set]:
         for n in range(args.count):

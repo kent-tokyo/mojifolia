@@ -2,7 +2,7 @@ name: web
 
 on:
   pull_request:
-    paths: [".github/workflows/web.yml", "Cargo.toml", "src/**", "web/**", "!web/**.md", "models/*.toml", "tools/xtask/**"]
+    paths: [".github/workflows/web.yml", "Cargo.toml", "crates/mojifolia-core/**", "crates/mojifolia-forms/**", "src/lib.rs", "web/**", "!web/**.md", "models/*.toml", "tools/xtask/**"]
   workflow_dispatch:
 
 concurrency:

@@ -67,6 +67,7 @@ tolerance = 0
 id = "items"
 minimum_columns = 2          # headings needed to find the table
 end = ["小計", "合計"]       # a row starting with one of these ends it
+continue_with = "amount"     # go on to a page without a heading row
 
 [[tables.columns]]
 id = "name"
@@ -79,7 +80,7 @@ type = "amount"
 ```
 
 A template may also split numbered sections (`[sections]`), as
-[the one for safety data sheets](../src/sds.toml) does. An item
+[the one for safety data sheets](../crates/mojifolia-core/src/sds.toml) does. An item
 can list whole `titles` that are a heading without a number, and the numbers
 that it is `also_numbered` with.
 
@@ -134,7 +135,7 @@ another reading of one line would make it pass, a `suggestion`.
 ## Trade documents
 
 `--trade` picks one of four built-in templates
-([`src/trade/`](../src/trade)): commercial invoices, packing lists, export
+([`crates/mojifolia-core/src/trade/`](../crates/mojifolia-core/src/trade)): commercial invoices, packing lists, export
 declarations (customs form C-5010) and import declarations (C-5020). It prints
 the template, fields, item table and checks, or `null`.
 
@@ -145,7 +146,7 @@ mojifolia read invoice.pdf --trade
 ## Tax invoices of other countries
 
 `--tax-invoice` picks one of six built-in templates
-([`src/tax_invoice/`](../src/tax_invoice)) and prints the template, fields, item
+([`crates/mojifolia-core/src/tax_invoice/`](../crates/mojifolia-core/src/tax_invoice)) and prints the template, fields, item
 table and checks, or `null`. In Rust it is `mojifolia::tax_invoice::read`.
 Japanese invoices have their own command, [`--invoice`](#qualified-invoices).
 
@@ -217,7 +218,25 @@ customs examples of the two declarations, not on real ones.
 `--invoice` gives the kind (`jp_qualified_invoice`, or
 `jp_simplified_invoice` when no recipient is named), number, dates, issuer and
 registration number, recipient, items, the amount and tax of each rate, total,
-bank account lines and `validation`:
+bank account lines, their parts (`accounts`: bank, branch, kind, number,
+holder) and `validation`:
+
+`mojifolia::invoice::check_account` compares the accounts with ones you have on
+file for the issuer (by registration number or name) and gives `matched`,
+`changed`, `unknown_issuer` or `not_found`. Nothing is sent anywhere. A change is
+a reason to ask the issuer through a contact you already had; a match does not
+show that an invoice is genuine.
+
+An invoice whose total cannot be read as yen but has amounts in dollars, euros
+or pounds gets `currency`, its figures become `money` values with decimals,
+and `tax_in_yen` of each rate is read. With an exchange rate on the page (TTM,
+レート, `1USD=…`) the rule `tax_in_yen_10` checks it within one yen. Check
+differences of such an invoice are in hundredths.
+
+To look up a registration number, `lookup_url` builds the address of the
+National Tax Agency's Web-API for a day and `registration_on` reads the
+response. Neither sends anything: you need your own application ID and fetch
+the address yourself.
 
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
@@ -235,12 +254,25 @@ Receipts have no heading row: their items come from `[[item_lines]]`
 | `change` | Money handed over is the total plus the change |
 | `item_count` | The counts add up to the stated number (does not affect `arithmetic`) |
 
+`arithmetic` is `passed` only when the total agrees with other figures (the
+`total` or `change` rule) and no sum failed. `review` lists what to compare with
+the original: `total_not_confirmed`, `tax_10_not_checked`,
+`conflicting_amounts_10` (two figures are stated for a rate) and failed rules
+such as `items_sum_failed`.
+Dollars beside yen totals are not read and give `foreign_currency`. An empty list does not mean that every character was
+read right.
+
+Returns and discounts stated per rate beside the sales, as on a payment notice,
+are in `returns` and are taken off the total. A document titled 返還請求書 is a
+`jp_return_invoice`. Items go on to a following page without a repeated heading
+row, and sums carried over (繰越) are not items.
+
 Rates are 10% and 8%, and 1% for food and drink from 2027-04-01 to 2029-03-31.
 `missing_qualified` and `missing_simplified` list required entries that were
 not found.
 
 **Limits.** This is not a ruling on whether an invoice qualifies for tax
-purposes. Registration numbers are not looked up (`registration` is always
+purposes. `read` does not look up registration numbers (`registration` is
 `not_checked`); a warning asks to compare a number whose digits are not a
 corporate number, which is also normal for sole proprietors. It has been measured only
 on sample invoices and receipts

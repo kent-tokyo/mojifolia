@@ -433,12 +433,37 @@ dependencies = [
 name = "mojifolia"
 version = "0.3.0"
 dependencies = [
- "encoding_rs",
  "image",
- "lexopt",
  "lopdf",
+ "mojifolia-cli",
+ "mojifolia-core",
+ "mojifolia-desktop",
  "mojifolia-forms",
  "mojifolia-invoice",
+ "serde_json",
+]
+
+[[package]]
+name = "mojifolia-cli"
+version = "0.3.0"
+dependencies = [
+ "lexopt",
+ "mojifolia-core",
+ "mojifolia-forms",
+ "mojifolia-invoice",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "mojifolia-core"
+version = "0.3.0"
+dependencies = [
+ "encoding_rs",
+ "image",
+ "lopdf",
+ "mojifolia-forms",
  "rayon",
  "rten",
  "rten-imageproc",
@@ -459,7 +484,7 @@ dependencies = [
  "block2",
  "image",
  "libc",
- "mojifolia",
+ "mojifolia-core",
  "objc2",
  "objc2-application-services",
  "objc2-core-foundation",

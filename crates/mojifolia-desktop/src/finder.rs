@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use mojifolia::Quad;
+use mojifolia_core::Quad;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{Element, Error, Frame, Hit, Kind, Rect, SearchResult, Source, Status};
@@ -28,6 +28,16 @@ pub trait Backend: Send {
         deadline: Instant,
         visit: &mut dyn FnMut(Element) -> bool,
     ) -> Result<bool, Error>;
+    /// [`Self::elements`] for the texts that are `wanted` alone, so that a
+    /// backend need not look up where the others are.
+    fn matching(
+        &mut self,
+        deadline: Instant,
+        wanted: &dyn Fn(&str) -> bool,
+        visit: &mut dyn FnMut(Element) -> bool,
+    ) -> Result<bool, Error> {
+        self.elements(deadline, &mut |e| !wanted(&e.text) || visit(e))
+    }
     /// A picture of the contents of the window.
     fn capture(&mut self) -> Result<Frame, Error>;
     /// Where password fields are, to be painted over before the picture is read.
@@ -327,7 +337,8 @@ impl TextFinder {
                 deadline.min(start + search.ax_budget)
             };
             let (id, started, generation) = (window.id, self.started, self.generation);
-            let listed = self.backend.elements(limit, &mut |element| {
+            let wanted = |text: &str| queries.iter().any(|q| matches(q, text, search));
+            let listed = self.backend.matching(limit, &wanted, &mut |element| {
                 let Some(rect) = element.rect.intersect(&area) else {
                     return true; // scrolled out or outside the region
                 };

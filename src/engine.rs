@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use rayon::prelude::*;
 
-use crate::backend::{incomplete, merge, Detector, Forms, Orienter, Reading, Recognizer, RgbImage};
+use crate::backend::{
+    incomplete, merge, pool, Detector, Forms, Orienter, Reading, Recognizer, RgbImage,
+};
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
 use crate::models::{Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
@@ -197,7 +199,7 @@ pub(crate) fn turn_pixels(
 /// Rules are looked for among pixels clearly darker than paper.
 fn dark_rules(image: RgbImage) -> Rules {
     let (width, height) = (image.width, image.height);
-    rten::thread_pool().run(|| {
+    pool().run(|| {
         let dark: Vec<bool> = image
             .data
             .par_chunks(3)
@@ -517,14 +519,14 @@ impl Engine {
             self.detector
                 .detect(image, options.limits.max_lines, max_side)
         };
-        let detection = rten::thread_pool().run(|| rayon::join(detect, load)).0?;
+        let detection = pool().run(|| rayon::join(detect, load)).0?;
         timings.detection = since(start);
         let start = clock();
 
         // The search for ruled lines runs beside the readers, which rarely keep
         // every thread busy to the end.
         let quads = detection.quads;
-        let (outputs, rules) = rten::thread_pool().run(|| {
+        let (outputs, rules) = pool().run(|| {
             rayon::join(
                 || self.read_all(image, quads, options),
                 || dark_rules(image),
@@ -836,7 +838,7 @@ impl Engine {
         let mut order: Vec<usize> = (0..quads.len()).collect();
         order.sort_by(|&a, &b| length(&quads[b]).total_cmp(&length(&quads[a])));
         let next = AtomicUsize::new(0);
-        let mut outputs: Vec<_> = rten::thread_pool().run(|| {
+        let mut outputs: Vec<_> = pool().run(|| {
             (0..order.len())
                 .into_par_iter()
                 .with_max_len(1)

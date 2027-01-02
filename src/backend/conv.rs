@@ -208,7 +208,7 @@ impl Conv {
         if output.is_empty() {
             return Some(out);
         }
-        rten::thread_pool().run(|| {
+        super::pool().run(|| {
             if self.depthwise {
                 self.depthwise(data, [height, width], plane, output, [out_h, out_w]);
             } else {

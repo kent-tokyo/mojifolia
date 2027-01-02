@@ -23,7 +23,7 @@ pub(crate) enum Wide {
 impl Wide {
     /// `None` if the inputs have a shape that this code does not handle.
     pub fn run(self, inputs: &[NdTensorView<f32, 4>]) -> Option<NdTensor<f32, 4>> {
-        rten::thread_pool().run(|| match (self, inputs) {
+        super::pool().run(|| match (self, inputs) {
             (Wide::Add, [a, b]) => each(*a, *b, |x, y| x + y),
             (Wide::Mul, [a, b]) => each(*a, *b, |x, y| x * y),
             (Wide::Concat, _) => concat(inputs),

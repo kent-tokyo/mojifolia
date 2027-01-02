@@ -120,7 +120,7 @@ mojifolia fetch-models models/local-v6.toml
 Files go where the manifest expects them, next to it, and their SHA-256 is
 checked. Files that are already there are not downloaded again. One with other
 content is an error and is not replaced. If the manifest does not exist and is
-named `local-v6.toml`, `local.toml`, `local-v6-accurate.toml`,
+named `local-v6.toml`, `local.toml`, `local-v6-accurate.toml`, `local-v6-auto.toml`,
 `local-detect.toml` or `local-handwriting.toml`, it is written first. The command needs `curl`, which Windows, macOS and most Linux systems have.
 
 ## Exit codes

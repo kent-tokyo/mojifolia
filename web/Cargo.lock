@@ -281,6 +281,8 @@ dependencies = [
  "rayon",
  "rten",
  "rten-imageproc",
+ "rten-onnx",
+ "rten-simd",
  "rten-tensor",
  "serde",
  "serde_json",

@@ -4,11 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
 use rten::{Value, ValueOrView};
 use rten_onnx::onnx::{
     AttributeProto, DataType, GraphProto, ModelProto, NodeProto, TensorProto, ValueInfoProto,
 };
-use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView, Tensor};
 
 use super::conv::Conv;
@@ -203,9 +203,7 @@ fn take(
         None | Some("NOTSET") => ints(node, "pads", &[0, 0, 0, 0])?.try_into().ok()?,
         Some("VALID") => [0; 4],
         // With a stride of one the padding does not depend on the input size.
-        Some("SAME_UPPER") if stride == [1, 1] => {
-            [(kh - 1) / 2, (kw - 1) / 2, kh / 2, kw / 2]
-        }
+        Some("SAME_UPPER") if stride == [1, 1] => [(kh - 1) / 2, (kw - 1) / 2, kh / 2, kw / 2],
         _ => return None,
     };
 
@@ -291,7 +289,7 @@ fn piece(
     nodes: &[&NodeProto],
     inputs: &[&str],
     outputs: &[&str],
-) -> Option<rten::Model> {
+) -> Option<Vec<u8>> {
     let info = |name: &&str| {
         graph
             .input
@@ -327,7 +325,7 @@ fn piece(
         }),
         ..ModelProto::default()
     };
-    load_model(part.write_buf().ok()?).ok()
+    part.write_buf().ok()
 }
 
 /// `None` if there is no convolution to take over, or if the graph is not of
@@ -431,27 +429,43 @@ fn split(model: ModelProto) -> Option<Net> {
         .map(|(read, _)| read.iter().map(|&n| n.to_owned()).collect())
         .collect();
     drop(names);
-    let mut steps = Vec::new();
+    // Serialize the pieces one by one, as the parsed model cannot be shared
+    // between threads, then load them at once: that is most of the cost.
+    enum Built {
+        Graph(Vec<u8>),
+        Conv(Conv),
+    }
+    let mut built = Vec::with_capacity(parts.len());
     for (((part, (inputs, outputs, kept)), done), read) in
         parts.into_iter().zip(wiring).zip(done).zip(reads)
     {
         let op = match part {
-            Part::Conv(conv, ..) => Op::Conv(conv),
+            Part::Conv(conv, ..) => Built::Conv(conv),
             Part::Graph(nodes) => {
                 let read: Vec<&str> = read.iter().map(String::as_str).collect();
                 let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
-                Op::Graph(Box::new(piece(
-                    &model, graph, &constants, &nodes, &read, &kept,
-                )?))
+                Built::Graph(piece(&model, graph, &constants, &nodes, &read, &kept)?)
             }
         };
-        steps.push(Step {
-            inputs,
-            outputs,
-            op,
-            done,
-        });
+        built.push((op, inputs, outputs, done));
     }
+    let steps = rten::thread_pool().run(|| {
+        built
+            .into_par_iter()
+            .map(|(op, inputs, outputs, done)| {
+                let op = match op {
+                    Built::Conv(conv) => Op::Conv(conv),
+                    Built::Graph(bytes) => Op::Graph(Box::new(load_model(bytes).ok()?)),
+                };
+                Some(Step {
+                    inputs,
+                    outputs,
+                    op,
+                    done,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+    })?;
     Some(Net {
         steps,
         slots: count,

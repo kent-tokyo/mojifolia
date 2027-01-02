@@ -16,6 +16,8 @@ const TILE: usize = 32;
 const LANES: usize = 4;
 /// Fewest rows that are worth handing to another thread.
 const MIN_BAND: usize = 8;
+/// Fewest multiplications that are worth splitting between threads.
+const SPLIT_WORK: usize = 200_000;
 
 /// A 2D convolution with constant weights and no dilation.
 pub(crate) struct Conv {
@@ -193,7 +195,10 @@ impl Conv {
         let plane = Plane {
             rows: (height + top + bottom).max((out_h - 1) * sy + kh),
             // Room for a whole tile past the last column.
-            phase: (left + width + right).div_ceil(sx).max(tiled + kw.div_ceil(sx)) + 1,
+            phase: (left + width + right)
+                .div_ceil(sx)
+                .max(tiled + kw.div_ceil(sx))
+                + 1,
             stride_x: sx,
         };
         let input = input.to_contiguous();
@@ -224,15 +229,20 @@ impl Conv {
         let [kh, kw] = self.kernel;
         let [sy, sx] = self.stride;
         let offsets: Vec<usize> = (0..kh)
-            .flat_map(|y| {
-                (0..kw).map(move |x| y * plane.row_len() + x % sx * plane.phase + x / sx)
-            })
+            .flat_map(|y| (0..kw).map(move |x| y * plane.row_len() + x % sx * plane.phase + x / sx))
             .collect();
         let tiled = out_w.next_multiple_of(TILE);
+        // Handing a small line to other threads costs more than it saves.
+        let together = if output.len() * kh * kw < SPLIT_WORK {
+            self.out_channels
+        } else {
+            1
+        };
         output
             .par_chunks_mut(out_h * out_w)
             .zip(input.par_chunks(height * width))
             .zip(self.weights.par_chunks(kh * kw).zip(&self.bias))
+            .with_min_len(together)
             .for_each_init(
                 || (vec![0.0; plane.len()], vec![0.0; tiled]),
                 |(padded, row), ((out, channel), (weights, &bias))| {
@@ -312,17 +322,19 @@ impl Conv {
                                 block[start..start + len].copy_from_slice(&input[at..at + len]);
                             }
                         }
-                        let mut sums = tile.chunks_exact_mut(TILE);
+                        let mut sums = tile.as_chunks_mut::<TILE>().0.iter_mut();
                         Rows {
                             input: block,
                             offsets: &offsets,
                             weights,
                             bias,
-                            out: std::array::from_fn(|_| sums.next().expect("LANES tiles")),
+                            out: std::array::from_fn(|_| {
+                                sums.next().expect("LANES tiles").as_mut_slice()
+                            }),
                         }
                         .dispatch();
                         let used = TILE.min(out_w - x);
-                        for (out, sum) in outs.iter_mut().zip(tile.chunks_exact(TILE)) {
+                        for (out, sum) in outs.iter_mut().zip(tile.as_chunks::<TILE>().0) {
                             out[row * out_w + x..][..used].copy_from_slice(&sum[..used]);
                         }
                     }

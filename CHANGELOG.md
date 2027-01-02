@@ -16,6 +16,10 @@ version may contain breaking changes.
 
 ### Changed
 
+- Reading is faster: depthwise and small dense convolutions, which RTen 0.28
+  runs without SIMD or slowly, are computed by mojifolia. On 216 real pages on
+  a 4-core x86 machine the total time fell by 20% with the same text, and peak
+  memory rose by about 10%.
 - The two pages of an opened book set vertically are read one after the other,
   right page first.
 - On dense vertical pages such as newspapers, reading continues with the

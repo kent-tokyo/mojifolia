@@ -13,6 +13,19 @@ version may contain breaking changes.
 - Financial statements: statements of changes in equity
   (`Kind::ChangesInEquity`) and IFRS account names and rules
   (`Statement::ifrs`), which are less reliable than Japanese GAAP.
+- Invoices: returns and discounts stated per rate are read into `returns` and
+  taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
+  list of what to compare with the original.
+- Invoices: `accounts` with the parts of the bank account lines, and
+  `check_account` to compare them with the accounts on file.
+- Form templates: `continue_with` lets a table go on to a page without a
+  heading row. Invoice items now do.
+
+### Changed
+
+- Invoices: `arithmetic` is `passed` only when the total was compared with other
+  figures. The amount to pay of a payment notice (支払金額合計 and the like) is
+  preferred over the sum before returns.
 
 ### Fixed
 

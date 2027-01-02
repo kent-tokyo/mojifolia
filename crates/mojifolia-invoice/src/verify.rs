@@ -13,6 +13,7 @@ pub(crate) fn empty() -> Validation {
         missing_qualified: Vec::new(),
         missing_simplified: Vec::new(),
         checks: Vec::new(),
+        review: Vec::new(),
         warnings: Vec::new(),
     }
 }
@@ -203,13 +204,45 @@ fn item_sums(invoice: &Invoice) -> Vec<Check> {
 fn total_check(invoice: &Invoice) -> Option<Check> {
     invoice.total.as_ref()?;
     let mut parts = Vec::new();
-    for line in &invoice.tax_summary {
-        parts.push(term(format!("amount_{}", line.rate), line.amount.as_ref()));
+    let back = invoice.returns.iter().map(|l| ("return_", l));
+    let sales = invoice.tax_summary.iter().map(|l| ("", l));
+    for (prefix, line) in sales.chain(back) {
+        parts.push(term(
+            format!("{prefix}amount_{}", line.rate),
+            line.amount.as_ref(),
+        ));
         if line.tax_included != Some(true) && line.rate != 0 {
             // Without knowing whether the tax is included, nothing can be said.
             let tax = line.tax_included.map(|_| ()).and(line.tax.as_ref());
-            parts.push(term(format!("tax_{}", line.rate), tax));
+            parts.push(term(format!("{prefix}tax_{}", line.rate), tax));
         }
+    }
+    // A single rate may state only its tax, beside a subtotal.
+    if let [line] = invoice.tax_summary.as_slice() {
+        if line.amount.is_none() && invoice.returns.is_empty() {
+            let subtotal = invoice.subtotal.as_ref().and_then(Value::amount)?;
+            let tax = line.tax.as_ref().and_then(Value::amount)?;
+            let total = invoice.total.as_ref().and_then(Value::amount)?;
+            let (low, high) = tax_range(subtotal, line.rate, false);
+            return ((low..=high).contains(&tax) && subtotal.checked_add(tax) == Some(total)).then(
+                || {
+                    let mut check = Check::new("total", Status::Passed);
+                    check.difference = Some(0);
+                    check.fields = ["total", "subtotal", "tax"].map(String::from).to_vec();
+                    check
+                },
+            );
+        }
+    }
+    // Nothing to add to a subtotal that is the total.
+    if parts.is_empty() && invoice.subtotal.is_some() {
+        let total = invoice.total.as_ref().and_then(Value::amount);
+        let same = total == invoice.subtotal.as_ref().and_then(Value::amount);
+        return same.then(|| {
+            let mut check = Check::new("total", Status::Passed);
+            check.fields = ["total", "subtotal"].map(String::from).to_vec();
+            check
+        });
     }
     (!parts.is_empty()).then(|| {
         let total = term("total".into(), invoice.total.as_ref());
@@ -267,17 +300,34 @@ fn receipt_checks(invoice: &Invoice) -> Vec<Check> {
     checks
 }
 
+/// Whether the figure to be paid agrees with other figures. Other sums that
+/// pass say nothing about a total that was not compared.
+fn total_confirmed(checks: &[Check]) -> bool {
+    checks
+        .iter()
+        .any(|c| matches!(c.rule.as_str(), "total" | "change") && c.status == Status::Passed)
+}
+
 pub(crate) fn verify(invoice: &mut Invoice) {
     let mut checks: Vec<Check> = invoice.tax_summary.iter_mut().map(tax_check).collect();
+    checks.extend(invoice.returns.iter_mut().map(|line| {
+        let mut check = tax_check(line);
+        check.rule = format!("return_{}", check.rule);
+        for field in &mut check.fields {
+            *field = format!("return_{field}");
+        }
+        check
+    }));
     // One invoice states all its totals the same way.
     let style: Vec<bool> = invoice
         .tax_summary
         .iter()
+        .chain(&invoice.returns)
         .filter_map(|l| l.tax_included)
         .collect();
     if let Some(&first) = style.first() {
         if style.iter().all(|&s| s == first) {
-            for line in &mut invoice.tax_summary {
+            for line in invoice.tax_summary.iter_mut().chain(&mut invoice.returns) {
                 line.tax_included.get_or_insert(first);
             }
         }
@@ -342,7 +392,7 @@ pub(crate) fn verify(invoice: &mut Invoice) {
         .collect();
     let arithmetic = if arithmetic_rules.iter().any(|c| c.status == Status::Failed) {
         Status::Failed
-    } else if arithmetic_rules.iter().any(|c| c.status == Status::Passed) {
+    } else if total_confirmed(&checks) {
         Status::Passed
     } else {
         Status::Unknown
@@ -392,7 +442,29 @@ pub(crate) fn verify(invoice: &mut Invoice) {
     if invoice.document_type == Kind::Simplified {
         warnings.push("only some businesses may issue simplified invoices".into());
     }
+    let mut review = std::mem::take(&mut invoice.validation.review);
+    if !total_confirmed(&checks) {
+        review.push("total_not_confirmed".into());
+    }
+    let sales = invoice.tax_summary.iter().map(|l| ("", l));
+    let back = invoice.returns.iter().map(|l| ("return_", l));
+    for (prefix, line) in sales.chain(back) {
+        let rule = format!("{prefix}tax_{}", line.rate);
+        let passed = checks
+            .iter()
+            .any(|c| c.rule == rule && c.status == Status::Passed);
+        if line.rate != 0 && !passed {
+            review.push(format!("{rule}_not_checked"));
+        }
+    }
+    review.extend(
+        checks
+            .iter()
+            .filter(|c| c.status == Status::Failed)
+            .map(|c| format!("{}_failed", c.rule)),
+    );
     invoice.validation = Validation {
+        review,
         arithmetic,
         registration: Registration::NotChecked,
         missing_qualified: qualified,

@@ -557,12 +557,25 @@ fn find_table(spec: &TableSpec, document: &Document, format: &Format) -> Option<
             .end
             .iter()
             .any(|e| start.starts_with(&Normalized::new(e).text));
-        if ends || row.page != *page || row.top() - *bottom > 5.0 * row.height() {
+        // Without a repeated heading, a later page is read row by row: its
+        // letterhead has no figure in the column that must be there.
+        let carried = spec.continue_with.as_ref().filter(|_| row.page > *page);
+        let gap = row.page == *page && row.top() - *bottom > 5.0 * row.height();
+        if ends || gap || (row.page != *page && carried.is_none()) {
             open = None;
             continue;
         }
         let cells = cells(spec, columns, row, format);
+        let readable = |id: &String| {
+            cells
+                .get(id)
+                .is_some_and(|v| !matches!(v.parsed, Parsed::Unreadable | Parsed::Blank))
+        };
+        if carried.is_some_and(|id| !readable(id)) {
+            continue;
+        }
         if !cells.is_empty() {
+            *page = row.page;
             *bottom = row.top() + row.height();
             table.rows.push(TableRow {
                 left: row.pieces.first().map_or(0.0, |p| p.rect.left),

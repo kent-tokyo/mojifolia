@@ -56,7 +56,7 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
 
 ## Measurement
 
-Pages drawn by `scripts/make-financial.py` (IPA Gothic, invented companies, four
+Pages drawn by `scripts/make-financial.py` (IPA Gothic, sample companies, four
 per statement (balance sheet, income statement, trial balance) and image type), read with `models/local-v6.toml --lang ja --tables`
 and scored by `scripts/eval-financial.py`. Spaces are ignored. Drawn pages are
 much easier than real filings.

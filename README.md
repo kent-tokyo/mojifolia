@@ -14,6 +14,8 @@ uses the network.
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
+- Reads the fields of [invoices, trade documents, financial statements and safety
+  data sheets](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/supported-forms.md)
 - Keeps lines it could not read and marks them, instead of hiding them
 - Works as a command line tool and as a Rust library
 
@@ -89,6 +91,8 @@ and the output is described in the
 See also [other formats](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/formats.md)
 and [moving from Tesseract](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/tesseract.md).
 
+[Supported forms](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/supported-forms.md)
+lists the kinds of document and how far each has been tested.
 [Forms and invoices](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/forms.md)
 describes `--invoice`, `--trade` and `--form`, which reads your own form from a TOML
 template. Both are on the main branch and not in the 0.2.0 release.

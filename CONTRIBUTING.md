@@ -62,6 +62,9 @@ CI does not run for changes to Markdown files only. The Rust examples in
 - crates.io shows `README.md` without the other files, so links in it must be
   absolute.
 - Add user-visible changes to [CHANGELOG.md](CHANGELOG.md).
+- When you add a kind of form or extend one, update
+  [docs/supported-forms.md](docs/supported-forms.md) and the table in
+  `README.ja.md`. Say what it was tested on.
 - Files in `docs/history/` are old records. Do not update them.
 
 ## License

@@ -127,7 +127,22 @@ pub fn read(document: &Document) -> Invoice {
     if currency.is_none() && written_currency(document).is_some() {
         invoice.validation.review.push("foreign_currency".into());
     }
-    if currency.is_some() {
+    if let Some(code) = currency {
+        // "$" alone is shared by several currencies; the code of the document
+        // says which.
+        let items = invoice
+            .items
+            .iter_mut()
+            .flat_map(|i| [&mut i.amount, &mut i.unit_price]);
+        for value in [&mut invoice.total, &mut invoice.subtotal]
+            .into_iter()
+            .chain(items)
+            .flatten()
+        {
+            if let Parsed::Money { currency, .. } = &mut value.parsed {
+                currency.get_or_insert_with(|| code.to_owned());
+            }
+        }
         let mut copy = crate::currency::in_hundredths(&invoice);
         crate::verify::verify(&mut copy);
         // Differences are in hundredths.

@@ -433,6 +433,10 @@ fn a_dollar_invoice_with_its_tax_in_yen() {
     ]));
     assert_eq!(invoice.currency.as_deref(), Some("USD"));
     assert_eq!(invoice.items.len(), 1);
+    assert!(matches!(
+        invoice.total.as_ref().map(|v| &v.parsed),
+        Some(Parsed::Money { currency: Some(c), digits: 26510, scale: 2 }) if c == "USD"
+    ));
     let line = &invoice.tax_summary[0];
     assert!(line.tax_in_yen.is_some());
     for rule in ["tax_10", "item_1", "items_sum", "total", "tax_in_yen_10"] {

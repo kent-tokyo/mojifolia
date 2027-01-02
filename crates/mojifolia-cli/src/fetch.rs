@@ -39,10 +39,10 @@ pub fn run(manifests: &[String], known: &[(&str, &str)]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Every table that names a file: `[detection]`, `[orientation]` and each of
-/// `[recognizers]`.
+/// Every table that names a file: `[detection]`, `[fine_detection]`,
+/// `[orientation]` and each of `[recognizers]`.
 fn models(manifest: &Table) -> impl Iterator<Item = &Table> {
-    let single = ["detection", "orientation"]
+    let single = ["detection", "fine_detection", "orientation"]
         .into_iter()
         .filter_map(|name| manifest.get(name)?.as_table());
     let recognizers = manifest.get("recognizers").and_then(Value::as_table);
@@ -196,15 +196,16 @@ mod tests {
             }
             let manifest: Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
             let name = path.file_name().unwrap();
-            let recognizers = match name.to_str() {
-                Some("local-detect.toml") => 0,
-                Some("local-handwriting.toml") => 3,
-                _ => 2,
+            let expected = match name.to_str() {
+                Some("local-detect.toml") => 2,
+                Some("local-handwriting.toml") => 5,
+                Some("local-v6-auto.toml") => 5,
+                _ => 4,
             };
-            assert_eq!(models(&manifest).count(), 2 + recognizers, "{name:?}");
+            assert_eq!(models(&manifest).count(), expected, "{name:?}");
             found += 1;
         }
-        assert_eq!(found, 5);
+        assert_eq!(found, 6);
     }
 
     #[test]

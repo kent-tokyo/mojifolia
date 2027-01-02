@@ -78,4 +78,8 @@ if result["status"] == "ok":
   points takes about 165 ms for 640×360 pixels with two lines and 290 ms for
   640×360 points with seven lines, of which macOS needs about 46 ms to take the
   picture. The first search after the start takes 0.4 to 0.6 s.
+- The boxes of a region are found again only if a pixel of it changed, so a
+  window that did not change, changed elsewhere or only moved is looked at
+  through OCR in about 60 to 100 ms. After a change in the region, a blinking
+  caret included, it is read again as a whole.
 - The Windows side is tested in CI against a window with standard controls.

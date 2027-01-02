@@ -457,6 +457,20 @@ pub(crate) fn verify(invoice: &mut Invoice) {
             review.push(format!("{rule}_not_checked"));
         }
     }
+    // Items that no sum confirms may have been misread or missed.
+    let summed = checks.iter().any(|c| {
+        (c.rule.starts_with("items_sum") || c.rule == "subtotal") && c.status == Status::Passed
+    });
+    if !invoice.items.is_empty() && !summed {
+        review.push("items_not_confirmed".into());
+    }
+    // A shop's name read from the head of a receipt has nothing to confirm it.
+    let value = |v: &Option<mojifolia_forms::Value>| v.as_ref().map(|v| v.raw.clone());
+    if invoice.issuer.name.is_some()
+        && value(&invoice.issuer.name) != value(&invoice.issuer.company)
+    {
+        review.push("issuer_not_confirmed".into());
+    }
     review.extend(
         checks
             .iter()

@@ -14,6 +14,9 @@ use crate::{Error, Language};
 pub(crate) struct Manifest {
     pub schema_version: u32,
     pub detection: DetectionSpec,
+    /// Larger detector for pages with small text that had to be shrunk.
+    /// Loaded on first use.
+    pub fine_detection: Option<DetectionSpec>,
     /// Page orientation classifier, used only on request.
     pub orientation: Option<OrientationSpec>,
     /// Empty or absent if the manifest is only used to detect text.
@@ -55,6 +58,10 @@ pub(crate) struct DetectionSpec {
     /// when its median box is lower than this many pixels. Off when absent.
     /// Pages read in parts are not enlarged.
     pub small_text: Option<f32>,
+    /// With `band_pixels`, join boxes that a band cut in two instead of
+    /// detecting the whole page again. For pages with long vertical lines.
+    #[serde(default)]
+    pub stitch_bands: bool,
 }
 
 /// Classifier with the outputs 0, 90, 180 and 270 degrees.
@@ -189,6 +196,9 @@ impl Manifest {
         let mut manifest = Self::parse(&text)?;
         let base = path.parent().unwrap_or(Path::new("."));
         manifest.detection.path = base.join(&manifest.detection.path);
+        if let Some(d) = &mut manifest.fine_detection {
+            d.path = base.join(&d.path);
+        }
         if let Some(o) = &mut manifest.orientation {
             o.path = base.join(&o.path);
         }
@@ -225,8 +235,10 @@ impl Manifest {
             .recognizers
             .values()
             .flat_map(|r| [&r.path, &r.dict_path]);
+        let fine = self.fine_detection.iter().map(|d| &d.path);
         for path in [&self.detection.path]
             .into_iter()
+            .chain(fine)
             .chain(orientation)
             .chain(recognizers)
         {

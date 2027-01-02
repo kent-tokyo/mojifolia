@@ -68,7 +68,7 @@ pub fn read(document: &Document) -> Invoice {
     tables.sort_by_key(|t| t.id != "items");
     let items_table = tables.into_iter().next();
     let mut take = |id: &str| extraction.fields.remove(id);
-    let (invoice_number, mut issue_date, transaction_date, due_date, total) = (
+    let (invoice_number, mut issue_date, transaction_date, due_date, mut total) = (
         take("invoice_number"),
         take("issue_date"),
         take("transaction_date"),
@@ -83,12 +83,26 @@ pub fn read(document: &Document) -> Invoice {
     );
     let registration = registration(document);
     let recipient = recipient(document);
-    let mut issuer_name = issuer_name(document, registration.as_ref(), recipient.as_ref());
-    // A receipt starts with the name of the shop, often without a company form.
-    if issuer_name.is_none() && recipient.is_none() {
-        issuer_name = shop_name(document);
-    }
+    let company = issuer_name(document, registration.as_ref(), recipient.as_ref());
+    // A receipt is headed by the name of the shop; the company that runs it may
+    // stand further down. Other documents are headed by what they are.
+    let titled = document.rows().iter().take(6).any(|r| {
+        let text = Normalized::new(&r.text()).text;
+        ["請求書", "invoice", "注文書", "見積書", "納品書", "通知書"]
+            .iter()
+            .any(|title| text.contains(title))
+    });
+    let receipt = recipient.is_none() && !titled && currency.is_none();
+    let issuer_name = receipt
+        .then(|| shop_name(document))
+        .flatten()
+        .or_else(|| company.clone());
     let items = items_table.as_ref().map_or_else(Vec::new, items);
+    // Receipts set the total in large type, which can fall out of the row of
+    // its label. Read it again before giving up.
+    if total.is_none() && receipt {
+        total = receipt_total(document, tendered.as_ref(), change.as_ref());
+    }
     // A date standing alone, as on most receipts.
     if issue_date.is_none() && transaction_date.is_none() {
         issue_date = first_date(document, due_date.as_ref());
@@ -98,6 +112,10 @@ pub fn read(document: &Document) -> Invoice {
         returns,
         conflicts,
     } = tax_summary(document, items_table.as_ref(), currency);
+    let mut tax_summary = tax_summary;
+    if tax_summary.is_empty() && currency.is_none() {
+        tax_summary.extend(tax_without_rate(document, total.as_ref()));
+    }
     let bank_account = document
         .rows()
         .iter()
@@ -123,6 +141,7 @@ pub fn read(document: &Document) -> Invoice {
         due_date,
         issuer: Issuer {
             name: issuer_name,
+            company,
             registration_number: registration,
         },
         recipient,
@@ -358,40 +377,217 @@ fn first_date(document: &Document, due: Option<&Value>) -> Option<Value> {
         })
 }
 
-/// The first line near the top that can be a name.
+/// A tax stated without its rate, such as `内消費税等 ¥184`, where the total
+/// shows which rate it must be. The base is left out, so nothing confirms the
+/// total with itself.
+fn tax_without_rate(document: &Document, total: Option<&Value>) -> Option<TaxLine> {
+    let total = i128::from(total?.amount()?);
+    document.rows().iter().find_map(|row| {
+        let text = Normalized::new(&row.text()).text;
+        if !["消費税", "内税", "税額"].iter().any(|w| text.contains(w))
+            || ["対象", "小計", "合計"].iter().any(|w| text.contains(w))
+        {
+            return None;
+        }
+        let (piece, tax) = row
+            .pieces
+            .iter()
+            .rev()
+            .find_map(|p| Some((p, amounts_in(&p.text).pop()?.1)))?;
+        let mut rates = [10_i128, 8].into_iter().filter(|rate| {
+            let exact = total * rate;
+            let low = exact / (100 + rate);
+            (low..=low + 1).contains(&i128::from(tax)) && tax > 0
+        });
+        let (Some(rate), None) = (rates.next(), rates.next()) else {
+            return None;
+        };
+        let mut value = Value::from_piece(piece, &piece.text, ValueType::Text);
+        value.parsed = Parsed::Amount(tax);
+        Some(TaxLine {
+            rate: u8::try_from(rate).ok()?,
+            amount: None,
+            tax: Some(value),
+            tax_in_yen: None,
+            tax_included: Some(true),
+        })
+    })
+}
+
+/// The total of a receipt from the rows around the word for it, or from two
+/// other places that agree: what was paid with, and what was handed over less
+/// the change.
+fn receipt_total(
+    document: &Document,
+    tendered: Option<&Value>,
+    change: Option<&Value>,
+) -> Option<Value> {
+    let rows = document.rows();
+    let squeezed: Vec<String> = rows
+        .iter()
+        .map(|r| Normalized::new(&r.text()).text)
+        .collect();
+    // The figure of a row, or of a neighbour that holds nothing but a figure.
+    let figure = |at: usize| -> Option<(i64, &Piece)> {
+        let of = |row: usize| {
+            rows[row].pieces.iter().rev().find_map(|p| {
+                let amount = amounts_in(&p.text).pop()?.1;
+                Some((amount, p))
+            })
+        };
+        let bare = |row: &usize| {
+            rows[*row].pieces.iter().all(|p| {
+                p.text
+                    .chars()
+                    .map(narrow)
+                    .all(|c| c.is_ascii_digit() || " ,.¥\\円-()*".contains(c))
+            })
+        };
+        of(at).or_else(|| {
+            [at + 1, at.wrapping_sub(1)]
+                .into_iter()
+                .filter(|&n| n < rows.len() && rows[n].page == rows[at].page)
+                .filter(bare)
+                .find_map(of)
+        })
+    };
+    let has = |text: &str, words: &[&str]| words.iter().any(|w| text.contains(w));
+    let found = |words: &[&str], not: &[&str]| -> Vec<(i64, &Piece)> {
+        (0..rows.len())
+            .filter(|&i| has(&squeezed[i], words) && !has(&squeezed[i], not))
+            .filter_map(figure)
+            .filter(|&(amount, _)| amount > 0)
+            .collect()
+    };
+    let named = found(
+        &[
+            "合計",
+            "現計",
+            "お買上計",
+            "お会計",
+            "ご利用金額",
+            "領収金額",
+        ],
+        &[
+            "小計",
+            "税合計",
+            "税額合計",
+            "対象",
+            "点",
+            "値引",
+            "割引",
+            "消費税",
+            "返品",
+            "預",
+        ],
+    );
+    let paid = found(
+        &[
+            "クレジット",
+            "paypay",
+            "電子マネー",
+            "quicpay",
+            "交通系",
+            "qr決済",
+            "支払",
+        ],
+        &["番号", "期限", "方法", "手数料"],
+    );
+    let handed = match (
+        tendered.and_then(Value::amount),
+        change.and_then(Value::amount),
+    ) {
+        (Some(t), Some(c)) if t > c => Some(t - c),
+        _ => None,
+    };
+    // A figure is taken only when a second place states it too: a wrong total
+    // is worse than none.
+    let chosen = named
+        .iter()
+        .find(|(a, _)| paid.iter().any(|p| p.0 == *a) || handed == Some(*a))
+        .or_else(|| paid.iter().find(|(a, _)| handed == Some(*a)))?;
+    let mut value = Value::from_piece(chosen.1, &chosen.1.text, ValueType::Text);
+    value.parsed = Parsed::Amount(chosen.0);
+    Some(value)
+}
+
+/// The shop as printed at the head of a receipt: the first line that can be a
+/// name, and the line of the branch under it.
 fn shop_name(document: &Document) -> Option<Value> {
-    const NOT_A_NAME: [&str; 18] = [
+    const NOT_A_NAME: [&str; 33] = [
+        "!",
+        "来店",
+        "ポイント",
         "invoice",
         "receipt",
         "estimate",
         "order",
         "領収",
+        "領收",
         "レシート",
         "請求",
         "明細",
         "御中",
         "様",
-        "ありがとう",
+        "ありがと",
+        "いらっしゃい",
         "TEL",
         "電話",
         "登録番号",
-        "No.",
-        "日",
-        "時刻",
+        "事業者",
         "番号",
+        "No.",
+        "時刻",
+        "営業",
+        "お問",
+        "お客",
+        "当店",
+        "アンケート",
+        "クレジット",
+        "売上",
+        "http",
+        "www",
+        ".com",
     ];
-    let piece = document.rows().iter().take(4).find_map(|row| {
-        row.pieces.iter().find(|p| {
-            let text = Normalized::new(&p.text);
-            let letters = text.text.chars().filter(|c| c.is_alphabetic()).count();
-            letters >= 2
-                && !NOT_A_NAME.iter().any(|w| text.contains(w))
-                && parse_date(&p.text).is_none()
-                // "車番 S-083" and the like are not names.
-                && !p.text.chars().any(|c| narrow(c).is_ascii_digit())
-        })
-    })?;
-    Some(Value::from_piece(piece, &piece.text, ValueType::Text))
+    let name = |p: &Piece| {
+        let text = Normalized::new(&p.text);
+        let letters = text.text.chars().filter(|c| c.is_alphabetic()).count();
+        let digits = text.text.chars().filter(char::is_ascii_digit).count();
+        // An address names its ward and gives the number of the block.
+        let address = digits >= 2 && text.text.contains(['都', '道', '府', '県', '市', '区']);
+        letters >= 2
+            && digits <= 4
+            && !address
+            && !NOT_A_NAME.iter().any(|w| text.contains(w))
+            && parse_date(&p.text).is_none()
+    };
+    let head: Vec<&Piece> = document
+        .rows()
+        .iter()
+        .take(8)
+        .flat_map(|r| &r.pieces)
+        .collect();
+    let at = head.iter().take(5).position(|p| name(p))?;
+    let first = head[at];
+    let squeeze = |p: &Piece| Normalized::new(&p.text).text;
+    // "○○店" is the branch; a name ending in 店 such as "○○書店" is the shop.
+    let branch = head[at + 1..].iter().take(7).find(|p| {
+        let text = squeeze(p);
+        name(p) && text.ends_with('店') && text.chars().count() <= 20
+    });
+    // A logo leaves marks before the name.
+    let clean = |p: &Piece| {
+        p.text
+            .trim()
+            .trim_start_matches(|c: char| !c.is_alphanumeric() && c != '(')
+            .to_owned()
+    };
+    let text = match branch {
+        Some(b) if squeeze(b).contains(&squeeze(first)) => clean(b),
+        Some(b) if !squeeze(first).ends_with('店') => format!("{} {}", clean(first), clean(b)),
+        _ => clean(first),
+    };
+    Some(Value::from_piece(first, &text, ValueType::Text))
 }
 
 const PAYMENTS: [(&str, &str); 14] = [

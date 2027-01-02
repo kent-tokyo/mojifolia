@@ -659,6 +659,7 @@ dependencies = [
  "rten-onnx",
  "rten-simd",
  "rten-tensor",
+ "rten-vecmath",
  "serde",
  "serde_json",
  "sha2",

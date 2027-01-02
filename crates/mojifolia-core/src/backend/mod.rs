@@ -3,6 +3,7 @@
 mod conv;
 mod ctc;
 mod detect;
+mod head;
 mod image;
 mod merge;
 mod net;

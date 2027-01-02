@@ -8,8 +8,26 @@ version may contain breaking changes.
 `mojifolia` is now an umbrella crate: the library is in `mojifolia-core` and the
 command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
+### Performance
+
+- The bias and softmax at the end of each recognizer are run in place, one time
+  step at a time. Pages are read about 3% faster on an AVX-512 machine, with the
+  same text.
+
 ### Added
 
+- `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small
+  text that had to be shrunk, such as a newspaper, again with the larger
+  detector (`[fine_detection]` in the manifest).
+- `stitch_bands` in a detector section: joins boxes that a band of `band_pixels`
+  cut in two, so that pages with long vertical lines can be read in bands too.
+- Financial statements: totals are checked against the rows listed above them,
+  and `financial::check_between` compares the amounts that the income statement
+  and the cash flows share. The MCP server returns the latter as `between`.
+- Financial statements: statements of changes in equity
+  (`Kind::ChangesInEquity`) and IFRS account names and rules
+  (`Statement::ifrs`). IFRS is experimental: checks can fail on correct
+  amounts, and the MCP server adds a `warning`.
 - Invoices: returns and discounts stated per rate are read into `returns` and
   taken off the total, `jp_return_invoice` for 適格返還請求書, and `review`, the
   list of what to compare with the original.
@@ -17,8 +35,13 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   `check_account` to compare them with the accounts on file.
 - Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
   and `registration_on` for the registration number Web-API (nothing is sent).
+- `mojifolia lookup` asks the Web-API about one registration number. It sends
+  nothing unless `MOJIFOLIA_NTA_ID` holds your application ID.
 - Invoices: English total labels, totals written as `JPY`, company names ending
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
+- Receipts: `issuer.name` is the shop and branch and `issuer.company` the
+  company; totals set apart from their label; taxes printed without a rate; and
+  `items_not_confirmed` and `issuer_not_confirmed` in `review`.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
 - `mojifolia_desktop::Backend::matching`, which has a default.
@@ -33,12 +56,21 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.
+- `mojifolia-desktop` finds text boxes again only if a pixel of the searched
+  region changed: a search after the window moved or changed elsewhere takes
+  about half as long or less.
 - `mojifolia-desktop` on macOS: a search through the accessibility interface
   takes about a fifth of the time in a window with 1,200 controls, and one
   through OCR about two thirds. Texts and coordinates are the same.
 - On Macs with Apple silicon, recognition uses efficiency cores beside the
   performance cores (8 threads instead of 4 on an M4). `RTEN_NUM_THREADS=4`
   gives the former number.
+
+### Fixed
+
+- Financial statements: an account name that continues below its amounts is
+  read whole, an amount of one digit after a note mark is no longer dropped,
+  and a unit written as "百万円" alone over the columns is found.
 
 ## 0.3.0 - 2027-01-02
 

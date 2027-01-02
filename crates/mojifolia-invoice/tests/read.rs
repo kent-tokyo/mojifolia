@@ -480,3 +480,56 @@ fn a_name_set_one_character_at_a_time() {
     let invoice = read(&document(&[&[(40.0, "注文書")], &row]));
     assert_eq!(text(&invoice.issuer.name), "見本商事株式会社");
 }
+
+#[test]
+fn a_receipt_is_headed_by_the_shop_and_branch() {
+    let invoice = read(&document(&[
+        &[(40.0, "SAMPLE MART")],
+        &[(40.0, "領収書")],
+        &[(40.0, "見本駅前店")],
+        &[(40.0, "見本商事株式会社")],
+        &[(40.0, "合計"), (300.0, "¥110")],
+    ]));
+    assert_eq!(text(&invoice.issuer.name), "SAMPLE MART 見本駅前店");
+    assert_eq!(text(&invoice.issuer.company), "見本商事株式会社");
+    let review = &invoice.validation.review;
+    assert!(review.contains(&"issuer_not_confirmed".to_owned()));
+}
+
+#[test]
+fn a_total_apart_from_its_label_needs_a_second_place() {
+    let rows: [&[(f64, &str)]; 3] = [
+        &[(40.0, "サンプルマート中央店")],
+        &[(40.0, "合計")],
+        &[(300.0, "¥990")],
+    ];
+    let total = |i: &Invoice| i.total.as_ref().and_then(|v| v.amount());
+    assert_eq!(total(&read(&document(&rows))), None);
+    let mut paid = rows.to_vec();
+    paid.push(&[(40.0, "クレジット"), (300.0, "¥990")]);
+    assert_eq!(total(&read(&document(&paid))), Some(990));
+}
+
+#[test]
+fn a_tax_without_its_rate_takes_the_rate_the_total_shows() {
+    let invoice = read(&document(&[
+        &[(40.0, "サンプルマート中央店")],
+        &[(40.0, "合計"), (300.0, "¥1,100")],
+        &[(40.0, "内消費税等"), (300.0, "¥100")],
+    ]));
+    assert_eq!(invoice.tax_summary[0].rate, 10);
+    assert_eq!(
+        invoice.tax_summary[0].tax.as_ref().and_then(|v| v.amount()),
+        Some(100)
+    );
+}
+
+#[test]
+fn items_without_a_sum_are_to_be_compared() {
+    let invoice = read(&document(&[
+        &[(40.0, "ノート"), (300.0, "¥330")],
+        &[(40.0, "合計"), (300.0, "¥990")],
+    ]));
+    let review = &invoice.validation.review;
+    assert!(review.contains(&"items_not_confirmed".to_owned()));
+}

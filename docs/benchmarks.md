@@ -342,6 +342,31 @@ On 19 of the real pages the standard configuration took 37 s in total (peak
 0.4 GB), the accurate one 186 s (2 GB, one process per page) and PaddleOCR
 default 233 s (models loaded once).
 
+### Larger detector only where needed
+
+Measured on 2027-01-02 on the same 216 `test` pages with
+`models/local-v6-auto.toml`, which reads a shrunk page with small text again
+with the larger detector. The rule was chosen on the `dev` pages. "standard" was
+measured again in the same run.
+
+| Characters found, any order | ja (69) | zh-Hans (83) | zh-Hant (23) | ko (41) |
+|---|---|---|---|---|
+| standard | 88.80% | 94.13% | 94.90% | 97.97% |
+| auto | 89.17% | 97.19% | 94.90% | 98.03% |
+
+| CER including reading order, without spaces | ja | zh-Hans | zh-Hant | ko | Mean |
+|---|---|---|---|---|---|
+| standard | 38.45% | 22.62% | 12.28% | 23.10% | 24.11% |
+| auto | 42.72% | 20.18% | 12.28% | 23.97% | 24.79% |
+
+It finds more characters, but the reading order of some of the pages it reads
+again is worse, so CER rises in `ja` and `ko` and on average. Use it when finding
+the text matters more than its order.
+
+The 216 pages took 911 s in total against 757 s (two processes of two threads
+each, running side by side), with a peak of 0.77 GB against 0.40 GB. On 19 `dev`
+pages, two of them newspapers, one process at a time took 62 s against 42 s.
+
 ## Fixed sample pages
 
 One small page per row, from `tests/fixtures`. This is a regression check, not

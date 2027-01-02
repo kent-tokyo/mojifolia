@@ -1,7 +1,7 @@
 # Command line
 
 Results go to stdout, warnings and status to stderr. Only
-`fetch-models` uses the network.
+`fetch-models` and `lookup` use the network.
 
 ## `mojifolia recognize`
 
@@ -122,6 +122,24 @@ checked. Files that are already there are not downloaded again. One with other
 content is an error and is not replaced. If the manifest does not exist and is
 named `local-v6.toml`, `local.toml`, `local-v6-accurate.toml`, `local-v6-auto.toml`,
 `local-detect.toml` or `local-handwriting.toml`, it is written first. The command needs `curl`, which Windows, macOS and most Linux systems have.
+
+## `mojifolia lookup`
+
+Ask the National Tax Agency's Web-API whether a registration number was
+registered on a day (today in Japan if `--day` is not given).
+
+```sh
+MOJIFOLIA_NTA_ID=... mojifolia lookup T7000012050002 --day 2027-01-31
+```
+
+It is off until `MOJIFOLIA_NTA_ID` holds an application ID, which you
+[request from the agency](https://www.invoice-kohyo.nta.go.jp/web-api/index.html).
+The number, the day and the ID are sent to the agency, and nothing of the
+document. The result is JSON whose `registration` is `registered`,
+`not_registered` or `not_found`. The notice that the terms of the API ask for is
+printed to stderr; a service built on this command has to show it too. It needs
+`curl`. Failure to get an answer is exit code 3. The request has not been tried
+with a real application ID yet.
 
 ## Exit codes
 

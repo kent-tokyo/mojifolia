@@ -32,7 +32,7 @@ cargo install mojifolia
 ```
 
 モデルは別に取得します。次のコマンドで、現在のディレクトリの `models/` に約70 MBをダウンロードします。
-OSの `curl` を使います。ネットワークを使うのはこの手順だけです。
+OSの `curl` を使います。ほかにネットワークを使うのは、自分のアプリケーションIDを設定して登録番号を照会する `lookup` コマンドだけです。
 
 ```sh
 mojifolia fetch-models models/local-v6.toml

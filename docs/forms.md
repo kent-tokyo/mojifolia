@@ -235,8 +235,9 @@ differences of such an invoice are in hundredths.
 
 To look up a registration number, `lookup_url` builds the address of the
 National Tax Agency's Web-API for a day and `registration_on` reads the
-response. Neither sends anything: you need your own application ID and fetch
-the address yourself.
+response. Neither sends anything. The command
+[`mojifolia lookup`](cli.md#mojifolia-lookup) does the request, with your own
+application ID.
 
 Receipts have no heading row: their items come from `[[item_lines]]`
 ([above](#items-without-headings)). The result also has `subtotal`, `tendered`,
@@ -286,5 +287,6 @@ on sample invoices and receipts
 ([`scripts/make-invoices.py`](../scripts/make-invoices.py),
 [`scripts/make-receipts.py`](../scripts/make-receipts.py) and 10 sample images of
 [Japan OCR Mini Benchmark](https://huggingface.co/datasets/K10124/japan-ocr-mini-benchmark),
-CC BY 4.0) and four receipt examples in National Tax Agency guidance, not on
-photographs of paper receipts.
+CC BY 4.0) and four receipt examples in National Tax Agency guidance. On
+photographed receipts of the public JaWildText set, only a little over half of
+the fields were read right.

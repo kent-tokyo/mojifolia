@@ -8,6 +8,12 @@ version may contain breaking changes.
 `mojifolia` is now an umbrella crate: the library is in `mojifolia-core` and the
 command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
+### Performance
+
+- The bias and softmax at the end of each recognizer are run in place, one time
+  step at a time. Pages are read about 3% faster on an AVX-512 machine, with the
+  same text.
+
 ### Added
 
 - `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small

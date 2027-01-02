@@ -137,3 +137,8 @@ digit, one at a time, and the failed rules counted: 96% to 97% of the changes
 were noticed by a rule, against about 25% before the totals of the rows above
 were checked. No rule failed on the unchanged statements. All of these reports
 have now been looked at, so none of these figures is from unseen documents.
+
+Ten further Japanese GAAP reports were then scored in totals only, without
+looking at their errors: 1046/1048 amounts were correct, as with version 0.3.0,
+and 97.7% of one digit changes were noticed (3613/3698). Two rules failed, the
+same number as with 0.3.0.

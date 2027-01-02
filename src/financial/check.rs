@@ -3,7 +3,7 @@
 use mojifolia_forms::{parse_amount, Parsed, Rect, Status, Suggestion, Value, ValueType};
 use serde::Serialize;
 
-use super::concept;
+use super::{concept, Kind, Period, Statement};
 
 /// One row of a statement: a name and one value per period column.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -468,6 +468,93 @@ fn check_sums(items: &[Item], unit: Option<i64>, columns: usize) -> Vec<Check> {
     out
 }
 
+/// One amount that two statements of a report both show.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CrossCheck {
+    pub rule: &'static str,
+    pub consolidated: Option<bool>,
+    pub period: Period,
+    pub status: Status,
+    /// The first amount minus the second, in yen.
+    pub difference: Option<i64>,
+    /// Indexes of the two statements.
+    pub statements: [usize; 2],
+    /// Indexes of the two items in their statements.
+    pub items: [usize; 2],
+}
+
+/// Rule, then the kind of statement and the account of each side.
+const BETWEEN: &[(&str, &str, &str)] = &[
+    (
+        "pl_cf.income_before_taxes",
+        "IncomeBeforeIncomeTaxes",
+        "IncomeBeforeIncomeTaxes",
+    ),
+    ("pl_cf.profit", "ProfitLoss", "ProfitLoss"),
+];
+
+/// Compares the amounts that the income statement and the cash flows share.
+///
+/// Statements are paired when both are consolidated or both are not, and
+/// their columns by period. Nothing is returned for an account that only one
+/// of the two shows. In thousands of yen and larger units the two may differ
+/// by one unit.
+pub fn check_between(statements: &[Statement]) -> Vec<CrossCheck> {
+    let of = |kind| {
+        statements
+            .iter()
+            .enumerate()
+            .filter(move |(_, s)| s.kind == Some(kind))
+    };
+    let mut out = Vec::new();
+    for (a, income) in of(Kind::IncomeStatement) {
+        for (b, cash) in of(Kind::CashFlows) {
+            if income.consolidated != cash.consolidated {
+                continue;
+            }
+            for &(rule, left, right) in BETWEEN {
+                let find = |s: &Statement, wanted| {
+                    let mut found =
+                        (0..s.items.len()).filter(|&i| s.items[i].concept == Some(wanted));
+                    match (found.next(), found.next()) {
+                        (Some(i), None) => Some(i),
+                        _ => None,
+                    }
+                };
+                let (Some(i), Some(j)) = (find(income, left), find(cash, right)) else {
+                    continue;
+                };
+                for period in [Period::Previous, Period::Current] {
+                    let read = |s: &Statement, item: usize| -> Option<i64> {
+                        let column = s.columns.iter().position(|c| c.period == Some(period))?;
+                        let value = s.items[item].values.get(column)?.as_ref()?;
+                        value.amount()?.checked_mul(s.unit.unwrap_or(1))
+                    };
+                    let difference = read(income, i)
+                        .zip(read(cash, j))
+                        .and_then(|(x, y)| x.checked_sub(y));
+                    let coarse = income.unit.unwrap_or(1).max(cash.unit.unwrap_or(1));
+                    let slack = if coarse > 1 { coarse as u64 } else { 0 };
+                    out.push(CrossCheck {
+                        rule,
+                        consolidated: income.consolidated,
+                        period,
+                        status: match difference {
+                            Some(d) if d.unsigned_abs() <= slack => Status::Passed,
+                            Some(_) => Status::Failed,
+                            None => Status::Unknown,
+                        },
+                        difference,
+                        statements: [a, b],
+                        items: [i, j],
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Debit and credit of a trial balance.
 ///
 /// The columns are the ones whose headings name 借方 and 貸方. On the 合計 row
@@ -659,6 +746,30 @@ mod tests {
             (bad[0].column, bad[0].items.as_slice()),
             (1, &[2, 0, 1][..])
         );
+    }
+
+    #[test]
+    fn between_income_and_cash_flows() {
+        let statement = |kind, unit, amount: &str| Statement {
+            kind: Some(kind),
+            consolidated: Some(true),
+            unit: Some(unit),
+            columns: vec![crate::financial::Column {
+                heading: None,
+                period: Some(Period::Current),
+            }],
+            items: vec![Item::new("税引前当期純利益", &[amount])],
+        };
+        let status = |cash: &str| {
+            let checks = check_between(&[
+                statement(Kind::IncomeStatement, 1_000, "5,000"),
+                statement(Kind::CashFlows, 1_000, cash),
+            ]);
+            assert_eq!(checks.len(), 2);
+            (checks[0].status, checks[1].status)
+        };
+        assert_eq!(status("5,000"), (Status::Unknown, Status::Passed));
+        assert_eq!(status("8,000"), (Status::Unknown, Status::Failed));
     }
 
     #[test]

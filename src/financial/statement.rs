@@ -83,6 +83,15 @@ fn period(heading: &str) -> Option<Period> {
     }
 }
 
+/// A unit written on its own, without "単位".
+fn bare_unit(text: &str) -> Option<i64> {
+    match text.trim() {
+        "千円" => Some(1_000),
+        "百万円" => Some(1_000_000),
+        _ => None,
+    }
+}
+
 /// A reference to a note, such as "※1" or "*2,*4", that stands on its own.
 fn is_note_mark(text: &str) -> bool {
     let s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
@@ -214,6 +223,10 @@ pub fn read_statement(document: &Document) -> Statement {
     for row in document.rows() {
         named = named.or_else(|| title(&row.text()));
         unit = unit.or_else(|| unit_in(&row.text()));
+        // Some statements write only "百万円", over each column.
+        if rows.is_empty() {
+            unit = unit.or_else(|| row.pieces.iter().find_map(|p| bare_unit(&p.text)));
+        }
         let pieces: Vec<&Piece> = row
             .pieces
             .iter()

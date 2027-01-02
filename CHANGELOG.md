@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
+## Unreleased
+
+### Added
+
+- Financial statements: totals are checked against the rows listed above them,
+  and `financial::check_between` compares the amounts that the income statement
+  and the cash flows share. The MCP server returns the latter as `between`.
+
+### Fixed
+
+- Financial statements: an account name that continues below its amounts is
+  read whole, an amount of one digit after a note mark is no longer dropped,
+  and a unit written as "百万円" alone over the columns is found.
+
 ## 0.3.0 - 2027-01-02
 
 ### Added

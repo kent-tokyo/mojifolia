@@ -50,8 +50,16 @@ assert!(checks.iter().any(|c| c.status == Status::Failed));
 - A failed rule means the numbers do not add up. The cause may be a misread or
   the document itself. Rows are never changed; other readings that would fix a
   rule are returned as suggestions.
-- Only amounts that take part in a rule are checked. A misread detail line such
-  as cash or receivables goes unnoticed.
+- A total (a name ending in 合計, 小計 and the three cash flow totals) is checked
+  against the rows listed above it. Which rows it adds up is found from the
+  amounts: the run that agrees in the most columns, so a column that disagrees
+  with it is a failure. A total that no column agrees with is not reported,
+  except 小計, which always adds up everything above it. A "（純額）" row is
+  checked against the accumulated depreciation or impairment above it.
+- `check_between` compares the amounts that the income statement and the cash
+  flows of a report share, such as 税金等調整前当期純利益.
+- A detail row that no total covers, or a total misread in every column, can
+  still go unnoticed.
 - In thousands of yen and larger units a total may differ from its parts by up
   to one unit per added part.
 
@@ -118,4 +126,14 @@ Every statement of the sixteen reports was found except a consolidated balance
 sheet under IFRS, and nothing else was taken for one. On the first run on the
 held-out set 960 were correct; 8 of the other 10 had a note mark without a number
 (`※ 19,939`) or with two (`※1,2` directly before `1,259`), which are handled
-now. The remaining 2 are an account name that continues on a second line.
+now. The remaining 2 were an account name that continues on a second line,
+which is joined now.
+
+Later, ten more annual reports under Japanese GAAP were read from their text:
+1206/1212 amounts were correct on the first run, all misses being that same
+kind of wrapped name, and 1212/1212 after the fix. To see what the checks
+catch, each amount read from the text of the 26 reports was changed by one
+digit, one at a time, and the failed rules counted: 96% to 97% of the changes
+were noticed by a rule, against about 25% before the totals of the rows above
+were checked. No rule failed on the unchanged statements. All of these reports
+have now been looked at, so none of these figures is from unseen documents.

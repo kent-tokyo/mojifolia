@@ -92,6 +92,9 @@ struct Found {
 struct Financial {
     found: Vec<Found>,
     statement: Option<FinancialStatement>,
+    /// Amounts that the income statement and the cash flows share.
+    /// `statements` in them are positions in `found`, from 0.
+    between: Vec<financial::CrossCheck>,
 }
 
 /// A statement without the positions of its amounts, which would make it
@@ -225,6 +228,7 @@ fn read_financial(document: &Intake, number: Option<usize>) -> Result<String, St
         statements.push(all);
     }
     let read: Vec<_> = statements.iter().map(read_statement).collect();
+    let between = financial::check_between(&read);
     let found = (1..).zip(statements.iter().zip(&read));
     let found = found.map(|(number, (pieces, statement))| Found {
         number,
@@ -237,6 +241,7 @@ fn read_financial(document: &Intake, number: Option<usize>) -> Result<String, St
         return json(&Financial {
             found,
             statement: None,
+            between,
         });
     };
     let statement = number
@@ -264,6 +269,7 @@ fn read_financial(document: &Intake, number: Option<usize>) -> Result<String, St
     });
     json(&Financial {
         found,
+        between,
         statement: Some(FinancialStatement {
             number,
             unit: statement.unit,
@@ -439,7 +445,7 @@ impl Server {
         into rows of amounts, as JSON, and check its totals. For a report with several statements, \
         `statement` is null: choose from `found` and call again with its `number`. Multiply each \
         `value` by `unit`. An amount that is blank or unreadable has no `value`. Tell the user about \
-        `checks` that failed: `items` in them are row indexes from 0. IFRS is not supported.",
+        `checks` and `between` that failed: `items` in them are row indexes from 0. IFRS is not supported.",
         annotations(
             title = "Read a financial statement",
             read_only_hint = true,

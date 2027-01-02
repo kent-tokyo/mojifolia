@@ -1,4 +1,4 @@
-# A window with standard controls for tests/windows.rs.
+﻿# A window with standard controls for tests/windows.rs.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "mojifolia desktop test"

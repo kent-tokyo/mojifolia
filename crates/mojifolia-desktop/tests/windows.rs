@@ -57,6 +57,18 @@ fn a_real_window_is_searched() {
 
     let saved = finder.find("保存", &elements).unwrap();
     println!("{saved:?}");
+    if saved.hits.is_empty() {
+        let all = Search {
+            matching: Match::Contains,
+            ..elements
+        };
+        for letter in ["保", "a", "e"] {
+            println!(
+                "{letter}: {:?}",
+                finder.find_all(letter, &all).unwrap().hits
+            );
+        }
+    }
     assert_eq!(saved.status, Status::Ok);
     assert_eq!(saved.completed, [Source::Ax]);
     let area = saved.area.unwrap();

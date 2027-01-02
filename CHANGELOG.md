@@ -7,6 +7,11 @@ version may contain breaking changes.
 
 ### Added
 
+- Receipts: `mojifolia::invoice` reads items listed without a heading row (with
+  counts, discounts and the reduced-rate mark), subtotal, payment method, money
+  handed over, change, item count, time and telephone number, and checks them.
+  `mojifolia-forms` has `[[item_lines]]` for such lists. **Breaking** for code
+  that builds `Invoice` or `Template` by hand.
 - Import declarations: tax lines and totals are read and checked
   (`[[rate_lines]]`, `position = "left"`). **Breaking** for code that matches
   `Position` exhaustively or builds `Template` by hand.

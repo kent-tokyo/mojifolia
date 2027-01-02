@@ -33,6 +33,7 @@ mod extract;
 mod format;
 mod identifier;
 mod input;
+mod item_lines;
 mod rate;
 mod sections;
 mod template;
@@ -46,8 +47,8 @@ pub use identifier::{find_code, CheckDigit};
 pub use input::{Document, Piece, Rect, Row};
 pub use sections::{split_sections, Section, SectionRules, SectionText};
 pub use template::{
-    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, Nth, Position, RateLines, RateTotal,
-    RowProduct, Sum, TableSpec, TaxCheck, Template, ValueType,
+    AtLeast, BaseUnit, Column, ColumnSum, Detect, Field, ItemLines, Nth, Position, RateLines,
+    RateTotal, RowProduct, Sum, TableSpec, TaxCheck, Template, ValueType,
 };
 pub use text::{narrow, Normalized};
 pub use value::{amounts_in, parse_amount, parse_date, parse_value, unit_in, Parsed, Value};

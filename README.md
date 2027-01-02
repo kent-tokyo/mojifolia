@@ -75,7 +75,7 @@ mojifolia read document.pdf --models models/local-v6.toml --lang ja --format jso
 # Sections and CAS numbers of a safety data sheet
 mojifolia read sds.pdf --models models/local-v6.toml --sds
 
-# A Japanese qualified invoice, with its tax arithmetic checked
+# A Japanese qualified invoice or receipt, with its sums checked
 mojifolia read invoice.pdf --invoice
 # A commercial invoice, packing list or customs declaration
 mojifolia read shipment.pdf --trade

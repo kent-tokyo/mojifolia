@@ -7,7 +7,7 @@ JSON](cli.md), and you can describe your own form in a [template](#other-forms).
 | Document | Use | Tested on | In a release |
 |---|---|---|---|
 | [Qualified invoice](#japanese-invoices-and-receipts) (適格請求書) | `read --invoice` | Sample documents | Not yet |
-| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書), without items | `read --invoice` | Sample documents | Not yet |
+| [Simplified invoice, receipt](#japanese-invoices-and-receipts) (適格簡易請求書、領収書、レシート), with items | `read --invoice` | Sample documents | Not yet |
 | [Tax invoices of Korea, China and Taiwan](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
 | [VAT invoices in English, German and French](#tax-invoices-of-other-countries) | `read --tax-invoice` | Sample documents | Not yet |
 | [Commercial invoice](#trade-documents) | `read --trade` | Sample documents | Not yet |
@@ -33,8 +33,12 @@ corrected: a sum that does not add up is reported next to it.
 - **Checked:** tax of each rate, whether the rate applied on that date, quantity
   × unit price, sums, total, and which required entries were not found.
 - **Not done:** looking up the registration number, or deciding whether an
-  invoice qualifies for tax purposes. Items need a table with a heading row, so
-  receipts usually give none. `--invoice` does not tell whether a document is an
+  invoice qualifies for tax purposes.
+- **Receipts:** items are read without a heading row, with the count and unit
+  price, discounts and the reduced-rate mark, and so are the subtotal, payment
+  method, money handed over, change, item count, time and telephone number.
+  Checked: subtotal, change, item count. A shop name set only as a logo or at
+  the foot may be missed. `--invoice` does not tell whether a document is an
   invoice at all: other documents give a result with most entries empty.
 
 Details: [forms.md](forms.md#qualified-invoices)
@@ -109,7 +113,6 @@ needs no change to the program.
 There is no built-in support for:
 
 - invoices of other countries than those above
-- the items of receipts
 - bills of lading, air waybills, certificates of origin and customs permits
 
 Handwritten entries are [experimental](models.md#handwriting) on any form.

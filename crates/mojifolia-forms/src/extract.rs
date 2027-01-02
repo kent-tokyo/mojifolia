@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::arithmetic::decimal_sum;
+use crate::item_lines::item_lines;
 use crate::rate::rate_lines;
 use crate::{
     check_equals, find_code, narrow, unit_in, Check, Document, Field, Format, Normalized, Parsed,
@@ -66,6 +67,9 @@ impl Template {
             .iter()
             .filter_map(|t| find_table(t, document, &self.format))
             .collect();
+        for lines in &self.item_lines {
+            out.tables.push(item_lines(lines, document));
+        }
         out.checks = self
             .checks
             .iter()

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Score `mojifolia read --invoice` on the output of make-invoices.py.
+"""Score `mojifolia read --invoice` on the output of make-invoices.py or
+make-receipts.py.
 
     eval-invoices.py <dir> --kind pdf|png [--bin PATH] [--models PATH] [--show]
 """
@@ -14,20 +15,26 @@ def fields(truth, got):
     y, m, d = truth["date"]
     dated = got["issue_date"] or got["transaction_date"]
     yield "registration", truth["registration"], value(got["issuer"]["registration_number"])
-    yield "issuer", truth["issuer"], value(got["issuer"]["name"])
+    # OCR may drop the spaces within a name.
+    name = lambda n: n and "".join(n.split())
+    yield "issuer", name(truth["issuer"]), name(value(got["issuer"]["name"]))
     yield "date", f"{y}-{m:02}-{d:02}", value(dated)
     yield "total", truth["total"], value(got["total"])
     if got["document_type"] == "jp_qualified_invoice" or "recipient" in truth:
-        want = None if truth["included"] else truth["recipient"]
+        want = None if truth["included"] else truth.get("recipient")
         yield "recipient", want, value(got["recipient"])
     want = sorted((int(r), b, t) for r, (b, t) in truth["taxes"].items())
     have = sorted((l["rate"], value(l["amount"]), value(l["tax"])) for l in got["tax_summary"])
     yield "tax_summary", want, have
     want = sorted(i["amount"] for i in truth["items"])
     have = sorted(value(i["amount"]) or 0 for i in got["items"])
-    # Receipts have no heading row, so their items are not read.
-    if not truth["included"]:
-        yield "items", want, have
+    yield "items", want, have
+    for name in ("subtotal", "tendered", "change"):
+        if truth.get(name) is not None:
+            yield name, truth[name], value(got[name])
+    if truth.get("count") is not None:
+        count = value(got["item_count"])
+        yield "count", truth["count"], count and count["digits"]
 
 
 def main():

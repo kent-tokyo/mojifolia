@@ -282,31 +282,28 @@ impl Conv {
             .collect();
         let taps = offsets.len();
 
-        // A job is a band of rows of one group of output channels. There are
-        // more jobs than threads, so that none of them waits long.
+        // A job is a band of rows of every output channel, so that a block is
+        // gathered once for all of them. There are more jobs than threads, so
+        // that none of them waits long.
         let band = out_h
             .div_ceil(4 * rayon::current_num_threads())
             .max(MIN_BAND);
-        let mut jobs = Vec::new();
-        for (group, planes) in output.chunks_mut(LANES * out_h * out_w).enumerate() {
-            let mut bands: Vec<_> = planes
-                .chunks_mut(out_h * out_w)
-                .map(|plane| plane.chunks_mut(band * out_w))
-                .collect();
-            for first in (0..out_h).step_by(band) {
-                let rows: Vec<&mut [f32]> = bands.iter_mut().filter_map(Iterator::next).collect();
-                jobs.push((group, first, rows));
-            }
-        }
+        let mut planes: Vec<_> = output
+            .chunks_mut(out_h * out_w)
+            .map(|plane| plane.chunks_mut(band * out_w))
+            .collect();
+        let jobs: Vec<(usize, Vec<&mut [f32]>)> = (0..out_h)
+            .step_by(band)
+            .map(|first| {
+                (
+                    first,
+                    planes.iter_mut().filter_map(Iterator::next).collect(),
+                )
+            })
+            .collect();
         jobs.into_par_iter().for_each_init(
             || (vec![0.0; channels * kh * line], vec![0.0; LANES * TILE]),
-            |(block, tile), (group, first, mut outs)| {
-                let weights = self.weights[group * taps * LANES..][..taps * LANES]
-                    .as_chunks::<LANES>()
-                    .0;
-                let mut bias = [0.0; LANES];
-                let biases = &self.bias[group * LANES..];
-                bias[..outs.len()].copy_from_slice(&biases[..outs.len()]);
+            |(block, tile), (first, mut outs)| {
                 for row in 0..outs[0].len() / out_w {
                     let y = first + row;
                     for x in (0..out_w).step_by(TILE) {
@@ -322,20 +319,26 @@ impl Conv {
                                 block[start..start + len].copy_from_slice(&input[at..at + len]);
                             }
                         }
-                        let mut sums = tile.as_chunks_mut::<TILE>().0.iter_mut();
-                        Rows {
-                            input: block,
-                            offsets: &offsets,
-                            weights,
-                            bias,
-                            out: std::array::from_fn(|_| {
-                                sums.next().expect("LANES tiles").as_mut_slice()
-                            }),
-                        }
-                        .dispatch();
                         let used = TILE.min(out_w - x);
-                        for (out, sum) in outs.iter_mut().zip(tile.as_chunks::<TILE>().0) {
-                            out[row * out_w + x..][..used].copy_from_slice(&sum[..used]);
+                        let groups = outs.chunks_mut(LANES).zip(self.bias.chunks(LANES));
+                        let weights = self.weights.chunks_exact(taps * LANES);
+                        for ((outs, biases), weights) in groups.zip(weights) {
+                            let mut bias = [0.0; LANES];
+                            bias[..biases.len()].copy_from_slice(biases);
+                            let mut sums = tile.as_chunks_mut::<TILE>().0.iter_mut();
+                            Rows {
+                                input: block,
+                                offsets: &offsets,
+                                weights: weights.as_chunks::<LANES>().0,
+                                bias,
+                                out: std::array::from_fn(|_| {
+                                    sums.next().expect("LANES tiles").as_mut_slice()
+                                }),
+                            }
+                            .dispatch();
+                            for (out, sum) in outs.iter_mut().zip(tile.as_chunks::<TILE>().0) {
+                                out[row * out_w + x..][..used].copy_from_slice(&sum[..used]);
+                            }
                         }
                     }
                 }

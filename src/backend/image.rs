@@ -1,3 +1,4 @@
+use rayon::prelude::*;
 use rten_tensor::NdTensor;
 
 use crate::models::ChannelOrder;
@@ -147,26 +148,44 @@ impl RgbImage<'_> {
             Vec::new()
         };
         let mut out = NdTensor::zeros([1, 3, height, padded_width]);
-        let mut put = |x: usize, y: usize, mut rgb: [f32; 3]| {
+        let normal = |c: usize, mut rgb: [f32; 3]| {
             if matches!(order, ChannelOrder::Bgr) {
                 rgb.reverse();
             }
-            for c in 0..3 {
-                out[[0, c, y, x]] = (rgb[c] / 255.0 - mean[c]) / std[c];
+            (rgb[c] / 255.0 - mean[c]) / std[c]
+        };
+        let pixel = |x: usize, y: usize, row: Option<Axis>| match row {
+            Some(row) => self.blend(columns[x], row),
+            None => {
+                let p = quad.at(u(x), v(y));
+                self.sample(p.x, p.y)
             }
         };
-        if !columns.is_empty() {
-            for y in 0..height {
-                let row = Axis::new(quad.at(0.0, v(y)).y, self.height);
-                for (x, &column) in columns.iter().enumerate() {
-                    put(x, y, self.blend(column, row));
-                }
+        let row_of =
+            |y: usize| (!columns.is_empty()).then(|| Axis::new(quad.at(0.0, v(y)).y, self.height));
+        if width * height >= LARGE_CROP {
+            // A page: one task for each row of each channel.
+            if let Some(data) = out.data_mut() {
+                rten::thread_pool().run(|| {
+                    data.par_chunks_mut(padded_width)
+                        .enumerate()
+                        .for_each(|(i, line)| {
+                            let (c, y) = (i / height, i % height);
+                            let row = row_of(y);
+                            for (x, value) in line[..width].iter_mut().enumerate() {
+                                *value = normal(c, pixel(x, y, row));
+                            }
+                        });
+                });
             }
         } else {
             for y in 0..height {
+                let row = row_of(y);
                 for x in 0..width {
-                    let p = quad.at(u(x), v(y));
-                    put(x, y, self.sample(p.x, p.y));
+                    let rgb = pixel(x, y, row);
+                    for c in 0..3 {
+                        out[[0, c, y, x]] = normal(c, rgb);
+                    }
                 }
             }
         }

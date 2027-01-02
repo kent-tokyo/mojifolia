@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use mojifolia::Quad;
+use mojifolia_core::Quad;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{Element, Error, Frame, Hit, Kind, Rect, SearchResult, Source, Status};

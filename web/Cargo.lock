@@ -275,6 +275,14 @@ dependencies = [
 name = "mojifolia"
 version = "0.3.0"
 dependencies = [
+ "mojifolia-core",
+ "mojifolia-forms",
+]
+
+[[package]]
+name = "mojifolia-core"
+version = "0.3.0"
+dependencies = [
  "encoding_rs",
  "image",
  "mojifolia-forms",

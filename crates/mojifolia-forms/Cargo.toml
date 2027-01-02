@@ -1,6 +1,6 @@
 [package]
 name = "mojifolia-forms"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.94"
 description = "Template-driven field, table and section extraction from positioned text"

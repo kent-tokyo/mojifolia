@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0, a minor
 version may contain breaking changes.
 
-## Unreleased
+## 0.3.0 - 2027-01-02
 
 ### Added
 

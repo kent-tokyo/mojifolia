@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mojifolia",
   "display_name": "mojifolia",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Read Japanese, Chinese and Korean documents on this computer with OCR",
   "long_description": "Reads images and PDFs in a folder you choose: text, invoices with their arithmetic checked, Japanese financial statements, trade documents, safety data sheets, and your own forms from a template. Recognition runs on this computer and never uses the network. What is read goes to the assistant you ask.",
   "author": {

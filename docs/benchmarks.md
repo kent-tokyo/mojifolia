@@ -305,7 +305,7 @@ high-performance inference) were not tried.
 Measured on 2027-01-02 on 216 real `test` pages (public and private) that were
 not used to tune this change, and on the 100 synthetic pages above. "standard"
 is `models/local-v6.toml` and "accurate" is `models/local-v6-accurate.toml`;
-both are unreleased.
+both are in 0.3.0.
 
 Characters found, ignoring order, higher is better:
 

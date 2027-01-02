@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
@@ -41,6 +41,12 @@ const CAPTURE_WAIT: Duration = Duration::from_secs(2);
 const CHUNK: usize = 48;
 /// Fewer are not worth a thread.
 const THREADED: usize = 16;
+/// Bands of a picture converted at the same time, if it has this many rows.
+const BANDS: usize = 4;
+const BANDED: usize = 256;
+
+/// Width, height and RGB bytes.
+type Picture = (u32, u32, Vec<u8>);
 
 fn ax_denied() -> Error {
     Error::AccessDenied("allow this program under Privacy & Security > Accessibility".into())
@@ -127,8 +133,9 @@ fn rect(origin: CGPoint, size: CGSize) -> Rect {
 /// A CF object that may cross threads.
 struct Shared<T>(T);
 
-// SAFETY: accessibility elements may be used from any thread, their answers and
-// the array of names are not changed, and retain and release are thread safe.
+// SAFETY: accessibility elements may be used from any thread, their answers, the
+// array of names and images are not changed, and retain and release are thread
+// safe.
 unsafe impl<T> Send for Shared<T> {}
 // SAFETY: as above.
 unsafe impl<T> Sync for Shared<T> {}
@@ -465,8 +472,8 @@ impl Target {
         Ok(true)
     }
 
-    /// Capture through `filter`. The size is that of the window now.
-    fn shoot(filter: &SCContentFilter, area: Rect) -> Option<(u32, u32, Vec<u8>)> {
+    /// Start a capture through `filter`. The size is that of the window now.
+    fn shoot(filter: &SCContentFilter, area: Rect) -> Receiver<Option<Picture>> {
         // SAFETY: plain getters and setters of ScreenCaptureKit.
         let config = unsafe {
             let config = SCStreamConfiguration::new();
@@ -493,7 +500,7 @@ impl Target {
                 Some(&done),
             );
         }
-        receive.recv_timeout(CAPTURE_WAIT).ok().flatten()
+        receive
     }
 
     /// List the windows and make a filter for this one.
@@ -528,6 +535,10 @@ impl Target {
             ))
         }
     }
+}
+
+fn taken(shot: Receiver<Option<Picture>>) -> Option<Picture> {
+    shot.recv_timeout(CAPTURE_WAIT).ok().flatten()
 }
 
 fn recording_allowed() -> Result<(), Error> {
@@ -589,20 +600,28 @@ impl Backend for Target {
     }
 
     fn capture(&mut self) -> Result<Frame, Error> {
-        recording_allowed()?;
-        let area = self.frame()?;
+        let area = self.frame().or_else(|e| {
+            recording_allowed()?;
+            Err(e)
+        })?;
         // A filter is kept only while the window stays where it is.
         let kept = self.filter.take().filter(|(rect, _)| *rect == area);
-        let mut taken =
-            kept.and_then(|(_, filter)| Self::shoot(&filter, area).map(|pixels| (filter, pixels)));
-        if taken.is_none() {
+        let mut got = None;
+        if let Some((_, filter)) = kept {
+            let shot = Self::shoot(&filter, area);
+            // The check is slow, so it is made while the picture is taken.
+            recording_allowed()?;
+            got = taken(shot).map(|picture| (filter, picture));
+        }
+        if got.is_none() {
+            recording_allowed()?;
             let filter = self.new_filter().or_else(|e| {
                 recording_allowed()?;
                 Err(e)
             })?;
-            taken = Self::shoot(&filter, area).map(|pixels| (filter, pixels));
+            got = taken(Self::shoot(&filter, area)).map(|picture| (filter, picture));
         }
-        let Some((filter, (width, height, rgb))) = taken else {
+        let Some((filter, (width, height, rgb))) = got else {
             recording_allowed()?;
             return Err(Error::CaptureFailed(
                 "the window could not be captured".into(),
@@ -626,30 +645,68 @@ struct Sent<T: objc2::Message>(Retained<T>);
 unsafe impl<T: objc2::Message> Send for Sent<T> {}
 
 /// Width, height and RGB bytes of an image.
-fn pixels(image: &CGImage) -> Option<(u32, u32, Vec<u8>)> {
+fn pixels(image: &CGImage) -> Option<Picture> {
     let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
-    let mut data = vec![0_u8; width.checked_mul(height)?.checked_mul(4)?];
+    let bands = if height < BANDED { 1 } else { BANDS };
+    Some((
+        u32::try_from(width).ok()?,
+        u32::try_from(height).ok()?,
+        rgb(image, bands)?,
+    ))
+}
+
+/// The RGB bytes, drawn in `bands` horizontal bands, each on its own thread.
+fn rgb(image: &CGImage, bands: usize) -> Option<Vec<u8>> {
+    let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    let mut out = vec![0_u8; width.checked_mul(height)?.checked_mul(3)?];
+    if out.is_empty() {
+        return None;
+    }
+    let rows = height.div_ceil(bands);
+    let image = Shared(image);
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = out
+            .chunks_mut(rows * width * 3)
+            .enumerate()
+            .map(|(i, band)| {
+                let image = &image;
+                scope.spawn(move || draw_band(image.0, i * rows, band))
+            })
+            .collect();
+        threads
+            .into_iter()
+            .try_for_each(|t| t.join().ok().flatten())
+    })?;
+    Some(out)
+}
+
+/// Draw the rows of `image` from `top` on into `out`, as many as it holds.
+fn draw_band(image: &CGImage, top: usize, out: &mut [u8]) -> Option<()> {
+    let (width, height) = (CGImage::width(Some(image)), CGImage::height(Some(image)));
+    let rows = out.len() / (width * 3);
+    let mut data = vec![0_u8; width.checked_mul(rows)?.checked_mul(4)?];
     let space = CGColorSpace::new_device_rgb()?;
     // SAFETY: the buffer holds the rows given here and outlives the context.
     let context = unsafe {
         CGBitmapContextCreate(
             data.as_mut_ptr().cast(),
             width,
-            height,
+            rows,
             8,
             width * 4,
             Some(&space),
             CGImageAlphaInfo::NoneSkipLast.0 | CGImageByteOrderInfo::Order32Big.0,
         )
     }?;
+    // The origin is at the bottom left, so the rows below the band stick out
+    // under the context.
     let all = CGRect::new(
-        CGPoint::new(0.0, 0.0),
+        CGPoint::new(0.0, -((height - top - rows) as f64)),
         CGSize::new(width as f64, height as f64),
     );
     CGContext::draw_image(Some(&context), all, Some(image));
     drop(context);
-    let mut rgb = vec![0_u8; width * height * 3];
-    for (to, from) in rgb
+    for (to, from) in out
         .as_chunks_mut::<3>()
         .0
         .iter_mut()
@@ -657,7 +714,7 @@ fn pixels(image: &CGImage) -> Option<(u32, u32, Vec<u8>)> {
     {
         to.copy_from_slice(&from[..3]);
     }
-    Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?, rgb))
+    Some(())
 }
 
 pub fn frontmost() -> Result<Box<dyn Backend>, Error> {
@@ -687,4 +744,49 @@ pub fn windows() -> Result<Vec<WindowInfo>, Error> {
             title: w.title,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_core_graphics::{kCGColorSpaceDisplayP3, CGBitmapContextCreateImage};
+
+    use super::*;
+
+    #[test]
+    fn bands_give_the_values_of_a_single_draw() {
+        let (width, height) = (333, 1001);
+        let mut seed = 1_u32;
+        let mut data: Vec<u8> = (0..width * height * 4)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) as u8
+            })
+            .collect();
+        // SAFETY: a constant name.
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceDisplayP3 })).unwrap();
+        // SAFETY: the buffer holds the rows given here and outlives the context.
+        let context = unsafe {
+            CGBitmapContextCreate(
+                data.as_mut_ptr().cast(),
+                width,
+                height,
+                8,
+                width * 4,
+                Some(&space),
+                CGImageAlphaInfo::NoneSkipLast.0 | CGImageByteOrderInfo::Order32Big.0,
+            )
+        }
+        .unwrap();
+        let image = CGBitmapContextCreateImage(Some(&context)).unwrap();
+        let single = rgb(&image, 1).unwrap();
+        // The colours are converted, so the draw is not a plain copy.
+        assert!(single
+            .chunks(3)
+            .zip(data.chunks(4))
+            .any(|(a, b)| a != &b[..3]));
+        for bands in [2, 3, BANDS] {
+            assert!(rgb(&image, bands).unwrap() == single, "{bands} bands");
+        }
+        assert_eq!(pixels(&image), Some((333, 1001, single)));
+    }
 }

@@ -1,5 +1,5 @@
 use mojifolia_forms::{Document, Parsed, Piece, Rect, Status};
-use mojifolia_invoice::{read, Invoice, Kind};
+use mojifolia_invoice::{check_account, read, AccountStatus, Invoice, Kind, KnownAccount};
 
 /// Rows of `(x, text)`, 30 apart.
 fn document(rows: &[&[(f64, &str)]]) -> Document {
@@ -277,4 +277,140 @@ fn the_examples_of_the_tax_agency() {
     assert_eq!(status(&invoice, "tax_10"), Status::Passed);
     assert_eq!(status(&invoice, "total"), Status::Passed);
     assert_eq!(status(&invoice, "items_sum"), Status::Unknown);
+}
+
+#[test]
+fn a_total_that_was_not_compared_is_not_passed() {
+    // The subtotal agrees with the items, but nothing confirms the total.
+    let invoice = read(&document(&[
+        &[(40.0, "ノート"), (300.0, "¥330")],
+        &[(40.0, "小計"), (300.0, "¥330")],
+        &[(40.0, "消費税(10%)"), (300.0, "¥33")],
+        &[(40.0, "合計"), (300.0, "¥393")],
+    ]));
+    assert_eq!(status(&invoice, "subtotal"), Status::Passed);
+    assert_eq!(invoice.validation.arithmetic, Status::Unknown);
+    let review = &invoice.validation.review;
+    assert!(review.contains(&"total_not_confirmed".to_owned()));
+    assert!(review.contains(&"tax_10_not_checked".to_owned()));
+}
+
+#[test]
+fn a_tax_without_its_base_is_checked_against_the_subtotal() {
+    let invoice = read(&document(&[
+        &[(40.0, "小計(税抜)"), (300.0, "52,400")],
+        &[(40.0, "消費税(10%)"), (300.0, "5,240")],
+        &[(40.0, "税込ご請求額"), (300.0, "57,640円")],
+    ]));
+    assert_eq!(status(&invoice, "total"), Status::Passed);
+    assert_eq!(invoice.validation.arithmetic, Status::Passed);
+}
+
+#[test]
+fn returns_are_taken_off_the_sales_of_their_rate() {
+    let invoice = read(&document(&[
+        &[(300.0, "支払通知書")],
+        &[(40.0, "合計金額"), (300.0, "54,600円")],
+        &[(40.0, "10%対象 33,000円 消費税 3,000円")],
+        &[(40.0, "8%対象 21,600円 消費税 1,600円")],
+        &[(40.0, "返品合計金額"), (300.0, "▲11,000円")],
+        &[(40.0, "10%対象 ▲11,000円 消費税 ▲1,000円")],
+        &[(40.0, "支払金額合計(税込)"), (300.0, "43,600円")],
+    ]));
+    assert_eq!(
+        invoice.total.as_ref().and_then(|v| v.amount()),
+        Some(43_600)
+    );
+    assert_eq!(invoice.returns.len(), 1);
+    for rule in ["tax_10", "tax_8", "return_tax_10", "total"] {
+        assert_eq!(status(&invoice, rule), Status::Passed, "{rule}");
+    }
+    assert!(invoice.validation.review.is_empty());
+}
+
+#[test]
+fn items_go_on_to_a_page_without_headings() {
+    let piece = |page, x: f64, row: f64, text: &str| {
+        let y = 40.0 + 30.0 * row;
+        let width = 14.0 * text.chars().count() as f64;
+        Piece::new(page, Rect::new(x, y, x + width, y + 20.0), text)
+    };
+    let invoice = read(&Document::from_pieces(vec![
+        piece(1, 40.0, 0.0, "品名"),
+        piece(1, 500.0, 0.0, "金額"),
+        piece(1, 40.0, 1.0, "ノート"),
+        piece(1, 500.0, 1.0, "300"),
+        piece(1, 40.0, 2.0, "次頁へ繰越"),
+        piece(1, 500.0, 2.0, "300"),
+        piece(2, 40.0, 0.0, "見本物産株式会社"),
+        piece(2, 40.0, 1.0, "前頁より繰越"),
+        piece(2, 500.0, 1.0, "300"),
+        piece(2, 40.0, 2.0, "ペン"),
+        piece(2, 500.0, 2.0, "200"),
+        piece(2, 40.0, 3.0, "合計"),
+        piece(2, 500.0, 3.0, "500"),
+        piece(2, 40.0, 4.0, "備考の番号"),
+        piece(2, 500.0, 4.0, "999"),
+    ]));
+    assert_eq!(amounts(&invoice), [300, 200]);
+}
+
+#[test]
+fn a_return_invoice_is_named_as_one() {
+    let invoice = read(&document(&[
+        &[(300.0, "適格返還請求書")],
+        &[(40.0, "10%対象 ▲15,400 消費税 ▲1,400")],
+    ]));
+    assert_eq!(invoice.document_type, Kind::Return);
+    assert_eq!(status(&invoice, "tax_10"), Status::Passed);
+}
+
+#[test]
+fn a_changed_account_is_noticed() {
+    let invoice = read(&document(&[
+        &[(500.0, "見本物産株式会社")],
+        &[(500.0, "登録番号 T7000012050002")],
+        &[(
+            40.0,
+            "お振込先:見本銀行(0999) 本店営業部(001) 普通預金 １２３４５６７",
+        )],
+        &[(40.0, "口座名義 ミホンブツサン(カ")],
+    ]));
+    let account = &invoice.accounts[0];
+    assert_eq!(account.bank.as_deref(), Some("見本銀行"));
+    assert_eq!(account.branch.as_deref(), Some("本店営業部"));
+    assert_eq!(account.kind.as_deref(), Some("ordinary"));
+    assert_eq!(account.number.as_deref(), Some("1234567"));
+    assert_eq!(account.holder.as_deref(), Some("ミホンブツサン(カ"));
+    let known = |issuer: &str, number: &str| {
+        [KnownAccount {
+            issuer: issuer.into(),
+            number: number.into(),
+            bank: Some("見本銀行".into()),
+            branch: None,
+        }]
+    };
+    let status = |k: &[KnownAccount]| check_account(&invoice, k);
+    assert_eq!(
+        status(&known("T7000012050002", "1234567")),
+        AccountStatus::Matched
+    );
+    assert_eq!(
+        status(&known("見本物産株式会社", "7654321")),
+        AccountStatus::Changed
+    );
+    assert_eq!(
+        status(&known("T1111111111111", "1234567")),
+        AccountStatus::UnknownIssuer
+    );
+}
+
+#[test]
+fn another_currency_is_flagged() {
+    let invoice = read(&document(&[&[(40.0, "合計金額 $265.10")]]));
+    assert!(invoice
+        .validation
+        .review
+        .contains(&"foreign_currency".to_owned()));
+    assert_ne!(invoice.validation.arithmetic, Status::Passed);
 }

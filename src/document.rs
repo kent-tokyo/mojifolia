@@ -62,33 +62,6 @@ impl Detections {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Detections, Region};
-    use crate::{Direction, Quad};
-
-    #[test]
-    fn tsv_boxes_stay_inside_the_image() {
-        let found = Detections {
-            schema_version: "1.0".into(),
-            width: 100,
-            height: 50,
-            models: Vec::new(),
-            warnings: Vec::new(),
-            regions: vec![Region {
-                quad: Quad::from_rect(-2.5, 10.2, 40.0, 20.0),
-                direction: Direction::Horizontal,
-                score: 0.5,
-            }],
-        };
-        let tsv = found.to_tsv();
-        assert_eq!(
-            tsv.lines().nth(1),
-            Some("0\t10\t38\t21\t19\t21\thorizontal\t0.500")
-        );
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub schema_version: String,
@@ -304,5 +277,32 @@ impl Page {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Detections, Region};
+    use crate::{Direction, Quad};
+
+    #[test]
+    fn tsv_boxes_stay_inside_the_image() {
+        let found = Detections {
+            schema_version: "1.0".into(),
+            width: 100,
+            height: 50,
+            models: Vec::new(),
+            warnings: Vec::new(),
+            regions: vec![Region {
+                quad: Quad::from_rect(-2.5, 10.2, 40.0, 20.0),
+                direction: Direction::Horizontal,
+                score: 0.5,
+            }],
+        };
+        let tsv = found.to_tsv();
+        assert_eq!(
+            tsv.lines().nth(1),
+            Some("0\t10\t38\t21\t19\t21\thorizontal\t0.500")
+        );
     }
 }

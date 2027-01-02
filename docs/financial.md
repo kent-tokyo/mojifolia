@@ -1,0 +1,106 @@
+# Financial statements
+
+`mojifolia::financial` reads the rows of a balance sheet, income statement or
+cash flow statement and checks their totals. It is experimental.
+
+```rust
+use mojifolia::financial::{check, read_statement, Status};
+use mojifolia::forms::{Document, Piece, Rect};
+
+let row = |y: f64, name: &str, amount: &str| {
+    [
+        Piece::new(1, Rect::new(60.0, y, 200.0, y + 24.0), name),
+        Piece::new(1, Rect::new(600.0, y, 700.0, y + 24.0), amount),
+    ]
+};
+// `Page::form_document` gives the same from a recognized page.
+let document = Document::from_pieces(
+    [
+        row(0.0, "資産合計", "35,000"),
+        row(40.0, "負債合計", "14,000"),
+        row(80.0, "純資産合計", "27,000"),
+    ]
+    .concat(),
+);
+let statement = read_statement(&document);
+let checks = check(&statement.items, statement.unit);
+assert!(checks.iter().any(|c| c.status == Status::Failed));
+```
+
+- A row is a name followed by amounts. Columns are told apart by the right
+  edges of the amounts. The text above a column is its heading; 前… and 当…,
+  also on a line above the date, mark the previous and current period.
+- Note marks such as ※1 and a column of note numbers are left out. A name
+  wrapped over two lines with its amounts between them is one row.
+- The title gives the kind of statement and whether it is consolidated (連結).
+- `check_trial_balance` checks the 合計 row of a trial balance whose account
+  names come first and whose headings name 借方 and 貸方. Rows ending in 計 or
+  利益 are taken as subtotals. Layouts with the account names in the middle are
+  not read.
+- Each value keeps its text, page, position and line id. `△`, `▲` and brackets
+  are negative, a dash is blank and not zero, and anything unclear is
+  `unreadable`. So is an amount whose box is too wide for its text, which
+  often holds a note mark read as a digit.
+- Account names are matched exactly against a list and mapped to EDINET element
+  names, which were checked to exist in the EDINET account list (ESE140115).
+- Rows between the increase in cash and the closing balance, such as cash of a
+  new subsidiary, count towards the closing balance. The operating profit rule
+  is not applied to statements with その他の収益 or その他の費用 (IFRS).
+- A failed rule means the numbers do not add up. The cause may be a misread or
+  the document itself. Rows are never changed; other readings that would fix a
+  rule are returned as suggestions.
+- Only amounts that take part in a rule are checked. A misread detail line such
+  as cash or receivables goes unnoticed.
+- In thousands of yen and larger units a total may differ from its parts by up
+  to one unit per added part.
+
+## Measurement
+
+Pages drawn by `scripts/make-financial.py` (IPA Gothic, invented companies, four
+per statement (balance sheet, income statement, trial balance) and image type), read with `models/local-v6.toml --lang ja --tables`
+and scored by `scripts/eval-financial.py`. Spaces are ignored. Drawn pages are
+much easier than real filings.
+
+| statement | image | rows read by position | rows read from tables | names exact | amounts exact |
+|---|---|---|---|---|---|
+| bs | clean | 68/72 | 56/72 | 68/72 | 144/144 |
+| bs | scan | 36/72 | 32/72 | 36/72 | 144/144 |
+| bs | small | 36/72 | 34/72 | 36/72 | 144/144 |
+| pl | clean | 52/52 | 52/52 | 52/52 | 104/104 |
+| pl | scan | 52/52 | 52/52 | 52/52 | 104/104 |
+| pl | small | 52/52 | 52/52 | 52/52 | 104/104 |
+| tb | clean | 44/44 | 44/44 | 44/44 | 176/176 |
+| tb | scan | 44/44 | 44/44 | 44/44 | 176/176 |
+| tb | small | 44/44 | 44/44 | 44/44 | 176/176 |
+
+The balance sheet misses are kanji read in the wrong form in Japanese text
+(資產 for 資産, 利益剩余金 for 利益剰余金). Account matching folds these. Amounts
+often come with a space after the comma (`888, 458`), which the parser accepts.
+
+With `read_statement` (`examples/financial_check.rs`), every rule passed
+on all 36 pages: no false alarms. The kind and the column headings were right on
+all of them.
+
+### Annual securities reports
+
+Sixteen annual securities reports from EDINET (2026 filings of general
+businesses, drawn at random), eight for development and eight held out. The
+balance sheet, income statement and cash flow pages were drawn at 200 dpi from
+the PDF, read as images, and compared with the XBRL values of the same filing.
+The files are not part of the repository. These are clean renderings, not scans.
+
+| set | amounts of known accounts, correct | amounts not in the XBRL | failed rules | with a correct-looking suggestion |
+|---|---|---|---|---|
+| development | 883/920 (96.0%) | 135/2531 | 3 | 3 |
+| held out | 912/970 (94.0%) | 74/2447 | 6 | 3 |
+| held out, before the fixes made on the development set | 858/970 (88.5%) | - | 19 | 0 |
+
+The filings add up, so each failed rule is a misreading. The common one is a
+note mark such as ※2 read as a digit and joined to the amount
+(`※2 5,677,926` read as `25,677,926`). A box that is too wide for its text now
+marks such an amount unreadable and offers the reading without the digit. This
+turned 54 of 189 wrong amounts on the development set and 42 of 116 on the held
+out set into unreadable ones. The others still pass unnoticed where no rule
+covers them. The held-out set had been measured once before this change, so it
+is no longer unseen. The kind of statement, the unit and the period columns
+were right on every held-out statement. IFRS statements are not supported.

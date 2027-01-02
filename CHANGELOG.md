@@ -76,6 +76,8 @@ version may contain breaking changes.
 
 ### Fixed
 
+- Vertical columns that stand side by side on a mostly horizontal page are read
+  right to left. They were read left to right.
 - Stored PDF text in fonts that use a predefined UTF-16 or UCS-2 map, such as
   `UniJIS-UTF16-H` in the PDFs of EDINET, is read. Before, these pages had no text.
 - A note mark without a number (`※ 19,939`) or with two (`※1,2`) is left out of

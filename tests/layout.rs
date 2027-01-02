@@ -280,3 +280,23 @@ fn a_rule_down_a_dense_page_separates_its_columns() {
     assert!(text.starts_with("l0\nl1\nl2"), "{text}");
     assert!(text.contains("l44\nr0\nr1"), "{text}");
 }
+
+#[test]
+fn vertical_columns_on_a_horizontal_page_are_read_right_to_left() {
+    // Beside the horizontal lines, and below them.
+    for (x, y) in [(260.0, 200.0), (60.0, 200.0)] {
+        let mut boxes = vec![
+            (x + 40.0, y, 20.0, 200.0, "right column"),
+            (x, y, 20.0, 200.0, "left column"),
+        ];
+        boxes.extend([
+            (20.0, 20.0, 200.0, 20.0, "horizontal 0"),
+            (20.0, 60.0, 200.0, 20.0, "horizontal 1"),
+            (20.0, 100.0, 200.0, 20.0, "horizontal 2"),
+        ]);
+        assert_eq!(
+            page(&boxes).plain_text(),
+            "horizontal 0\nhorizontal 1\nhorizontal 2\nright column\nleft column"
+        );
+    }
+}

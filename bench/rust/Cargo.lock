@@ -967,23 +967,49 @@ dependencies = [
 
 [[package]]
 name = "mojifolia"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "397c87ff3df659a8f579992a26f0956d8239cb05c9eb01b56352d5dcc8e98e92"
+checksum = "a5d70bad3664d82f6202d9ea9c6a50c6794581ece7fbfc64e38f4ae9e79859bd"
 dependencies = [
  "encoding_rs",
  "image",
  "lexopt",
  "lopdf",
+ "mojifolia-forms",
+ "mojifolia-invoice",
  "rayon",
  "rten",
  "rten-imageproc",
+ "rten-onnx",
+ "rten-simd",
  "rten-tensor",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "mojifolia-forms"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb6b0f9911168af15f3ca58082ce224257d6c3ac69301d47ab55e37ef3873ee7"
+dependencies = [
+ "serde",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "mojifolia-invoice"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01b8ede42c6a4141f1b3564d0c52523d5741aa7dcaa48e98a1cf732614a822b0"
+dependencies = [
+ "mojifolia-forms",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

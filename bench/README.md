@@ -1,14 +1,14 @@
 # Comparison benchmark
 
-mojifolia 0.2.0 (tag `v0.2.0`) against PaddleOCR 3.8.0, oar-ocr 0.12.1 and
+mojifolia 0.3.0 (tag `v0.3.0`) against PaddleOCR 3.8.0, oar-ocr 0.12.1 and
 Tesseract 5.3.4, with one scorer. Results: [docs/benchmarks.md](../docs/benchmarks.md#comparison-with-other-engines).
 Nothing here runs in CI.
 
 ## Setup (Linux, x86-64)
 
 ```sh
-git worktree add ../v020 v0.2.0
-(cd ../v020 && cargo build --release && scripts/fetch-models.sh && scripts/fetch-tessdata.sh)
+git worktree add ../v030 v0.3.0
+(cd ../v030 && cargo build --release && cargo run --release -- fetch-models models/local.toml models/local-v6.toml models/local-v6-accurate.toml && scripts/fetch-tessdata.sh)
 sudo apt-get install tesseract-ocr fonts-noto-cjk poppler-utils
 python3 -m venv paddle
 paddle/bin/pip install 'paddleocr[doc-parser]==3.8.0' paddlepaddle==3.2.2 onnxruntime==1.31.1
@@ -16,7 +16,7 @@ pip install Pillow apted==1.0.3 rapidfuzz
 (cd bench/rust && cargo build --release)
 bench/fetch-table-models.sh table-models
 
-export MOJIFOLIA_BIN=$PWD/../v020/target/release/mojifolia MODELS=$PWD/../v020/models
+export MOJIFOLIA_BIN=$PWD/../v030/target/release/mojifolia MODELS=$PWD/../v030/models
 export PADDLE_PYTHON=$PWD/paddle/bin/python TABLE_MODELS=$PWD/table-models
 export ORT_DYLIB_PATH=$(ls $PWD/paddle/lib/python*/site-packages/onnxruntime/capi/libonnxruntime.so*)
 ```
@@ -68,7 +68,7 @@ of `score.py`.
 
 | Engine | Models | Settings |
 |---|---|---|
-| mojifolia-v5, -v6 | `models/local.toml`, `models/local-v6.toml` | defaults |
+| mojifolia-v5, -v6, -accurate | `models/local.toml`, `models/local-v6.toml`, `models/local-v6-accurate.toml` | defaults |
 | tesseract-fast, -best | pinned by `scripts/fetch-tessdata.sh` | `preserve_interword_spaces=1`; synthetic `--psm 6`; scans `--psm 3` (`ko`: 6), vertical models for `ja`, `zh-Hant` |
 | paddle-same | PP-OCRv6 small (`ko`: korean_PP-OCRv5_mobile_rec) | no orientation or unwarping |
 | paddle-default | PaddleOCR's own choice per language | no orientation or unwarping |
@@ -81,3 +81,26 @@ The engines get no language detection: each is told the language of the page.
 YomiToku is not included: its
 [usage guideline](https://kotaro-kinoshita.github.io/yomitoku/en/commercial_use_guideline)
 forbids benchmarking aimed at developing competing products.
+
+## Unseen material: dev, check and final
+
+`split.py` puts every publisher in one of three sets by a hash of its key: dev
+(about 30 %, free to look at and tune on), check (20 %, totals only) and final
+(50 %, scored once per release). Material that had been used before is dev.
+The documents themselves are not in the repository.
+
+| Script | What it does |
+|---|---|
+| `fields.py` | Scores records of fields: item accuracy, exact documents, missing, wrong, and wrong values that nothing flagged |
+| `edinet.py` | Fetches annual securities reports from EDINET, reads the statement pages and compares the amounts with the XBRL of the same filing (`EDINET_API_KEY` needed) |
+| `documents.py` | Reads invoices and receipts with `read --invoice` and compares them with a truth file next to each |
+| `lock.py` | Records programs and model checksums in `environment.json` and stops when they differ |
+
+```sh
+python3 bench/lock.py check bench/environment.json
+python3 bench/edinet.py fetch data --count 220
+python3 bench/edinet.py pages data/final
+python3 bench/edinet.py read data/final out/final      # examples/financial_check must be built
+python3 bench/edinet.py records data/final out/final final.jsonl
+python3 bench/fields.py final.jsonl --group standard
+```

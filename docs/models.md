@@ -52,7 +52,7 @@ can still come out in the common form.
 
 `models/local-v6-accurate.toml` uses the larger PP-OCRv6 models and reads pages
 at up to 2560 px. It finds more text (see
-[benchmarks](benchmarks.md#after-020-small-print-and-the-accurate-configuration))
+[benchmarks](benchmarks.md#comparison-with-other-engines))
 and takes about five times as long as `local-v6.toml`, with about 2 GB of memory.
 
 ```sh

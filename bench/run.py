@@ -3,7 +3,7 @@
 
 usage: run.py <engine> <page dir> <out dir> [--limit N] [--tables]
 
-engines: mojifolia-v5 mojifolia-v6 tesseract-fast tesseract-best
+engines: mojifolia-v5 mojifolia-v6 mojifolia-accurate tesseract-fast tesseract-best
          paddle-same paddle-default paddle-structure oar oar-table
 
 A prediction is {"lines": [{"text", "box"}], "seconds", "peak_mb"?, "failed"}.
@@ -61,7 +61,7 @@ def per_process(engine, images, out, models, tables):
         for image in images:
             lang = language(image)
             if kind == "mojifolia":
-                manifest = models / ("local.toml" if variant == "v5" else "local-v6.toml")
+                manifest = models / ({"v5": "local.toml", "v6": "local-v6.toml", "accurate": "local-v6-accurate.toml"}[variant])
                 result = work / (image.stem + ".json")
                 command = [str(pathlib.Path(os.environ["MOJIFOLIA_BIN"]).resolve()), "recognize", str(image),
                            "--models", str(manifest), "--lang", lang, "--format", "json"]
@@ -112,11 +112,16 @@ def main():
     p.add_argument("out", type=pathlib.Path)
     p.add_argument("--limit", type=int)
     p.add_argument("--tables", action="store_true")
+    p.add_argument("--resume", action="store_true", help="skip pages already predicted")
     a = p.parse_args()
     models = pathlib.Path(os.environ.get("MODELS", REPO / "models")).resolve()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     images = [i.resolve() for i in pages(a.pages)][:a.limit]
+    if a.resume:
+        images = [i for i in images if not (out / f"{i.stem}.json").exists()]
+    if not images:
+        return
     if a.engine.startswith(("mojifolia-", "tesseract-")):
         per_process(a.engine, images, out, models, a.tables)
     else:

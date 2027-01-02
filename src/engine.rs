@@ -10,8 +10,9 @@ use crate::backend::{incomplete, merge, Detector, Forms, Orienter, Reading, Reco
 use crate::cjk::{is_han, is_hangul, is_kana, is_new_form, is_old_form};
 use crate::models::{Files, Manifest, OrientationSpec, RecognizerSpec};
 use crate::{
-    add_tables, build_page_with_rules, find_rules, Candidate, Direction, Error, Language,
-    LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Rules, Score, Transform, Warning,
+    add_tables, build_page_with_rules, find_rules, Candidate, Detections, Direction, Error,
+    Language, LineStatus, ModelRef, Page, Point, Quad, RecognizedLine, Region, Rules, Score,
+    Transform, Warning, DETECTION_SCHEMA_VERSION,
 };
 
 /// Bounds on the work a single input can cause.
@@ -50,12 +51,23 @@ pub struct Options {
     pub tables: bool,
     /// Flag unsure characters and suggest look-alikes. Text is not changed.
     pub review: bool,
+    /// Longest side in pixels of the image given to the text detector, instead
+    /// of the one in the manifest. Larger values keep small text on large
+    /// images, such as screenshots, at the cost of time and memory. Images are
+    /// never enlarged.
+    pub detection_max_side: Option<u32>,
+    /// `[left, top, width, height]` in pixels of the only part of the image in
+    /// which [`Engine::detect_rgb`] looks for text, which is faster than the
+    /// whole image. Boxes are still given in the coordinates of the image.
+    /// Recognition rejects it.
+    pub region: Option<[u32; 4]>,
     pub limits: Limits,
 }
 
 impl Options {
     /// Options from a JSON object with the optional keys `language`,
-    /// `orient`, `deskew`, `tables` and `review`. An empty string means the
+    /// `orient`, `deskew`, `tables`, `review`, `detection_max_side`
+    /// and `region`. An empty string means the
     /// defaults. The language bindings use this.
     pub fn from_json(json: &str) -> Result<Self, Error> {
         #[derive(serde::Deserialize, Default)]
@@ -66,13 +78,20 @@ impl Options {
             deskew: bool,
             tables: bool,
             review: bool,
+            detection_max_side: Option<u32>,
+            region: Option<[u32; 4]>,
         }
         let keys: Keys = if json.trim().is_empty() {
             Keys::default()
         } else {
             serde_json::from_str(json).map_err(|e| Error::InvalidOptions(e.to_string()))?
         };
-        Ok(Self::default()
+        let options = Self {
+            detection_max_side: keys.detection_max_side,
+            region: keys.region,
+            ..Self::default()
+        };
+        Ok(options
             .with_language(keys.language.unwrap_or_default())
             .with_orientation(keys.orient)
             .with_deskew(keys.deskew)
@@ -102,6 +121,16 @@ impl Options {
 
     pub fn with_review(mut self, on: bool) -> Self {
         self.review = on;
+        self
+    }
+
+    pub fn with_detection_max_side(mut self, pixels: u32) -> Self {
+        self.detection_max_side = Some(pixels);
+        self
+    }
+
+    pub fn with_region(mut self, region: [u32; 4]) -> Self {
+        self.region = Some(region);
         self
     }
 
@@ -425,6 +454,11 @@ impl Engine {
     ) -> Result<(Page, Timings), Error> {
         let mut timings = Timings::default();
         check_buffer(width, height, rgb, options)?;
+        if options.region.is_some() {
+            return Err(Error::InvalidOptions(
+                "region applies to detection only".into(),
+            ));
+        }
         let auto = options.language == Language::Auto;
         let (primary, korean) = self.readers(options)?;
 
@@ -460,7 +494,11 @@ impl Engine {
         };
         // Loading takes a visible share of the time of a page, so it runs
         // beside the detector.
-        let detect = || self.detector.detect(image, options.limits.max_lines);
+        let detect = || {
+            let max_side = options.detection_max_side;
+            self.detector
+                .detect(image, options.limits.max_lines, max_side)
+        };
         let detection = rten::thread_pool().run(|| rayon::join(detect, load)).0?;
         timings.detection = since(start);
         let start = clock();
@@ -487,6 +525,127 @@ impl Engine {
         )?;
         timings.analysis = since(start);
         Ok((page, timings))
+    }
+
+    /// Decode a PNG, JPEG or WebP image and find where its text lines are,
+    /// without reading them. No recognizer is loaded.
+    pub fn detect_bytes(&self, bytes: &[u8], options: &Options) -> Result<Detections, Error> {
+        if bytes.starts_with(b"%PDF") {
+            return Err(Error::PdfUnsupported);
+        }
+        let (width, height, rgb) = decode_rgb(bytes, options.limits)?;
+        self.detect_rgb(width, height, &rgb, options)
+    }
+
+    /// Like [`Engine::detect_bytes`] for 8-bit RGB pixels, row major without
+    /// padding. Of the options, `orientation`, `detection_max_side`, `region`
+    /// and `limits` apply.
+    pub fn detect_rgb(
+        &self,
+        width: u32,
+        height: u32,
+        rgb: &[u8],
+        options: &Options,
+    ) -> Result<Detections, Error> {
+        check_buffer(width, height, rgb, options)?;
+        if let Some([left, top, w, h]) = options.region {
+            let inside = |at: u32, size: u32, side: u32| {
+                size > 0 && at.checked_add(size).is_some_and(|end| end <= side)
+            };
+            if !inside(left, w, width) || !inside(top, h, height) {
+                return Err(Error::InvalidOptions(
+                    "region is empty or outside the image".into(),
+                ));
+            }
+            let row = width as usize * 3;
+            let from = left as usize * 3;
+            let pixels: Vec<u8> = rgb
+                .chunks_exact(row)
+                .skip(top as usize)
+                .take(h as usize)
+                .flat_map(|line| &line[from..from + w as usize * 3])
+                .copied()
+                .collect();
+            let whole = Options {
+                region: None,
+                ..*options
+            };
+            let mut found = self.detect_rgb(w, h, &pixels, &whole)?;
+            (found.width, found.height) = (width, height);
+            for point in found.regions.iter_mut().flat_map(|r| &mut r.quad.0) {
+                point.x += f64::from(left);
+                point.y += f64::from(top);
+            }
+            return Ok(found);
+        }
+        let original = image(width, height, rgb);
+        let mut page_warnings = Vec::new();
+        let quarters = if options.orientation {
+            self.page_turns(original, &mut page_warnings)?
+        } else {
+            0
+        };
+        let turn = Transform::quarter_turns_cw(quarters, width.into(), height.into());
+        let turned =
+            (quarters != 0).then(|| turn_pixels(rgb, original.width, original.height, quarters));
+        let upright = turned.as_ref().map_or(original, |(data, w, h)| RgbImage {
+            data,
+            width: *w,
+            height: *h,
+        });
+        let max_side = options.detection_max_side;
+        let found = self
+            .detector
+            .detect(upright, options.limits.max_lines, max_side)?;
+        let back = turn
+            .inverse()
+            .ok_or_else(|| Error::Inference("page rotation is not invertible".into()))?;
+        let mut regions: Vec<Region> = found
+            .quads
+            .into_iter()
+            .zip(found.scores)
+            .map(|(quad, score)| Region {
+                direction: Direction::of(&quad),
+                quad: back.apply_quad(quad),
+                score,
+            })
+            .collect();
+        // Top to bottom, then left to right. This is not a reading order.
+        regions.sort_by(|a, b| {
+            let (al, at, ..) = a.quad.bounds();
+            let (bl, bt, ..) = b.quad.bounds();
+            at.total_cmp(&bt).then(al.total_cmp(&bl))
+        });
+        let det = self.detector.spec();
+        let orienter = self.orienter.as_ref().filter(|_| options.orientation);
+        let models = orienter
+            .map(|o| ModelRef {
+                role: "orientation".into(),
+                id: o.spec.id.clone(),
+                sha256: o.spec.sha256.clone(),
+            })
+            .into_iter()
+            .chain([ModelRef {
+                role: "detection".into(),
+                id: det.id.clone(),
+                sha256: det.sha256.clone(),
+            }])
+            .collect();
+        Ok(Detections {
+            schema_version: DETECTION_SCHEMA_VERSION.into(),
+            width,
+            height,
+            models,
+            warnings: page_warnings
+                .into_iter()
+                .map(|(code, message)| Warning {
+                    code: code.into(),
+                    message: message.into(),
+                    line_id: None,
+                })
+                .collect(),
+            regions,
+        })
     }
 
     fn readers(&self, options: &Options) -> Result<(&Slot, Option<&Slot>), Error> {
@@ -870,7 +1029,7 @@ impl Engine {
             lines,
             options,
             (0, turn, Vec::new()),
-            self.detector.resize(image),
+            self.detector.resize(image, options.detection_max_side),
             dark_rules(image),
         )
     }

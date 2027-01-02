@@ -16,6 +16,8 @@ pub(crate) struct Manifest {
     pub detection: DetectionSpec,
     /// Page orientation classifier, used only on request.
     pub orientation: Option<OrientationSpec>,
+    /// Empty or absent if the manifest is only used to detect text.
+    #[serde(default)]
     pub recognizers: BTreeMap<String, RecognizerSpec>,
 }
 

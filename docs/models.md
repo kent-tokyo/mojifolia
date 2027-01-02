@@ -60,6 +60,13 @@ scripts/fetch-models.sh --accurate
 mojifolia recognize page.png --models models/local-v6-accurate.toml --lang ja
 ```
 
+## Detection only
+
+`models/local-detect.toml` is for `mojifolia detect` on screenshots. It lists no
+recognizer, shrinks images to 960 px and draws tighter boxes
+(`unclip_ratio = 0.7`) than the other manifests. It uses the files that
+`scripts/fetch-models.sh` gets.
+
 ## Handwriting
 
 Handwriting support is experimental. Use `models/local-handwriting.toml`:

@@ -154,7 +154,24 @@ fn item_sums(invoice: &Invoice) -> Vec<Check> {
         || term("amounts".into(), None),
         |t| Term::known("amounts", t),
     );
-    let all = check_equals("items_sum", stated, &amounts(None), 0);
+    let mut all = check_equals("items_sum", stated, &amounts(None), 0);
+    // An item priced with tax among totals without it cannot be added up.
+    let with_tax = |i: &Item| {
+        i.description
+            .as_ref()
+            .is_some_and(|d| d.raw.contains("（税込）"))
+    };
+    let mixed = invoice.items.iter().any(with_tax)
+        && invoice
+            .tax_summary
+            .iter()
+            .any(|l| l.tax_included == Some(false));
+    let unsure = |check: &mut Check| {
+        if mixed && check.status == Status::Failed {
+            check.status = Status::Unknown;
+        }
+    };
+    unsure(&mut all);
     if !rates.iter().all(Option::is_some) {
         return vec![all];
     }
@@ -176,6 +193,7 @@ fn item_sums(invoice: &Invoice) -> Vec<Check> {
             }
         }
     }
+    per_rate.iter_mut().for_each(unsure);
     per_rate.push(all);
     per_rate
 }

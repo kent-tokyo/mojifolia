@@ -386,9 +386,13 @@ pub fn amounts_in(text: &str) -> Vec<(usize, i64)> {
             last -= 1;
         }
         let before = i.checked_sub(1).map(|j| chars[j].1);
-        let after = chars.get(last).map(|c| c.1);
+        let mut after = chars.get(last).map(|c| c.1);
+        // "1 点" is a count, not an amount.
+        if after == Some(' ') && chars.get(last + 1).is_some_and(|c| c.1 == '点') {
+            after = Some('点');
+        }
         let joined = |c: Option<char>| {
-            c.is_some_and(|c| c.is_ascii_alphabetic() || "%./年月日-:".contains(c))
+            c.is_some_and(|c| c.is_ascii_alphabetic() || "%./年月日点-:".contains(c))
         };
         // "1,000-" after a yen sign is still an amount.
         let yen = before == Some('¥');

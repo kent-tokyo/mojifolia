@@ -261,3 +261,20 @@ fn a_slip_number_is_not_a_price() {
     ]));
     assert_eq!(amounts(&invoice), [300]);
 }
+
+#[test]
+fn the_examples_of_the_tax_agency() {
+    // A count column, a note after a price and a tax on the next row.
+    let invoice = read(&document(&[
+        &[(40.0, "ボールペン"), (160.0, "1点"), (300.0, "¥218")],
+        &[(40.0, "たばこ"), (300.0, "¥580"), (420.0, "税込")],
+        &[(40.0, "税抜10%対象"), (300.0, "¥745")],
+        &[(80.0, "消費税"), (300.0, "¥74")],
+        &[(40.0, "合計"), (300.0, "¥819")],
+    ]));
+    assert_eq!(amounts(&invoice), [218, 580]);
+    assert_eq!(text(&invoice.items[0].description), "ボールペン");
+    assert_eq!(status(&invoice, "tax_10"), Status::Passed);
+    assert_eq!(status(&invoice, "total"), Status::Passed);
+    assert_eq!(status(&invoice, "items_sum"), Status::Unknown);
+}

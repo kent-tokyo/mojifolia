@@ -200,4 +200,5 @@ on sample invoices and receipts
 ([`scripts/make-invoices.py`](../scripts/make-invoices.py),
 [`scripts/make-receipts.py`](../scripts/make-receipts.py) and 10 sample images of
 [Japan OCR Mini Benchmark](https://huggingface.co/datasets/K10124/japan-ocr-mini-benchmark),
-CC BY 4.0), not on photographs of paper receipts.
+CC BY 4.0) and four receipt examples in National Tax Agency guidance, not on
+photographs of paper receipts.

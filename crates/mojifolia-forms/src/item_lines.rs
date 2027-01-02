@@ -97,6 +97,8 @@ struct Priced {
     raw: String,
     piece: Piece,
     marked: bool,
+    /// A count in a column of its own, such as `1点`.
+    count: Option<(i64, String, Piece)>,
 }
 
 /// `¥1,000` or `300円`, which need no column to be a price.
@@ -105,32 +107,57 @@ fn marked(text: &str) -> bool {
     s.contains('¥') || s.ends_with('円') || s.ends_with("円)")
 }
 
-fn priced(row: &Row, columns: &[f64]) -> Option<Priced> {
-    let last = row.pieces.last()?;
+/// `1点` on its own.
+fn count(text: &str, units: &[String]) -> Option<(i64, String)> {
+    let s = compact(text);
+    let (count, unit) = leading_number(&s)?;
+    units
+        .iter()
+        .find(|u| compact(u) == unit)
+        .map(|u| (count, u.clone()))
+}
+
+/// Notes that may follow a price in a column of their own.
+const NOTES: [&str; 6] = ["税込", "税抜", "内税", "外税", "※", "軽"];
+
+fn priced(row: &Row, columns: &[f64], units: &[String]) -> Option<Priced> {
+    let mut pieces = &row.pieces[..];
+    let mut note = String::new();
+    while let Some((last, rest)) = pieces.split_last() {
+        if !NOTES.contains(&compact(&last.text).as_str()) {
+            break;
+        }
+        note = last.text.trim().to_owned() + &note;
+        pieces = rest;
+    }
+    let last = pieces.last()?;
     // A mark of the reduced rate may follow the price.
     let (text, mark) = match last.text.trim().strip_suffix(['※', '*', '軽']) {
         Some(t) => (t.trim_end(), true),
         None => (last.text.trim(), false),
     };
-    let (name, name_piece, price) = match parse_amount(text) {
-        Parsed::Amount(_) if row.pieces.len() > 1 => {
-            let names: Vec<&str> = row.pieces[..row.pieces.len() - 1]
-                .iter()
-                .map(|p| p.text.trim())
-                .collect();
-            (names.join(" "), row.pieces[0].clone(), text.to_owned())
-        }
+    let mut head = &pieces[..pieces.len() - 1];
+    let counted = match head.split_last() {
+        Some((p, rest)) if !rest.is_empty() => count(&p.text, units).map(|(n, u)| {
+            head = rest;
+            (n, u, p.clone())
+        }),
+        _ => None,
+    };
+    let names = || head.iter().map(|p| p.text.trim());
+    let (mut name, name_piece, price) = match parse_amount(text) {
+        Parsed::Amount(_) if !head.is_empty() => (
+            names().collect::<Vec<_>>().join(" "),
+            head[0].clone(),
+            text.to_owned(),
+        ),
         Parsed::Amount(_) => return None,
         // The name and the price were recognized as one line.
         _ => {
             let at = text.rfind(['¥', '￥'])?;
-            let name = text[..at].trim_end().to_owned();
-            let head: Vec<&str> = row.pieces[..row.pieces.len() - 1]
-                .iter()
-                .map(|p| p.text.trim())
-                .chain([name.as_str()])
-                .collect();
-            (head.join(" "), row.pieces[0].clone(), text[at..].to_owned())
+            let name = text[..at].trim_end();
+            let all: Vec<&str> = names().chain([name]).collect();
+            (all.join(" "), pieces[0].clone(), text[at..].to_owned())
         }
     };
     let Parsed::Amount(amount) = parse_amount(&price) else {
@@ -144,13 +171,36 @@ fn priced(row: &Row, columns: &[f64]) -> Option<Priced> {
     if !(marked(&price) || aligned) || !name.chars().any(char::is_alphabetic) {
         return None;
     }
+    // "コーラ 1点" read as one line.
+    let mut counted = counted;
+    if counted.is_none() {
+        if let Some(stem) = name.trim_end().strip_suffix('点') {
+            let stem = stem.trim_end();
+            let digits = stem
+                .chars()
+                .rev()
+                .take_while(|c| narrow(*c).is_ascii_digit());
+            let at = stem.len() - digits.map(char::len_utf8).sum::<usize>();
+            let number: String = stem[at..].chars().map(narrow).collect();
+            let before = &stem[..at];
+            if let (Ok(n), true) = (number.parse(), before.ends_with([' ', '※'])) {
+                counted = Some((n, "点".to_owned(), name_piece.clone()));
+                name = before.trim_end().to_owned();
+            }
+        }
+    }
+    // "税込" on an item says how its price is stated.
+    if note.contains("税込") {
+        name.push_str("（税込）");
+    }
     Some(Priced {
         name,
         name_piece,
         amount,
         raw: price,
         piece: last.clone(),
-        marked: mark,
+        marked: mark || note.contains('※') || note.contains('軽'),
+        count: counted,
     })
 }
 
@@ -234,7 +284,7 @@ pub(crate) fn item_lines(spec: &ItemLines, document: &Document) -> Table {
             ))
         });
         let item = match &found {
-            None => priced(row, &columns),
+            None => priced(row, &columns, &spec.units),
             // "2コ×単150  ¥300" under the name of the item.
             Some((q, i)) => {
                 let after = row.pieces.len() > i + 1
@@ -250,6 +300,7 @@ pub(crate) fn item_lines(spec: &ItemLines, document: &Document) -> Table {
                         raw: price.text.clone(),
                         piece: price.clone(),
                         marked: false,
+                        count: None,
                     }),
                     _ => None,
                 }
@@ -317,6 +368,17 @@ fn table_row(spec: &ItemLines, row: &Row, item: Priced) -> TableRow {
         "amount".to_owned(),
         value(&item.piece, &item.raw, Parsed::Amount(amount)),
     );
+    if let Some((n, unit, piece)) = item.count {
+        let parsed = Parsed::Decimal {
+            digits: n,
+            scale: 0,
+        };
+        cells.insert("quantity".to_owned(), value(&piece, &piece.text, parsed));
+        cells.insert(
+            "unit".to_owned(),
+            value(&piece, &unit, Parsed::Text(unit.clone())),
+        );
+    }
     TableRow {
         cells,
         page: row.page,

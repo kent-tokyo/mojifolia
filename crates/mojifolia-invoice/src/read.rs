@@ -379,7 +379,10 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Vec<TaxLine> {
             .collect()
     });
     let mut lines: Vec<TaxLine> = Vec::new();
+    // The rate of the row above, while its tax is still to come.
+    let mut open: Option<usize> = None;
     for row in document.rows() {
+        let above = open.take();
         if item_rows.contains(&(row.page, row.top())) {
             continue;
         }
@@ -392,6 +395,22 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Vec<TaxLine> {
             ends.push(text.len());
         }
         let rates = percentages(&text);
+        // "消費税 ¥74" under "10%対象 ¥745".
+        if let (Some(index), true) = (above, rates.is_empty()) {
+            let mut amounts = amounts_in(&text).into_iter();
+            if let (true, Some((at, value)), None) = (
+                Normalized::new(&text).contains("消費税"),
+                amounts.next(),
+                amounts.next(),
+            ) {
+                if let Some(piece) = ends.iter().position(|&e| at < e) {
+                    let piece = &row.pieces[piece];
+                    let mut read = Value::from_piece(piece, &piece.text, ValueType::Text);
+                    read.parsed = Parsed::Amount(value);
+                    lines[index].tax.get_or_insert(read);
+                }
+            }
+        }
         for (i, &(after, rate)) in rates.iter().enumerate() {
             // The words of this rate run from the previous rate to the next.
             let before = i.checked_sub(1).map_or(0, |j| rates[j].0);
@@ -453,6 +472,9 @@ fn tax_summary(document: &Document, items: Option<&Table>) -> Vec<TaxLine> {
                 });
             let line = &mut lines[index];
             line.tax_included = line.tax_included.or(included);
+            if line.tax.is_none() && found.iter().all(|f| f.0 == Names::Amount) {
+                open = Some(index);
+            }
             for (names, value) in found {
                 let slot = match names {
                     Names::Amount => &mut line.amount,

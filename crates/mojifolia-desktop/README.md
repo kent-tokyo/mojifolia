@@ -65,6 +65,9 @@ if result["status"] == "ok":
   the program that runs the search.
 - Only the client area of a window on Windows is searched. Minimized windows are
   not.
+- On macOS, two windows of one application that lie exactly on each other
+  cannot be told apart by the accessibility interface: `auto` then reads the
+  picture, and `ax` reports `backend_unavailable`.
 - The macOS side is type checked but has not been run on a Mac, and no time or
   accuracy has been measured there. The Windows side is tested in CI against a
   window with standard controls.

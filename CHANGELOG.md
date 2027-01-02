@@ -5,6 +5,13 @@ version may contain breaking changes.
 
 ## Unreleased
 
+### Fixed
+
+- Desktop search on macOS finds elements that are named only by their
+  description, such as the buttons of Calculator.
+- Desktop search on macOS reads the picture, instead of failing, when two windows
+  of one application have the same place and size.
+
 ### Added
 
 - `mojifolia fetch-models`: downloads the models of a manifest and checks them.

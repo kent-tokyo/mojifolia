@@ -11,6 +11,7 @@ struct State {
     /// (x, y, text) of the lines of the picture, at 2 pixels per point.
     lines: Vec<(f64, f64, &'static str)>,
     error: Option<Error>,
+    elements_error: Option<Error>,
     secrets: Vec<Rect>,
     dirty: bool,
     seen: Vec<u8>,
@@ -42,6 +43,9 @@ impl Backend for Fake {
         _deadline: Instant,
         visit: &mut dyn FnMut(Element) -> bool,
     ) -> Result<bool, Error> {
+        if let Some(e) = &self.0.lock().unwrap().elements_error {
+            return Err(e.clone());
+        }
         let elements = self.0.lock().unwrap().elements.clone();
         for element in elements {
             if !visit(element) {
@@ -296,6 +300,30 @@ fn failures_are_told_apart() {
         Status::AccessDenied
     );
     assert!(finder.find(" ", &search()).is_err());
+}
+
+#[test]
+fn the_picture_is_read_when_elements_cannot_be_listed() {
+    let state = State {
+        elements_error: Some(Error::Unavailable("2 windows match".into())),
+        lines: vec![(0.0, 0.0, "保存")],
+        ..State::default()
+    };
+    let (mut finder, _) = setup(state, AREA);
+    let result = finder.find("保存", &search()).unwrap();
+    assert_eq!(
+        (result.status, result.completed),
+        (Status::Ok, vec![Source::Ocr])
+    );
+    assert_eq!(result.reason, "2 windows match");
+    let only = Search {
+        mode: Mode::Ax,
+        ..search()
+    };
+    assert_eq!(
+        finder.find("保存", &only).unwrap().status,
+        Status::BackendUnavailable
+    );
 }
 
 #[test]

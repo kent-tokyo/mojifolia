@@ -1,5 +1,6 @@
 """Run from the repository root after installing the wheel."""
 import pathlib
+import sys
 import unittest
 
 import mojifolia

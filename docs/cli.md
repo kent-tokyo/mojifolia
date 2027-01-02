@@ -103,6 +103,7 @@ mojifolia read sds.pdf --sds
 | `--tax-invoice` | off | Write a [tax invoice of another country](forms.md#tax-invoices-of-other-countries) as JSON instead |
 | `--trade` | off | Write a [trade document](forms.md#trade-documents) as JSON instead |
 | `--form <toml>` | off | Write the fields and tables of a [template](forms.md#templates) as JSON instead |
+| `--jp-pint <json>` | off | Write the invoice as [JP PINT](forms.md#jp-pint) XML; the file states what the invoice does not show |
 | `--sds` | off | Write the [sections of a safety data sheet](bindings.md#safety-data-sheets) as JSON instead |
 
 `--lang`, `--orient`, `--deskew`, `--tables` and `--review` work as for

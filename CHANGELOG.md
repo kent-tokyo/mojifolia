@@ -37,6 +37,8 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
   and `registration_on` for the registration number Web-API (nothing is sent).
 - `mojifolia lookup` asks the Web-API about one registration number. It sends
   nothing unless `MOJIFOLIA_NTA_ID` holds your application ID.
+- `to_jp_pint` and `read --jp-pint` write an invoice in yen as a JP PINT XML
+  invoice. Not yet checked against the Peppol validation rules.
 - Invoices: English total labels, totals written as `JPY`, company names ending
   in Ltd, Inc, G.K. or K.K. or set one character at a time.
 - Receipts: `issuer.name` is the shop and branch and `issuer.company` the

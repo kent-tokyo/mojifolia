@@ -1,4 +1,4 @@
-# Finds more text than local-v6.toml and takes about three times as long, with
+# Finds more text than local-v6.toml and takes about five times as long, with
 # about 2 GB of memory. Get the models with scripts/fetch-models.sh --accurate
 schema_version = 1
 

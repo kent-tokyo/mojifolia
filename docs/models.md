@@ -51,8 +51,9 @@ can still come out in the common form.
 ## Higher accuracy
 
 `models/local-v6-accurate.toml` uses the larger PP-OCRv6 models and reads pages
-at up to 2560 px. It finds more text, mostly in small or old print, and takes
-about three times as long as `local-v6.toml`, with about 2 GB of memory.
+at up to 2560 px. It finds more text (see
+[benchmarks](benchmarks.md#after-020-small-print-and-the-accurate-configuration))
+and takes about five times as long as `local-v6.toml`, with about 2 GB of memory.
 
 ```sh
 scripts/fetch-models.sh --accurate

@@ -8,7 +8,7 @@ version may contain breaking changes.
 ### Added
 
 - `models/local-v6-accurate.toml` (`scripts/fetch-models.sh --accurate`): the
-  larger PP-OCRv6 models, which find more text at about three times the time.
+  larger PP-OCRv6 models, which find more text at about five times the time.
 - `local-v6.toml` detects a low-resolution page with small text a second time,
   enlarged (`small_text` in the manifest).
 - Japanese and Chinese lines keep ordinary digits, letters and `%` where the

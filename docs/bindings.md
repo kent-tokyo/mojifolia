@@ -114,6 +114,26 @@ raw RGB pixels, which skips image encoding.
 The result is the [detection JSON](json.md#detection). The interfaces return
 positions only: to find a button by its text, recognize the image.
 
+## Desktop search
+
+On Windows and macOS the Python binding also finds a text in the window of an
+application and returns where it is, as the
+[mojifolia-desktop](../crates/mojifolia-desktop/README.md) crate does.
+
+```python
+for window in mojifolia.windows():
+    print(window["id"], window["title"])
+
+finder = mojifolia.TextFinder("models/local-v6.toml", window=None)  # in front
+result = finder.find("保存")               # also contains, mode, roi, timeout_ms, nfkc
+results = finder.find_many(["開く", "閉じる"])
+positions = finder.detect_regions()        # without reading
+```
+
+Without a manifest only the accessibility interface is searched. A missing
+permission raises `PermissionError`, and a window that cannot be opened
+`RuntimeError`; failures during a search are the `status` of its result.
+
 ## MCP server
 
 AI assistants such as Claude Desktop and Claude Code can read documents through

@@ -1,7 +1,7 @@
-# A window with standard controls for windows_smoke.py.
+# A window with standard controls for tests/windows.rs.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "desktop_text test"
+$form.Text = "mojifolia desktop test"
 $form.ClientSize = New-Object System.Drawing.Size(420, 240)
 $y = 20
 foreach ($text in "保存", "保存先", "キャンセル") {

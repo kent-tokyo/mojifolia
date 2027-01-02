@@ -1,13 +1,11 @@
 name: desktop
 
-# The Python search module. The Windows job builds the mojifolia module and
-# searches a real window, so it runs only when the module or its binding change.
+# Searches a real window on Windows. ci.yml tests the rest of the crate.
 on:
   pull_request:
     paths: &paths
       - ".github/workflows/desktop.yml"
-      - "desktop/**"
-      - "bindings/python/**"
+      - "crates/mojifolia-desktop/**"
       - "!**.md"
   push:
     branches: [claude/project-thread-4rk594]
@@ -28,18 +26,14 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_RELEASE_LTO: "false"
-      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
-            bindings/target
-          key: desktop-${{ runner.os }}-${{ hashFiles('bindings/Cargo.lock') }}
+            target
+          key: desktop-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: desktop-${{ runner.os }}-
       - uses: actions/cache@v5
         with:
@@ -48,10 +42,4 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: scripts/fetch-models.sh
         shell: bash
-      - run: |
-          pip install "maturin>=1.9,<2" pillow
-          maturin build --release -m bindings/python/Cargo.toml -o wheels
-          pip install (Get-ChildItem wheels/*.whl).FullName
-          pip install ./desktop
-      - run: python desktop/tests/test_finder.py
-      - run: python desktop/tests/windows_smoke.py
+      - run: cargo test --release -p mojifolia-desktop --test windows -- --include-ignored --nocapture

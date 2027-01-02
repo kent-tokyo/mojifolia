@@ -1,9 +1,15 @@
 //! Python module `mojifolia`. Results are the dictionaries of the JSON output.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
-use ::mojifolia::{read_document, Engine as Core, Error, Intake, Options, Point, Quad};
-use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
+use ::mojifolia::{read_document, Engine as Core, Error, Intake, Options};
+use mojifolia_desktop::{
+    windows_on_screen, Error as DesktopError, Match, Mode, MojifoliaOcr, Rect, Search,
+    TextFinder as Finder, TextReader,
+};
+use pyo3::exceptions::{PyOSError, PyPermissionError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -129,37 +135,6 @@ impl Engine {
         py.import("json")?.call_method1("loads", (json,))
     }
 
-    /// Read only the lines in `quads`, which `detect_rgb` found on the same
-    /// pixels, and return the page dictionary of them. Reading a few lines at a
-    /// time lets a search stop early.
-    #[pyo3(signature = (width, height, rgb, quads, *, language="auto"))]
-    fn read_regions<'py>(
-        &self,
-        py: Python<'py>,
-        width: u32,
-        height: u32,
-        rgb: &Bound<'py, PyBytes>,
-        quads: Vec<[(f64, f64); 4]>,
-        language: &str,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let language = language.parse().map_err(PyValueError::new_err)?;
-        let options = Options::default().with_language(language);
-        let quads = quads
-            .into_iter()
-            .map(|q| Quad(q.map(|(x, y)| Point { x, y })))
-            .collect();
-        let rgb = rgb.as_bytes();
-        let json = py
-            .detach(|| {
-                let lines = self.0.read_lines(width, height, rgb, quads, &options)?;
-                self.0
-                    .assemble(width, height, rgb, lines, &options)?
-                    .to_json()
-            })
-            .map_err(error)?;
-        py.import("json")?.call_method1("loads", (json,))
-    }
-
     /// Like `read`, but returns safety data sheet sections.
     #[pyo3(signature = (data, *, language="auto"))]
     fn read_sds<'py>(
@@ -190,9 +165,180 @@ fn read_stored_sds<'py>(
     read_json(py, None, data.as_bytes(), "", |d| d.sds().to_json())
 }
 
+fn desktop_error(e: DesktopError) -> PyErr {
+    let message = e.to_string();
+    match e {
+        DesktopError::AccessDenied(_) => PyPermissionError::new_err(message),
+        DesktopError::Invalid(_) => PyValueError::new_err(message),
+        _ => PyRuntimeError::new_err(message),
+    }
+}
+
+/// A value of the desktop search as Python's own lists and dictionaries.
+fn to_python<'py>(py: Python<'py>, value: &impl serde::Serialize) -> PyResult<Bound<'py, PyAny>> {
+    let json = serde_json::to_string(value).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+    py.import("json")?.call_method1("loads", (json,))
+}
+
+fn rect((x, y, width, height): (f64, f64, f64, f64)) -> Rect {
+    Rect::new(x, y, width, height)
+}
+
+fn search(
+    contains: bool,
+    mode: &str,
+    roi: Option<(f64, f64, f64, f64)>,
+    timeout_ms: u64,
+    nfkc: bool,
+) -> PyResult<Search> {
+    Ok(Search {
+        matching: if contains {
+            Match::Contains
+        } else {
+            Match::Exact
+        },
+        mode: match mode {
+            "auto" => Mode::Auto,
+            "ax" | "uia" => Mode::Ax,
+            "ocr" => Mode::Ocr,
+            _ => return Err(PyValueError::new_err("mode is auto, ax or ocr")),
+        },
+        roi: roi.map(rect),
+        timeout: Duration::from_millis(timeout_ms),
+        nfkc,
+        ..Search::default()
+    })
+}
+
+/// Finds a text in one window of a desktop application (Windows and macOS).
+/// Without `manifest` only the accessibility interface is searched.
+#[pyclass(frozen)]
+struct TextFinder(Mutex<Finder>);
+
+impl TextFinder {
+    fn lock(&self) -> PyResult<MutexGuard<'_, Finder>> {
+        self.0
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("an earlier search crashed"))
+    }
+}
+
+#[pymethods]
+impl TextFinder {
+    #[new]
+    #[pyo3(signature = (manifest=None, *, window=None, pid=None, detector=None, language="ja"))]
+    fn new(
+        manifest: Option<PathBuf>,
+        window: Option<u64>,
+        pid: Option<u32>,
+        detector: Option<PathBuf>,
+        language: &str,
+    ) -> PyResult<Self> {
+        let language = language.parse().map_err(PyValueError::new_err)?;
+        let reader = manifest.map(|manifest| {
+            let mut ocr = MojifoliaOcr::new(manifest);
+            if let Some(detector) = detector {
+                ocr = ocr.with_detector(detector);
+            }
+            ocr.language = language;
+            Box::new(ocr) as Box<dyn TextReader>
+        });
+        match window {
+            Some(id) => Finder::for_window(id, pid, reader),
+            None => Finder::frontmost(reader),
+        }
+        .map(|finder| Self(Mutex::new(finder)))
+        .map_err(desktop_error)
+    }
+
+    /// Load the models now instead of at the first search.
+    fn prepare_ocr(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.lock()?.prepare_ocr().map_err(desktop_error))
+    }
+
+    /// The first match.
+    #[pyo3(signature = (query, *, contains=false, mode="auto", roi=None, timeout_ms=1000, nfkc=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn find<'py>(
+        &self,
+        py: Python<'py>,
+        query: &str,
+        contains: bool,
+        mode: &str,
+        roi: Option<(f64, f64, f64, f64)>,
+        timeout_ms: u64,
+        nfkc: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let search = search(contains, mode, roi, timeout_ms, nfkc)?;
+        let result = py.detach(|| self.lock()?.find(query, &search).map_err(desktop_error))?;
+        to_python(py, &result)
+    }
+
+    /// Every match.
+    #[pyo3(signature = (query, *, contains=false, mode="auto", roi=None, timeout_ms=1000, nfkc=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn find_all<'py>(
+        &self,
+        py: Python<'py>,
+        query: &str,
+        contains: bool,
+        mode: &str,
+        roi: Option<(f64, f64, f64, f64)>,
+        timeout_ms: u64,
+        nfkc: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let search = search(contains, mode, roi, timeout_ms, nfkc)?;
+        let result = py.detach(|| self.lock()?.find_all(query, &search).map_err(desktop_error))?;
+        to_python(py, &result)
+    }
+
+    /// Every match of several queries from one look at the window.
+    #[pyo3(signature = (queries, *, contains=false, mode="auto", roi=None, timeout_ms=1000, nfkc=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn find_many<'py>(
+        &self,
+        py: Python<'py>,
+        queries: Vec<String>,
+        contains: bool,
+        mode: &str,
+        roi: Option<(f64, f64, f64, f64)>,
+        timeout_ms: u64,
+        nfkc: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let search = search(contains, mode, roi, timeout_ms, nfkc)?;
+        let queries: Vec<&str> = queries.iter().map(String::as_str).collect();
+        let result = py.detach(|| {
+            self.lock()?
+                .find_many(&queries, &search)
+                .map_err(desktop_error)
+        })?;
+        to_python(py, &result)
+    }
+
+    /// Where text is in the window, without reading it.
+    #[pyo3(signature = (*, roi=None))]
+    fn detect_regions<'py>(
+        &self,
+        py: Python<'py>,
+        roi: Option<(f64, f64, f64, f64)>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let result = py.detach(|| PyResult::Ok(self.lock()?.detect_regions(roi.map(rect))))?;
+        to_python(py, &result)
+    }
+}
+
+/// The application windows on screen.
+#[pyfunction]
+fn windows(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    let windows = windows_on_screen().map_err(desktop_error)?;
+    to_python(py, &windows)
+}
+
 #[pymodule]
 fn mojifolia(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Engine>()?;
+    m.add_class::<TextFinder>()?;
+    m.add_function(wrap_pyfunction!(windows, m)?)?;
     m.add_function(wrap_pyfunction!(read_stored, m)?)?;
     m.add_function(wrap_pyfunction!(read_stored_sds, m)?)
 }

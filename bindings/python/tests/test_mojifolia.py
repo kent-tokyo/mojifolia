@@ -41,6 +41,13 @@ class Bindings(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.detect(data, region=(0, 0, 0, 0))
 
+    @unittest.skipIf(sys.platform in ("win32", "darwin"), "searches real windows there")
+    def test_desktop_search_needs_windows_or_macos(self):
+        with self.assertRaises(RuntimeError):
+            mojifolia.windows()
+        with self.assertRaises(RuntimeError):
+            mojifolia.TextFinder("models/local-v6.toml")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -426,7 +426,7 @@ fn boxes_are_kept_while_their_region_is_unchanged() {
         ..search()
     };
     let first = finder.find("保存", &search).unwrap();
-    // A pixel outside the region, and the window somewhere else.
+    // A pixel outside the region.
     let last = state.lock().unwrap().frame.len() - 1;
     state.lock().unwrap().frame[last] ^= 1;
     let outside = finder.find("保存", &search).unwrap();

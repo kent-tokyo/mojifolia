@@ -12,17 +12,12 @@ const BATCH: usize = 8;
 /// Regions whose boxes are remembered.
 const REGIONS: usize = 8;
 
-/// `[left, top, right, bottom]` in pixels of a picture.
-type Edges = [u32; 4];
-
 /// The boxes of a region of the last picture.
 struct Found {
     /// Whether they are for their position alone.
     position: bool,
     region: Option<[u32; 4]>,
     boxes: Vec<TextRegion>,
-    /// What changed in the region since they were found.
-    dirty: Option<Edges>,
 }
 
 /// The id of a window and where its contents are on the screen.
@@ -450,23 +445,15 @@ impl TextFinder {
         Ok(Outcome::Searched { timed_out })
     }
 
-    /// Note where the remembered boxes are out of date in the new picture. A
-    /// window that only moved keeps them.
-    fn mark(&mut self, new: &Frame) {
+    /// Forget the boxes of the regions whose pixels differ in the new picture.
+    /// A window that only moved keeps them.
+    fn forget_changed(&mut self, new: &Frame) {
         let size = (new.width, new.height);
         let Some(old) = self.frame.as_ref().filter(|f| (f.width, f.height) == size) else {
             self.found.clear();
             return;
         };
-        let Some(change) = changed(old, new) else {
-            return;
-        };
-        for found in &mut self.found {
-            let region = edges(found.region, new);
-            if let Some(change) = overlap(region, change) {
-                found.dirty = Some(found.dirty.map_or(change, |d| union(d, change)));
-            }
-        }
+        self.found.retain(|f| same_pixels(old, new, f.region));
     }
 
     /// Capture the window into `self.frame`. Returns the region in its pixels
@@ -482,7 +469,7 @@ impl TextFinder {
         if self.frame.as_ref() != Some(&frame) {
             self.generation += 1;
             self.cache = None;
-            self.mark(&frame);
+            self.forget_changed(&frame);
         }
         let rect = frame.rect;
         let (width, height) = (frame.width, frame.height);
@@ -522,10 +509,10 @@ fn boxes_of(
     region: Option<[u32; 4]>,
     position: bool,
 ) -> Result<Vec<TextRegion>, Error> {
-    let at = known
+    if let Some(found) = known
         .iter()
-        .position(|f| f.position == position && f.region == region);
-    if let Some(found) = at.map(|i| &known[i]).filter(|f| f.dirty.is_none()) {
+        .find(|f| f.position == position && f.region == region)
+    {
         return Ok(found.boxes.clone());
     }
     let boxes = if position {
@@ -533,66 +520,25 @@ fn boxes_of(
     } else {
         reader.detect(frame, region)?
     };
-    if let Some(i) = at {
-        known.remove(i);
-    } else if known.len() == REGIONS {
+    if known.len() == REGIONS {
         known.remove(0);
     }
     known.push(Found {
         position,
         region,
         boxes: boxes.clone(),
-        dirty: None,
     });
     Ok(boxes)
 }
 
-fn edges(region: Option<[u32; 4]>, frame: &Frame) -> Edges {
-    match region {
-        Some([left, top, width, height]) => [left, top, left + width, top + height],
-        None => [0, 0, frame.width, frame.height],
-    }
-}
-
-fn overlap(a: Edges, b: Edges) -> Option<Edges> {
-    let (left, top) = (a[0].max(b[0]), a[1].max(b[1]));
-    let (right, bottom) = (a[2].min(b[2]), a[3].min(b[3]));
-    (right > left && bottom > top).then_some([left, top, right, bottom])
-}
-
-fn union(a: Edges, b: Edges) -> Edges {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
-}
-
-/// Around every pixel that differs between two pictures of one size.
-fn changed(a: &Frame, b: &Frame) -> Option<Edges> {
-    let row = a.width as usize * 3;
-    if row == 0 {
-        return None;
-    }
-    let mut out: Option<Edges> = None;
-    let rows = a.rgb.chunks_exact(row).zip(b.rgb.chunks_exact(row));
-    for (y, (a, b)) in rows.enumerate() {
-        if a == b {
-            continue;
-        }
-        let differs = |(a, b): (&u8, &u8)| a != b;
-        let first = a.iter().zip(b).position(differs).unwrap_or(0);
-        let last = a.iter().zip(b).rposition(differs).unwrap_or(row - 1);
-        let line = [
-            (first / 3) as u32,
-            y as u32,
-            (last / 3) as u32 + 1,
-            y as u32 + 1,
-        ];
-        out = Some(out.map_or(line, |o| union(o, line)));
-    }
-    out
+/// Whether two pictures of one size have the same pixels in `region`.
+fn same_pixels(a: &Frame, b: &Frame, region: Option<[u32; 4]>) -> bool {
+    let [left, top, width, height] = region.unwrap_or([0, 0, a.width, a.height]);
+    let (row, from) = (a.width as usize * 3, left as usize * 3);
+    (top as usize..(top + height) as usize).all(|y| {
+        let line = y * row + from..y * row + from + width as usize * 3;
+        a.rgb[line.clone()] == b.rgb[line]
+    })
 }
 
 enum Outcome {

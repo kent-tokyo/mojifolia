@@ -98,7 +98,10 @@ fn a_real_window_is_searched() {
 
     // Ask the window to do something and wait until it did.
     let tell = |what: &str| {
-        std::fs::write(&flag, what).unwrap();
+        // Renamed into place, so that the window never reads half of it.
+        let half = flag.with_extension("tmp");
+        std::fs::write(&half, what).unwrap();
+        std::fs::rename(&half, &flag).unwrap();
         let start = Instant::now();
         while flag.exists() {
             assert!(start.elapsed() < Duration::from_secs(30), "{what}");

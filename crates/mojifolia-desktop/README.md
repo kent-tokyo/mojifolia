@@ -80,6 +80,6 @@ if result["status"] == "ok":
   picture. The first search after the start takes 0.4 to 0.6 s.
 - The boxes of a region are found again only if a pixel of it changed, so a
   window that did not change, changed elsewhere or only moved is looked at
-  through OCR in about 60 to 100 ms. After a change in the region it is read
-  again as a whole.
+  through OCR in about 60 to 100 ms. After a change in the region, a blinking
+  caret included, it is read again as a whole.
 - The Windows side is tested in CI against a window with standard controls.

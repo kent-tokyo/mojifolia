@@ -14,6 +14,8 @@ version may contain breaking changes.
   `check_account` to compare them with the accounts on file.
 - Invoices in dollars, euros and pounds with the tax in yen, and `lookup_url`
   and `registration_on` for the registration number Web-API (nothing is sent).
+- Invoices: English total labels, totals written as `JPY`, company names ending
+  in Ltd, Inc, G.K. or K.K. or set one character at a time.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
 

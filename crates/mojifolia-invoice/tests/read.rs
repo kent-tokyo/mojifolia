@@ -449,3 +449,34 @@ fn a_dollar_invoice_with_its_tax_in_yen() {
         invoice.validation.review
     );
 }
+
+#[test]
+fn an_english_bill_in_yen() {
+    let invoice = read(&document(&[
+        &[(40.0, "Tax Invoice")],
+        &[(40.0, "TOTAL AMOUNT"), (500.0, "JPY 1,100")],
+        &[(40.0, "Total JCT Amount at 10%"), (500.0, "JPY 100")],
+        &[(
+            40.0,
+            "Example Cloud G.K. Registration Number: T7000012050002",
+        )],
+    ]));
+    assert_eq!(invoice.currency, None);
+    assert_eq!(invoice.total.as_ref().and_then(|v| v.amount()), Some(1100));
+    assert_eq!(text(&invoice.issuer.name), "Example Cloud G.K.");
+    assert_eq!(
+        invoice.tax_summary[0].tax.as_ref().and_then(|v| v.amount()),
+        Some(100)
+    );
+}
+
+#[test]
+fn a_name_set_one_character_at_a_time() {
+    let row: Vec<(f64, &str)> = ["見", "本", "商", "事", "株", "式", "会", "社"]
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| (300.0 + 30.0 * i as f64, c))
+        .collect();
+    let invoice = read(&document(&[&[(40.0, "注文書")], &row]));
+    assert_eq!(text(&invoice.issuer.name), "見本商事株式会社");
+}

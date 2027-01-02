@@ -29,6 +29,28 @@ fn money_template() -> &'static Template {
 /// Read an invoice from positioned text. Nothing found is `None`.
 pub fn read(document: &Document) -> Invoice {
     let mut extraction = template().extract(document);
+    // A total written with "JPY" is yen, whatever else is on the page.
+    let yen_total = money_template()
+        .extract(document)
+        .fields
+        .remove("total")
+        .and_then(|mut total| match total.parsed {
+            Parsed::Money {
+                currency: Some(ref code),
+                digits,
+                scale: 0,
+            } if code == "JPY" => {
+                total.parsed = Parsed::Amount(digits);
+                Some(total)
+            }
+            _ => None,
+        });
+    if let Some(total) = yen_total {
+        let read = extraction.fields.get("total").and_then(Value::amount);
+        if read.is_none() {
+            extraction.fields.insert("total".into(), total);
+        }
+    }
     // Another currency only when no total can be read as yen: a yen invoice
     // may well mention dollars.
     let currency = written_currency(document).filter(|_| {
@@ -242,7 +264,12 @@ fn recipient(document: &Document) -> Option<Value> {
     })
 }
 
-const COMPANY: [&str; 12] = [
+const COMPANY: [&str; 17] = [
+    " Ltd",
+    " Inc",
+    "G.K.",
+    "K.K.",
+    "Co.,",
     "株式会社",
     "有限会社",
     "合同会社",
@@ -265,13 +292,20 @@ fn issuer_name(
 ) -> Option<Value> {
     let narrowed = |s: &str| s.chars().map(narrow).collect::<String>();
     let candidates = document.pieces().filter(|p| {
+        // A justified name is stored with spaces between its characters.
         let text = narrowed(&p.text);
+        let close: String = text.split_whitespace().collect();
         let honorific = text.trim_end().ends_with("御中") || text.trim_end().ends_with('様');
         let bank = ["銀行", "口座", "信用金庫"]
             .iter()
             .any(|w| text.contains(w));
         let recipient = recipient.is_some_and(|r| text.contains(&narrowed(&r.raw)));
-        !honorific && !bank && !recipient && COMPANY.iter().any(|w| text.contains(&narrowed(w)))
+        !honorific
+            && !bank
+            && !recipient
+            && COMPANY
+                .iter()
+                .any(|w| text.contains(w) || (!w.is_ascii() && close.contains(&narrowed(w))))
     });
     let chosen = match registration {
         Some(r) => candidates.min_by(|a, b| {
@@ -284,8 +318,32 @@ fn issuer_name(
             far(a).total_cmp(&far(b))
         }),
         None => candidates.into_iter().next(),
-    }?;
-    Some(Value::from_piece(chosen, &chosen.text, ValueType::Text))
+    };
+    let Some(chosen) = chosen else {
+        return spaced_name(document);
+    };
+    // "Sample G.K. Registration Number: ..." names the company only up to its
+    // form.
+    let end = [" Ltd", " Inc", "G.K.", "K.K."]
+        .iter()
+        .find_map(|w| chosen.text.find(w).map(|at| at + w.len()));
+    let name = end.map_or(chosen.text.as_str(), |at| &chosen.text[..at]);
+    Some(Value::from_piece(chosen, name, ValueType::Text))
+}
+
+/// A company name set one character at a time, as on printed order forms.
+fn spaced_name(document: &Document) -> Option<Value> {
+    document.rows().iter().find_map(|row| {
+        let single = |p: &Piece| p.text.trim().chars().count() == 1;
+        let mut runs = row.pieces.split(|p| !single(p));
+        runs.find_map(|run| {
+            let name: String = run.iter().map(|p| p.text.trim()).collect();
+            ["株式会社", "有限会社", "合同会社"]
+                .iter()
+                .any(|w| name.len() > w.len() && name.contains(w))
+                .then(|| Value::from_piece(&run[0], &name, ValueType::Text))
+        })
+    })
 }
 
 fn first_date(document: &Document, due: Option<&Value>) -> Option<Value> {
@@ -302,7 +360,11 @@ fn first_date(document: &Document, due: Option<&Value>) -> Option<Value> {
 
 /// The first line near the top that can be a name.
 fn shop_name(document: &Document) -> Option<Value> {
-    const NOT_A_NAME: [&str; 14] = [
+    const NOT_A_NAME: [&str; 18] = [
+        "invoice",
+        "receipt",
+        "estimate",
+        "order",
         "領収",
         "レシート",
         "請求",
@@ -584,7 +646,9 @@ fn tax_summary(document: &Document, items: Option<&Table>, currency: Option<&str
             let mut previous = after;
             // "消費税(10%) 800" names the tax before the rate.
             // "外税8% 64" and "内税 8% 47" state a tax; "外税8%対象額" an amount.
-            let of_tax = ["消費税", "外税", "内税"].iter().any(|w| lead.contains(w));
+            let of_tax = ["消費税", "外税", "内税", "JCT"]
+                .iter()
+                .any(|w| lead.contains(w));
             let of_amount = lead.contains("対象") || tail.contains("対象");
             let mut names = if of_tax && !of_amount {
                 Names::Tax

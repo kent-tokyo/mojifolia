@@ -81,3 +81,26 @@ The engines get no language detection: each is told the language of the page.
 YomiToku is not included: its
 [usage guideline](https://kotaro-kinoshita.github.io/yomitoku/en/commercial_use_guideline)
 forbids benchmarking aimed at developing competing products.
+
+## Unseen material: dev, check and final
+
+`split.py` puts every publisher in one of three sets by a hash of its key: dev
+(about 30 %, free to look at and tune on), check (20 %, totals only) and final
+(50 %, scored once per release). Material that had been used before is dev.
+The documents themselves are not in the repository.
+
+| Script | What it does |
+|---|---|
+| `fields.py` | Scores records of fields: item accuracy, exact documents, missing, wrong, and wrong values that nothing flagged |
+| `edinet.py` | Fetches annual securities reports from EDINET, reads the statement pages and compares the amounts with the XBRL of the same filing (`EDINET_API_KEY` needed) |
+| `documents.py` | Reads invoices and receipts with `read --invoice` and compares them with a truth file next to each |
+| `lock.py` | Records programs and model checksums in `environment.json` and stops when they differ |
+
+```sh
+python3 bench/lock.py check bench/environment.json
+python3 bench/edinet.py fetch data --count 220
+python3 bench/edinet.py pages data/final
+python3 bench/edinet.py read data/final out/final      # examples/financial_check must be built
+python3 bench/edinet.py records data/final out/final final.jsonl
+python3 bench/fields.py final.jsonl --group standard
+```

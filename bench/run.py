@@ -3,7 +3,7 @@
 
 usage: run.py <engine> <page dir> <out dir> [--limit N] [--tables]
 
-engines: mojifolia-v5 mojifolia-v6 tesseract-fast tesseract-best
+engines: mojifolia-v5 mojifolia-v6 mojifolia-accurate tesseract-fast tesseract-best
          paddle-same paddle-default paddle-structure oar oar-table
 
 A prediction is {"lines": [{"text", "box"}], "seconds", "peak_mb"?, "failed"}.
@@ -61,7 +61,7 @@ def per_process(engine, images, out, models, tables):
         for image in images:
             lang = language(image)
             if kind == "mojifolia":
-                manifest = models / ("local.toml" if variant == "v5" else "local-v6.toml")
+                manifest = models / ({"v5": "local.toml", "v6": "local-v6.toml", "accurate": "local-v6-accurate.toml"}[variant])
                 result = work / (image.stem + ".json")
                 command = [str(pathlib.Path(os.environ["MOJIFOLIA_BIN"]).resolve()), "recognize", str(image),
                            "--models", str(manifest), "--lang", lang, "--format", "json"]

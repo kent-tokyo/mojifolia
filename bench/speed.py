@@ -28,7 +28,7 @@ runner = types.ModuleType("runner")
 runner.__file__ = str(HERE / "run.py")
 exec(compile(source.removesuffix("main()\n"), runner.__file__, "exec"), runner.__dict__)
 evaluate, language = runner.evaluate, runner.language
-ENGINES = ["mojifolia-v5", "mojifolia-v6", "tesseract-fast", "tesseract-best", "paddle-same", "paddle-default", "oar"]
+ENGINES = ["mojifolia-v5", "mojifolia-v6", "mojifolia-accurate", "tesseract-fast", "tesseract-best", "paddle-same", "paddle-default", "oar"]
 RESIDENT = ["mojifolia-v5", "mojifolia-v6", "paddle-same", "paddle-default", "oar"]
 
 
@@ -45,7 +45,7 @@ def command(engine, images, out, models):
                 str(models / "PP-OCRv6_small_det_onnx/inference.onnx"), str(rec / "inference.onnx"),
                 str(rec / "dict.txt"), str(out)] + [str(i) for i in images]
     kind, variant = engine.split("-")
-    manifest = str(models / ("local.toml" if variant == "v5" else "local-v6.toml"))
+    manifest = str(models / ({"v5": "local.toml", "v6": "local-v6.toml", "accurate": "local-v6-accurate.toml"}[variant]))
     if kind == "tesseract":
         code = evaluate.TESSERACT[language(images[0])]
         return [shutil.which("tesseract"), str(images[0]), str(out / images[0].stem), "--tessdata-dir",

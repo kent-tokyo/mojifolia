@@ -70,6 +70,8 @@ version may contain breaking changes.
 
 ### Fixed
 
+- Vertical columns that stand side by side on a mostly horizontal page are read
+  right to left. They were read left to right.
 - `read` takes the stored text of a PDF page that is drawn by a form XObject.
   A little text in forms, such as a watermark, is left out as before.
 - Stored PDF text in Type 3 fonts, as browsers write for synthesized bold, is

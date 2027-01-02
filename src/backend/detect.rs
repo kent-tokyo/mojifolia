@@ -19,7 +19,7 @@ const BAND_OVERLAP: usize = 96;
 const CUT_MARGIN: usize = 8;
 
 pub(crate) struct Detector {
-    model: rten::Model,
+    model: super::Net,
     spec: DetectionSpec,
 }
 

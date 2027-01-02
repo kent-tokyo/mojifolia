@@ -5,7 +5,7 @@ use crate::models::{Files, RecognizerSpec};
 use crate::{CharSpan, Error, Quad};
 
 pub(crate) struct Recognizer {
-    model: rten::Model,
+    model: super::Net,
     dictionary: Vec<String>,
     spec: RecognizerSpec,
 }

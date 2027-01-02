@@ -10,7 +10,7 @@ const SHORT_SIDE: f64 = 256.0;
 const CROP: f64 = 224.0;
 
 pub(crate) struct Orienter {
-    model: rten::Model,
+    model: super::Net,
 }
 
 impl Orienter {

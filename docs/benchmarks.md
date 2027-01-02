@@ -158,6 +158,20 @@ v6. The predecessor takes about 1.4 s on large scans. The detector input is
 limited to 1600 px. On tuning pages, 2048 px found more text but needed about
 500 MB, and 800 px or less lost much more text.
 
+### Convolutions outside RTen
+
+The tables above were measured before mojifolia began to run depthwise and small
+dense convolutions itself. One run per page of the command line tool with the v6
+models, model loading included, on a 4-core x86 machine with AVX-512:
+
+| Real pages | Total before | Total after | Median before / after | Peak memory before / after |
+|---|---|---|---|---|
+| 216, not used for tuning | 383.9 s | 306.3 s (−20.2%) | 1.46 / 1.23 s | 423 / 467 MB |
+| 114, used for tuning | 207.6 s | 165.1 s (−20.5%) | 1.45 / 1.21 s | 375 / 411 MB |
+
+The recognized text was the same on every line. Korean pages gained most (−37%
+of 216-page totals), other languages 12–16%. Arm and WebAssembly were not timed.
+
 ## Repeat the measurements
 
 Generated pages need Pillow and the Noto CJK fonts.

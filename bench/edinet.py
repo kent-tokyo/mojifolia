@@ -62,7 +62,7 @@ BS = {"CashAndDeposits", "CurrentAssets", "NoncurrentAssets", "PropertyPlantAndE
 
 
 def concepts():
-    source = (REPO / "src/financial/accounts.rs").read_text(encoding="utf-8")
+    source = (REPO / "crates/mojifolia-core/src/financial/accounts.rs").read_text(encoding="utf-8")
     found = set(re.findall(r'^\s+\(?\s*"([A-Z]\w+)",', source, re.M))
     return found | set(re.findall(r'^\s+"([A-Z][A-Za-z]{6,})",$', source, re.M))
 

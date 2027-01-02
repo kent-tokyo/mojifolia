@@ -10,7 +10,8 @@ A record is one document:
 
 "got" holds the values returned for the field: empty when none was. "flagged"
 means the reader said the value can not be trusted (a failed check, or
-unreadable). A field whose truth is null must not be returned.
+unreadable). "review" is the weaker request to have a person look at it. A field
+whose truth is null must not be returned.
 
 Each field is correct (any returned value equals the truth), wrong (values
 returned, none right) or missing (nothing returned). "unnoticed" is the share
@@ -33,7 +34,7 @@ def outcome(field):
 
 
 def counts(record):
-    c = dict(fields=0, correct=0, wrong=0, missing=0, unnoticed=0, returned=0, false_alarm=0)
+    c = dict(fields=0, correct=0, wrong=0, missing=0, unnoticed=0, returned=0, false_alarm=0, unseen=0, doubted=0)
     for field in record["fields"]:
         o = outcome(field)
         c["fields"] += 1
@@ -42,6 +43,9 @@ def counts(record):
         flagged = field.get("flagged", False)
         c["unnoticed"] += o == "wrong" and not flagged
         c["false_alarm"] += o == "correct" and flagged
+        review = field.get("review", False)
+        c["unseen"] += o == "wrong" and not flagged and not review
+        c["doubted"] += o == "correct" and (flagged or review)
     c["docs"] = 1 if c["fields"] else 0
     c["exact"] = 1 if c["fields"] and c["correct"] == c["fields"] else 0
     c["docs_unnoticed"] = 1 if c["unnoticed"] else 0
@@ -66,6 +70,8 @@ RATES = [
     ("returned values silently wrong", "unnoticed", "returned"),
     ("documents with a silent error", "docs_unnoticed", "docs"),
     ("right values flagged", "false_alarm", "correct"),
+    ("wrong fields neither flagged nor up for review", "unseen", "wrong"),
+    ("right values flagged or up for review", "doubted", "correct"),
 ]
 
 

@@ -62,6 +62,10 @@ def record(path, a):
     flags = {"total": "total" in involved, "tax": any(f.startswith("tax") for f in involved),
              "item_amounts": any(f.startswith("item") or f == "total" for f in involved),
              "registration": any(c["rule"].startswith("registration") for c in checks)}
+    # Readers after 0.3.0 also name what they could not confirm, such as
+    # "total_not_confirmed".
+    review = (got or {}).get("validation", {}).get("review", [])
+    doubted = {json.dumps(r, ensure_ascii=False) for r in review}
     fields = []
     for name, want in truth["fields"].items():
         one = returned(got, name) if got else None
@@ -70,7 +74,9 @@ def record(path, a):
             accepted = {text(w) for w in want}
             read = [want[0] if text(r) in accepted else r for r in read]
             want = want[0]
-        fields.append(dict(name=name, truth=want, got=read, flagged=flags.get(name, False)))
+        stem = "items" if name == "item_amounts" else name
+        in_review = any(f"{stem}_not_confirmed" in r for r in doubted)
+        fields.append(dict(name=name, truth=want, got=read, flagged=flags.get(name, False), review=in_review))
     return dict(id=path.stem, group=truth.get("key", path.stem), fields=fields,
                 tags=dict(split=path.parent.name.replace("-sealed", ""), read="yes" if got else "nothing"))
 
@@ -85,9 +91,14 @@ def main():
     a = p.parse_args()
     paths = sorted(x for x in a.dir.iterdir()
                    if x.suffix.lower() in (".pdf", ".png", ".jpg", ".jpeg") and x.with_suffix(".json").exists())
-    with cf.ThreadPoolExecutor(a.jobs) as pool:
-        results = list(pool.map(lambda x: record(x, a), paths))
-    a.records.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results), encoding="utf-8")
+    # One line per document as it is read, so that a stopped run continues.
+    done = set()
+    if a.records.exists():
+        done = {json.loads(line)["id"] for line in a.records.read_text(encoding="utf-8").splitlines()}
+    with cf.ThreadPoolExecutor(a.jobs) as pool, a.records.open("a", encoding="utf-8") as sink:
+        for r in pool.map(lambda x: record(x, a), [x for x in paths if x.stem not in done]):
+            sink.write(json.dumps(r, ensure_ascii=False) + "\n")
+            sink.flush()
 
 
 if __name__ == "__main__":

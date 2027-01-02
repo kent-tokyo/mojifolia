@@ -112,11 +112,16 @@ def main():
     p.add_argument("out", type=pathlib.Path)
     p.add_argument("--limit", type=int)
     p.add_argument("--tables", action="store_true")
+    p.add_argument("--resume", action="store_true", help="skip pages already predicted")
     a = p.parse_args()
     models = pathlib.Path(os.environ.get("MODELS", REPO / "models")).resolve()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     images = [i.resolve() for i in pages(a.pages)][:a.limit]
+    if a.resume:
+        images = [i for i in images if not (out / f"{i.stem}.json").exists()]
+    if not images:
+        return
     if a.engine.startswith(("mojifolia-", "tesseract-")):
         per_process(a.engine, images, out, models, a.tables)
     else:

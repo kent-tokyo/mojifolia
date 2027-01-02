@@ -30,6 +30,9 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 - Invoices: `arithmetic` is `passed` only when the total was compared with other
   figures. The amount to pay of a payment notice (支払金額合計 and the like) is
   preferred over the sum before returns.
+- `mojifolia-desktop` finds text boxes again only if a pixel of the searched
+  region changed: a search after the window moved or changed elsewhere takes
+  about half as long or less.
 - `mojifolia-desktop` on macOS: a search through the accessibility interface
   takes about a fifth of the time in a window with 1,200 controls, and one
   through OCR about two thirds. Texts and coordinates are the same.

@@ -20,9 +20,11 @@ impl Drop for App {
 #[ignore = "opens a window and needs model files"]
 fn a_real_window_is_searched() {
     let here = env!("CARGO_MANIFEST_DIR");
+    let flag = std::env::temp_dir().join(format!("mojifolia-{}.flag", std::process::id()));
     let _app = App(Command::new("powershell")
         .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(format!("{here}/tests/windows_app.ps1"))
+        .arg(&flag)
         .spawn()
         .unwrap());
     let start = Instant::now();
@@ -94,11 +96,52 @@ fn a_real_window_is_searched() {
 
     assert_eq!(finder.find_all("保存", &patient).unwrap().hits.len(), 1);
 
-    // How long a look takes on this machine.
+    // Ask the window to do something and wait until it did.
+    let tell = |what: &str| {
+        std::fs::write(&flag, what).unwrap();
+        let start = Instant::now();
+        while flag.exists() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    };
     finder.ttl = Duration::ZERO;
+
+    // A window that only moved: the same text, somewhere else.
+    let before = finder.find("承認", &patient).unwrap().hits[0].rect;
+    tell("move");
+    let moved = finder.find("承認", &patient).unwrap().hits[0].rect;
+    assert!(moved.x > before.x + 30.0, "{before:?} {moved:?}");
+    assert_eq!((moved.width, moved.height), (before.width, before.height));
+
+    // Other text is drawn in a larger window.
+    tell("change");
+    let changed = finder.find("却下", &patient).unwrap();
+    println!("{changed:?}");
+    assert_eq!(changed.status, Status::Ok);
+    let area = changed.area.unwrap();
+    let (x, y) = changed.hits[0].rect.center();
+    let (x, y) = ((x - area.x) / area.width, (y - area.y) / area.height);
+    assert!(
+        (0.48..0.75).contains(&x) && (0.10..0.33).contains(&y),
+        "{x} {y}"
+    );
+    assert_eq!(
+        finder.find("承認", &patient).unwrap().status,
+        Status::NotFound
+    );
+    assert_eq!(finder.find_all("保存", &patient).unwrap().hits.len(), 1);
+    let hidden = Search {
+        matching: Match::Contains,
+        ..patient
+    };
+    assert!(finder.find("himitsu", &hidden).unwrap().hits.is_empty());
+
+    // How long a look takes on this machine.
     for (name, query, search) in [
         ("elements", "保存", &elements),
-        ("elements, then the picture", "承認", &patient),
+        ("elements, then the picture", "却下", &patient),
     ] {
         let mut times: Vec<f64> = (0..20)
             .map(|_| finder.find(query, search).unwrap().elapsed_ms)

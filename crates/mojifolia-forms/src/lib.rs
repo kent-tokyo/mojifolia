@@ -30,6 +30,7 @@
 mod arithmetic;
 mod check;
 mod extract;
+mod filled;
 mod format;
 mod identifier;
 mod input;
@@ -42,6 +43,7 @@ mod value;
 
 pub use check::{check_equals, Check, Status, Suggestion, Term};
 pub use extract::{Extraction, Table, TableRow};
+pub use filled::Filled;
 pub use format::{parse_formatted, Format};
 pub use identifier::{find_code, CheckDigit};
 pub use input::{Document, Piece, Rect, Row};

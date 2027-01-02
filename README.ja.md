@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## 他の言語やツールから使う
 
-リポジトリをcloneすると、[`bindings/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/bindings)にCライブラリ、Pythonモジュール、AIアシスタント向けのMCPサーバーがあります。使い方は[bindings.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/bindings.md)(英語)を参照してください。パッケージレジストリには公開していません。
+リポジトリをcloneすると、[`bindings/`](https://github.com/kent-tokyo/mojifolia/tree/HEAD/bindings)にCライブラリ、Pythonモジュール、AIアシスタント向けのMCPサーバーがあります。使い方は[bindings.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/bindings.md)(英語)を参照してください。Claude DesktopやClaude Codeでの設定手順は[mcp.md](https://github.com/kent-tokyo/mojifolia/blob/HEAD/docs/mcp.md)(英語)にあります。パッケージレジストリには公開していません。
 
 ## モデル
 

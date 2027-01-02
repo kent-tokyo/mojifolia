@@ -8,7 +8,8 @@ Start with the [README](../README.md) ([Japanese](../README.ja.md)).
 | [json.md](json.md) | read the JSON output |
 | [supported-forms.md](supported-forms.md) | see which invoices, trade documents, statements and data sheets can be read |
 | [forms.md](forms.md) | read forms and qualified invoices, or write a template for your own |
-| [bindings.md](bindings.md) | call mojifolia from Python, C, an MCP client or a browser, and read SDS files |
+| [mcp.md](mcp.md) | let Claude Desktop, Claude Code or another assistant read your documents |
+| [bindings.md](bindings.md) | call mojifolia from Python, C or a browser, and read SDS files |
 | [formats.md](formats.md) | use hOCR, ALTO, TSV or PAGE XML |
 | [financial.md](financial.md) | check the amounts of financial statements |
 | [tesseract.md](tesseract.md) | move from Tesseract |

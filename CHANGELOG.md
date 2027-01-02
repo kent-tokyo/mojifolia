@@ -26,6 +26,9 @@ version may contain breaking changes.
   TOML, with fields, tables, numbered sections and sum checks. `read --form`.
 - `mojifolia::invoice` (crate `mojifolia-invoice`, feature `invoice`):
   Japanese qualified and simplified invoices with tax checks. `read --invoice`.
+- MCP server: `list_files`, `read_invoice`, `read_trade` and `read_form`, and
+  `orient` for turned pages. `scripts/build-mcpb.py` packs it with the models for Claude Desktop.
+- `forms::Template::fill` and `forms::Filled`.
 - `Page::form_document` and `Intake::form_document`.
 - Experimental `mojifolia::financial`: Japanese account names, amounts and the
   arithmetic checks of financial statements, measured on annual securities
@@ -47,6 +50,8 @@ version may contain breaking changes.
 
 ### Changed
 
+- The MCP tool `read_document` returns positions only with `positions`. They made
+  a page too long for most assistants.
 - Reading is faster: depthwise and small dense convolutions, which RTen 0.28
   runs without SIMD or slowly, are computed by mojifolia. On 216 real pages on
   a 4-core x86 machine the total time fell by 20% with the same text, and peak

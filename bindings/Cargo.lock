@@ -618,6 +618,7 @@ dependencies = [
  "image",
  "lopdf",
  "mojifolia-forms",
+ "mojifolia-invoice",
  "rayon",
  "rten",
  "rten-imageproc",
@@ -645,6 +646,15 @@ dependencies = [
  "serde",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "mojifolia-invoice"
+version = "0.2.0"
+dependencies = [
+ "mojifolia-forms",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -270,23 +270,11 @@ fn write_stored_text(bytes: &[u8], limits: Limits) -> Result<(), Error> {
 
 /// The fields and tables of a template.
 fn fill(path: &str, document: &mojifolia::forms::Document) -> Result<String, Error> {
-    #[derive(serde::Serialize)]
-    struct Filled {
-        template: String,
-        /// `None` if the template has no keywords or they were not found.
-        detected: Option<f64>,
-        #[serde(flatten)]
-        extraction: mojifolia::forms::Extraction,
-    }
     let toml = std::fs::read_to_string(path).map_err(io_error(path))?;
     let template = mojifolia::forms::Template::from_toml(&toml)
         .map_err(|e| Error::InvalidOptions(e.to_string()))?;
-    serde_json::to_string(&Filled {
-        detected: template.detect(document),
-        extraction: template.extract(document),
-        template: template.document.id,
-    })
-    .map_err(|e| Error::InvalidDocument(e.to_string()))
+    serde_json::to_string(&template.fill(document))
+        .map_err(|e| Error::InvalidDocument(e.to_string()))
 }
 
 /// The `read` command.

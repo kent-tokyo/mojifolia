@@ -15,7 +15,8 @@ the network.
 - Reads images to text, JSON with positions and reading order, or CSV tables
 - Writes hOCR, ALTO, TSV and PAGE XML for tools that expect them
 - Finds where text is without reading it, also on screenshots (`mojifolia detect`)
-- Finds a text in a desktop application window on Windows and macOS ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
+- Finds a text in a desktop application window on Windows and macOS, experimental
+  ([mojifolia-desktop](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop))
 - Handles columns, vertical text and ruby
 - Makes scanned PDFs searchable
 - Reads the fields of [invoices, trade documents, financial statements and safety

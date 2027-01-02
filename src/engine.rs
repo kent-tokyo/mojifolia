@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -118,9 +119,6 @@ fn forms(language: Language) -> Forms {
         _ => Forms::Any,
     }
 }
-
-/// Largest page for which the recognizers load during detection.
-const LOAD_BESIDE_PIXELS: u64 = 2_000_000;
 
 /// Readings that a dash is mistaken for.
 const DASH_LOOKALIKES: [&str; 10] = ["一", "1", "I", "l", "|", "ー", "—", "–", "−", "－"];
@@ -460,32 +458,32 @@ impl Engine {
                 let _ = slot.get();
             }
         };
-        // On a small page, loading takes a visible share of the time, so it
-        // runs beside the detector. A large page keeps them apart, which keeps
-        // the peak memory down.
+        // Loading takes a visible share of the time of a page, so it runs
+        // beside the detector.
         let detect = || self.detector.detect(image, options.limits.max_lines);
-        let detection = if u64::from(width) * u64::from(height) <= LOAD_BESIDE_PIXELS {
-            rten::thread_pool().run(|| rayon::join(detect, load)).0?
-        } else {
-            let detection = detect()?;
-            if !detection.quads.is_empty() {
-                load();
-            }
-            detection
-        };
+        let detection = rten::thread_pool().run(|| rayon::join(detect, load)).0?;
         timings.detection = since(start);
         let start = clock();
 
-        let outputs = self.read_all(image, detection.quads, options)?;
+        // The search for ruled lines uses one thread, so it runs beside the
+        // readers, which rarely keep every thread busy to the end.
+        let quads = detection.quads;
+        let (outputs, rules) = rten::thread_pool().run(|| {
+            rayon::join(
+                || self.read_all(image, quads, options),
+                || dark_rules(image),
+            )
+        });
+        let outputs = outputs?;
         timings.recognition = since(start);
         let start = clock();
         let page = self.page(
             (width, height),
-            image,
             outputs,
             options,
             (quarters, turn, page_warnings),
             detection.resize,
+            rules,
         )?;
         timings.analysis = since(start);
         Ok((page, timings))
@@ -655,21 +653,37 @@ impl Engine {
                 old_forms,
             })
         };
-        // One line per task on the inference thread pool; order is kept.
-        let outputs: Vec<_> =
-            rten::thread_pool().run(|| quads.into_par_iter().map(read_line).collect());
-        outputs.into_iter().collect()
+        // One line per task on the inference thread pool. The long lines go
+        // first, so that no thread starts one when the others are nearly done.
+        let length = |q: &Quad| q.width().max(q.height()) / q.width().min(q.height()).max(1.0);
+        let mut order: Vec<usize> = (0..quads.len()).collect();
+        order.sort_by(|&a, &b| length(&quads[b]).total_cmp(&length(&quads[a])));
+        let next = AtomicUsize::new(0);
+        let mut outputs: Vec<_> = rten::thread_pool().run(|| {
+            (0..order.len())
+                .into_par_iter()
+                .with_max_len(1)
+                .map(|_| {
+                    // Which task runs when is up to the pool; what it reads is not.
+                    let i = order[next.fetch_add(1, Ordering::Relaxed)];
+                    (i, read_line(quads[i]))
+                })
+                .collect()
+        });
+        // Back to the order of the boxes.
+        outputs.sort_unstable_by_key(|o| o.0);
+        outputs.into_iter().map(|o| o.1).collect()
     }
 
     /// Put read lines together as a page.
     fn page(
         &self,
         (width, height): (u32, u32),
-        image: RgbImage,
         mut outputs: Vec<LineOutput>,
         options: &Options,
         (quarters, turn, mut page_warnings): (u8, Transform, Vec<(&'static str, &'static str)>),
         resize: Transform,
+        rules: Rules,
     ) -> Result<Page, Error> {
         let primary = self.readers(options)?.0;
         keep_old_forms(&mut outputs);
@@ -727,7 +741,6 @@ impl Engine {
         transforms.push(resize);
 
         let quads: Vec<Quad> = warnings.iter().map(|w| back.apply_quad(w.0)).collect();
-        let rules = dark_rules(image);
         let mut page = build_page_with_rules(width, height, lines, to_layout, &rules);
         page.warnings = warnings
             .into_iter()
@@ -854,11 +867,11 @@ impl Engine {
         let turn = Transform::IDENTITY;
         self.page(
             (width, height),
-            image,
             lines,
             options,
             (0, turn, Vec::new()),
             self.detector.resize(image),
+            dark_rules(image),
         )
     }
 

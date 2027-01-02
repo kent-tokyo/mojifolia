@@ -6,6 +6,7 @@ mod detect;
 mod image;
 mod merge;
 mod net;
+mod ops;
 pub(crate) use merge::{incomplete, merge};
 mod orient;
 mod recognize;
@@ -24,6 +25,11 @@ use net::Net;
 
 fn load(bytes: Vec<u8>) -> Result<Net, Error> {
     Net::load(bytes)
+}
+
+/// For a model that is run on whole pages.
+fn load_wide(bytes: Vec<u8>) -> Result<Net, Error> {
+    Net::load_wide(bytes)
 }
 
 fn run(model: &Net, input: NdTensor<f32, 4>) -> Result<Tensor<f32>, Error> {

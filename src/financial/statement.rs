@@ -87,7 +87,9 @@ fn period(heading: &str) -> Option<Period> {
 fn is_note_mark(text: &str) -> bool {
     let s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let mut digits = 0;
-    s.starts_with(['※', '*', '＊'])
+    // "※6 7" is a note mark and an amount of one digit, set apart by a space.
+    after_note_mark(text) == text
+        && s.starts_with(['※', '*', '＊'])
         && s.chars().count() <= 12
         && s.chars().all(|c| {
             digits = if c.is_numeric() { digits + 1 } else { 0 };
@@ -207,6 +209,8 @@ pub fn read_statement(document: &Document) -> Statement {
     let mut above: Vec<&Piece> = Vec::new();
     // The last row of the statement that had a name and no amount.
     let mut wrapped: Vec<&Piece> = Vec::new();
+    // The amounts of the last row that stood between the lines of its name.
+    let mut split: Option<&Piece> = None;
     for row in document.rows() {
         named = named.or_else(|| title(&row.text()));
         unit = unit.or_else(|| unit_in(&row.text()));
@@ -222,6 +226,20 @@ pub fn read_statement(document: &Document) -> Statement {
             .count();
         let (name, values) = pieces.split_at(pieces.len() - amounts);
         let (mut name, values) = (name.to_vec(), values.to_vec());
+        // The rest of such a name follows its amounts.
+        if let Some(amount) = split.take() {
+            let near = |p: &&Piece| {
+                p.page == amount.page && p.rect.top - amount.rect.bottom < amount.rect.height()
+            };
+            if values.is_empty() && name.first().is_some_and(near) {
+                if let Some((last, _)) = rows.last_mut() {
+                    let last: &mut Vec<&Piece> = last;
+                    last.append(&mut name);
+                    wrapped.clear();
+                    continue;
+                }
+            }
+        }
         // The amounts of a name on two lines stand between the lines.
         if name.is_empty() && !values.is_empty() && !rows.is_empty() {
             let near = |p: &&Piece| {
@@ -230,6 +248,7 @@ pub fn read_statement(document: &Document) -> Statement {
             };
             if wrapped.first().is_some_and(near) {
                 name = std::mem::take(&mut wrapped);
+                split = values.first().copied();
             }
         }
         if !name.is_empty() && !values.is_empty() {
@@ -426,6 +445,8 @@ mod tests {
         // Could be note 19 or the amount.
         assert_eq!(after_note_mark("※19,939"), "※19,939");
         assert_eq!(after_note_mark("※ 19"), "※ 19");
+        assert!(!super::is_note_mark("※6  7"));
+        assert!(super::is_note_mark("※1,2"));
     }
 
     #[test]
@@ -469,7 +490,7 @@ mod tests {
         let statement = read_statement(&document);
         assert_eq!(statement.columns.len(), 1);
         let labels: Vec<_> = statement.items.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(labels, ["売上高", "合併に伴う現金の"]);
+        assert_eq!(labels, ["売上高", "合併に伴う現金の増加額"]);
     }
 
     #[test]

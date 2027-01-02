@@ -1,14 +1,14 @@
 # Comparison benchmark
 
-mojifolia 0.2.0 (tag `v0.2.0`) against PaddleOCR 3.8.0, oar-ocr 0.12.1 and
+mojifolia 0.3.0 (tag `v0.3.0`) against PaddleOCR 3.8.0, oar-ocr 0.12.1 and
 Tesseract 5.3.4, with one scorer. Results: [docs/benchmarks.md](../docs/benchmarks.md#comparison-with-other-engines).
 Nothing here runs in CI.
 
 ## Setup (Linux, x86-64)
 
 ```sh
-git worktree add ../v020 v0.2.0
-(cd ../v020 && cargo build --release && scripts/fetch-models.sh && scripts/fetch-tessdata.sh)
+git worktree add ../v030 v0.3.0
+(cd ../v030 && cargo build --release && cargo run --release -- fetch-models models/local.toml models/local-v6.toml models/local-v6-accurate.toml && scripts/fetch-tessdata.sh)
 sudo apt-get install tesseract-ocr fonts-noto-cjk poppler-utils
 python3 -m venv paddle
 paddle/bin/pip install 'paddleocr[doc-parser]==3.8.0' paddlepaddle==3.2.2 onnxruntime==1.31.1
@@ -16,7 +16,7 @@ pip install Pillow apted==1.0.3 rapidfuzz
 (cd bench/rust && cargo build --release)
 bench/fetch-table-models.sh table-models
 
-export MOJIFOLIA_BIN=$PWD/../v020/target/release/mojifolia MODELS=$PWD/../v020/models
+export MOJIFOLIA_BIN=$PWD/../v030/target/release/mojifolia MODELS=$PWD/../v030/models
 export PADDLE_PYTHON=$PWD/paddle/bin/python TABLE_MODELS=$PWD/table-models
 export ORT_DYLIB_PATH=$(ls $PWD/paddle/lib/python*/site-packages/onnxruntime/capi/libonnxruntime.so*)
 ```
@@ -68,7 +68,7 @@ of `score.py`.
 
 | Engine | Models | Settings |
 |---|---|---|
-| mojifolia-v5, -v6 | `models/local.toml`, `models/local-v6.toml` | defaults |
+| mojifolia-v5, -v6, -accurate | `models/local.toml`, `models/local-v6.toml`, `models/local-v6-accurate.toml` | defaults |
 | tesseract-fast, -best | pinned by `scripts/fetch-tessdata.sh` | `preserve_interword_spaces=1`; synthetic `--psm 6`; scans `--psm 3` (`ko`: 6), vertical models for `ja`, `zh-Hant` |
 | paddle-same | PP-OCRv6 small (`ko`: korean_PP-OCRv5_mobile_rec) | no orientation or unwarping |
 | paddle-default | PaddleOCR's own choice per language | no orientation or unwarping |

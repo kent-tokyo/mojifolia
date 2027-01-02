@@ -10,6 +10,11 @@ command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
 
 ### Added
 
+- `models/local-v6-auto.toml`: `local-v6.toml`, and reads a page with small
+  text that had to be shrunk, such as a newspaper, again with the larger
+  detector (`[fine_detection]` in the manifest).
+- `stitch_bands` in a detector section: joins boxes that a band of `band_pixels`
+  cut in two, so that pages with long vertical lines can be read in bands too.
 - Financial statements: totals are checked against the rows listed above them,
   and `financial::check_between` compares the amounts that the income statement
   and the cash flows share. The MCP server returns the latter as `between`.

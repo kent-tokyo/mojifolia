@@ -364,6 +364,7 @@ fn since(start: Option<std::time::Instant>) -> Duration {
 /// Holds the models. Create once and reuse for every page.
 ///
 /// ```no_run
+/// # extern crate mojifolia_core as mojifolia;
 /// use mojifolia::{Engine, Language, Options};
 ///
 /// let engine = Engine::from_manifest("models/local-v6.toml")?;

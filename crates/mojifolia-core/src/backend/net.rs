@@ -567,7 +567,7 @@ mod tests {
     #[test]
     #[ignore = "needs the downloaded models"]
     fn real_models_match_rten() {
-        let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("models");
+        let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models");
         for (name, shape) in [
             ("PP-OCRv5_mobile_det_onnx", [1, 3, 160, 224]),
             ("PP-OCRv6_small_det_onnx", [1, 3, 160, 224]),

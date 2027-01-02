@@ -1,11 +1,11 @@
 //! Tax invoices of Korea, China, Taiwan, the United Kingdom and the EU, read
-//! with built-in [`crate::forms`] templates. Nothing is looked up at a tax
+//! with built-in [`mojifolia_forms`] templates. Nothing is looked up at a tax
 //! office, and whether a document is valid for tax purposes is not judged.
 //! Japanese invoices are read by `mojifolia::invoice`.
 
 use serde::Serialize;
 
-use crate::forms::{Document, Extraction, Template};
+use mojifolia_forms::{Document, Extraction, Template};
 
 const TEMPLATES: [&str; 6] = [
     include_str!("tax_invoice/kr.toml"),
@@ -39,6 +39,7 @@ pub fn templates() -> Vec<Template> {
 /// it is none of these kinds.
 ///
 /// ```
+/// # extern crate mojifolia_core as mojifolia;
 /// use mojifolia::{build_page, tax_invoice, Quad, RecognizedLine};
 ///
 /// let line = |y, text| RecognizedLine::text(Quad::from_rect(10.0, y, 300.0, 20.0), text);

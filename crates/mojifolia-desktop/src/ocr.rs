@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
-use mojifolia::{Engine, Language, Options};
+use mojifolia_core::{Engine, Language, Options};
 use sha2::{Digest, Sha256};
 
 use crate::{Error, Frame, TextReader, TextRegion};
@@ -99,7 +99,7 @@ fn load<'a>(slot: &'a mut Option<Engine>, manifest: &PathBuf) -> Result<&'a Engi
         .ok_or_else(|| Error::Unavailable("OCR is not available".into()))
 }
 
-fn failed(e: mojifolia::Error) -> Error {
+fn failed(e: mojifolia_core::Error) -> Error {
     Error::Unavailable(format!("OCR failed: {e}"))
 }
 

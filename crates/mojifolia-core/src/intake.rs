@@ -75,7 +75,7 @@ impl Intake {
         pages.join("\n\u{c}\n")
     }
 
-    /// The text with its positions, for [`crate::forms`] templates and
+    /// The text with its positions, for [`mojifolia_forms`] templates and
     /// invoices. A page whose stored text has no positions is left out.
     pub fn form_document(&self) -> mojifolia_forms::Document {
         let pieces = self.pages.iter().flat_map(|p| match &p.page {
@@ -114,6 +114,7 @@ const NO_ENGINE: &str = "needs recognition, but no model was given";
 /// recognized stays in the result with a warning, keeping any stored text.
 ///
 /// ```no_run
+/// # extern crate mojifolia_core as mojifolia;
 /// use mojifolia::{read_document, Options};
 ///
 /// let document = read_document(None, &std::fs::read("sds.pdf")?, &Options::default())?;

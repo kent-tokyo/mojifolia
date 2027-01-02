@@ -1,7 +1,8 @@
 mojifolia
 
-The detection box extraction in src/backend/detect.rs (contours, polygon
-simplification, minimum-area rectangle, resize) follows the approach of ocrs
+The detection box extraction in crates/mojifolia-core/src/backend/detect.rs
+(contours, polygon simplification, minimum-area rectangle, resize) follows the
+approach of ocrs
 (https://github.com/robertknight/ocrs, commit 8ac950d, and the fork
 kent-tokyo/ocrs-cjk, commit bf18a1d), Copyright (c) 2023 Ocrs project
 contributors, MIT OR Apache-2.0.
@@ -9,6 +10,6 @@ contributors, MIT OR Apache-2.0.
 Models are not distributed with this crate. The PaddleOCR models fetched by
 `mojifolia fetch-models` are published by PaddlePaddle under Apache-2.0.
 
-The table of old and new Japanese character forms in src/cjk.rs is derived from
-the JPShinjitai tables of OpenCC (https://github.com/BYVoid/OpenCC),
+The table of old and new Japanese character forms in
+crates/mojifolia-core/src/cjk.rs is derived from the JPShinjitai tables of OpenCC (https://github.com/BYVoid/OpenCC),
 Apache-2.0.

@@ -1,9 +1,14 @@
-//! Local OCR for printed Japanese, Chinese and Korean documents.
+//! The library behind mojifolia: local OCR for printed Japanese, Chinese and
+//! Korean documents.
+//!
+//! Most users want the [`mojifolia`](https://crates.io/crates/mojifolia) crate,
+//! which re-exports everything here together with forms and invoices.
 //!
 //! The document model ([`Page`]) works without any model or network access.
 //! Inference (`Engine`) needs the `inference` feature and local model files.
 //!
 //! ```
+//! # extern crate mojifolia_core as mojifolia;
 //! use mojifolia::{build_page, Quad, RecognizedLine};
 //!
 //! let line = RecognizedLine::text(Quad::from_rect(10.0, 10.0, 100.0, 20.0), "取り扱い");
@@ -12,11 +17,6 @@
 //! assert_eq!(mojifolia::Page::from_json(&page.to_json()?)?, page);
 //! # Ok::<(), mojifolia::Error>(())
 //! ```
-
-/// Compile the README examples.
-#[cfg(all(doctest, feature = "inference"))]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
 
 pub mod cjk;
 mod document;
@@ -45,12 +45,6 @@ pub mod sds;
 pub mod tax_invoice;
 pub mod trade;
 
-/// Template-driven extraction of fields, tables and sections.
-pub use mojifolia_forms as forms;
-/// Japanese qualified invoices.
-#[cfg(feature = "invoice")]
-pub use mojifolia_invoice as invoice;
-
 pub use document::{
     Attachment, Candidate, CharSpan, Detections, Line, LineStatus, ModelRef, Page, PageStatus,
     Region, Score, Warning, DETECTION_SCHEMA_VERSION, SCHEMA_VERSION,
@@ -70,8 +64,3 @@ pub use table::{find_rules, Cell, Rule, Rules, Table};
 pub use engine::{Engine, Limits, LineOutput, Options, Timings};
 #[cfg(feature = "pdf")]
 pub use intake::{read_document, Intake, IntakePage, TextSource, INTAKE_VERSION};
-
-/// Compile the example of docs/financial.md.
-#[cfg(doctest)]
-#[doc = include_str!("../docs/financial.md")]
-struct FinancialDoctests;

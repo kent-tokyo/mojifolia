@@ -252,8 +252,9 @@ what was read. Nothing is written, and the reasons are listed, when something
 required is missing or the items, taxes and total do not add up. Only invoices
 in yen with prices before tax at 10% and 8% are written: not receipts with tax
 included, returns or other currencies. Every unit is `C62` (one), and the tax
-category is `S`. The output has **not been checked against the Peppol
-validation rules** yet.
+category is `S`. Output from sample invoices passed the two rule sets of JP
+PINT 1.1.3 and the UBL 2.1 schema; it has not been sent through a Peppol
+network.
 
 To look up a registration number, `lookup_url` builds the address of the
 National Tax Agency's Web-API for a day and `registration_on` reads the

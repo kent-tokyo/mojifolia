@@ -191,8 +191,7 @@ fn write_party(xml: &mut String, element: &str, party: &Party, registration: Opt
 /// The invoice as JP PINT XML. `Err` lists what is missing or does not add up.
 ///
 /// This version writes invoices in yen whose item prices exclude the tax, at
-/// the rates of 10% and 8%, without returns. The result has not been through
-/// the validation rules of Peppol.
+/// the rates of 10% and 8%, without returns.
 pub fn to_jp_pint(invoice: &Invoice, settings: &PintSettings) -> Result<String, Vec<String>> {
     let mut missing = Vec::new();
     if invoice.currency.is_some() {

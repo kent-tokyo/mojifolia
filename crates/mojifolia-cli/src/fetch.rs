@@ -196,7 +196,11 @@ mod tests {
             }
             let manifest: Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
             let name = path.file_name().unwrap();
-            let recognizers = if name == "local-detect.toml" { 0 } else { 2 };
+            let recognizers = match name.to_str() {
+                Some("local-detect.toml") => 0,
+                Some("local-handwriting.toml") => 3,
+                _ => 2,
+            };
             assert_eq!(models(&manifest).count(), 2 + recognizers, "{name:?}");
             found += 1;
         }

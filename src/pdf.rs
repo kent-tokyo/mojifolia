@@ -7,7 +7,9 @@
 //! that already have text are left alone, and anything else is reported as
 //! unsupported. Nothing is rasterized or redrawn.
 
+mod cmap;
 mod lines;
+pub(crate) use lines::PageLines;
 
 use std::collections::BTreeMap;
 
@@ -18,6 +20,7 @@ use crate::engine::decode_rgb;
 use crate::{Direction, Engine, Error, Options, Page, Point, Quad};
 
 const MAX_PAGES: usize = 500;
+const EOF: &[u8] = b"%%EOF";
 
 /// What happened to one page of a PDF.
 #[derive(Debug)]
@@ -56,76 +59,180 @@ pub struct PageText {
 
 /// Read the text that a PDF already has, without any model.
 pub fn extract_text(pdf: &[u8], limits: crate::Limits) -> Result<Vec<PageText>, Error> {
+    let pages = stored_pages(pdf, limits)?;
+    Ok(pages
+        .into_iter()
+        .map(|(text, lines)| PageText {
+            text: lines.map_or(text.text, |l| l.as_stored),
+            ..text
+        })
+        .collect())
+}
+
+/// The stored text of each page, with its lines put back together unless that
+/// fails.
+pub(crate) fn stored_pages(
+    pdf: &[u8],
+    limits: crate::Limits,
+) -> Result<Vec<(PageText, Option<PageLines>)>, Error> {
     let doc = load_to_read(pdf, limits)?;
     let mut out = Vec::new();
-    for (number, page_id) in doc.get_pages() {
-        let mut raw = String::new();
-        let mut failed = false;
-        for chunk in doc.extract_text_chunks(&[number]) {
-            match chunk {
-                Ok(chunk) => raw.push_str(&chunk),
-                Err(_) => failed = true,
-            }
-        }
-        let text = raw
-            .split(['\n', '\r'])
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        // A composite font with no `ToUnicode` map stores glyph numbers only.
-        let unmapped = doc.get_page_fonts(page_id).is_ok_and(|fonts| {
-            fonts.values().any(|font| {
-                let identity = font
-                    .get(b"Encoding")
-                    .and_then(Object::as_name)
-                    .is_ok_and(|name| name.starts_with(b"Identity"));
-                identity && font.get(b"ToUnicode").is_err()
-            })
-        });
-        let status = if unmapped || failed || mostly_unmapped(&text) {
+    for (page_number, id) in doc.get_pages() {
+        // The top edge of the page, A4 if it is not stated.
+        let top = inherited(&doc, id, b"MediaBox")
+            .and_then(|o| o.as_array().ok())
+            .and_then(|a| a.get(3))
+            .and_then(number)
+            .unwrap_or(842.0);
+        let lines = lines::page_lines(&doc, id, page_number, top).filter(|l| !l.text.is_empty());
+        let (text, sure) = match &lines {
+            Some(lines) => (lines.text.clone(), true),
+            None => plain_text(&doc, page_number, id),
+        };
+        let status = if !sure || mostly_unmapped(&text) || scrambled(&text) {
             TextStatus::Unreliable
         } else if text.is_empty() {
             TextStatus::Empty
         } else {
             TextStatus::Text
         };
-        out.push(PageText {
-            page_number: number,
+        let text = PageText {
+            page_number,
             status,
             text,
-        });
+        };
+        out.push((text, lines));
     }
     Ok(out)
 }
 
-/// A document whose text is read and that is not written again.
+/// The text as the PDF library reads it, and whether every font is known.
+fn plain_text(doc: &Document, number: u32, page: ObjectId) -> (String, bool) {
+    let mut raw = String::new();
+    let mut sure = true;
+    for chunk in doc.extract_text_chunks(&[number]) {
+        match chunk {
+            Ok(chunk) => raw.push_str(&chunk),
+            Err(_) => sure = false,
+        }
+    }
+    let lines = raw.split(['\n', '\r']).map(str::trim);
+    let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+    // A composite font with no `ToUnicode` map stores glyph numbers only.
+    let unmapped = doc.get_page_fonts(page).is_ok_and(|fonts| {
+        fonts
+            .values()
+            .any(|font| is_composite(font) && font_encoding(doc, font).is_none())
+    });
+    (lines.join("\n"), sure && !unmapped)
+}
+
+/// A document whose text is read and that is not written again. Its fonts are
+/// changed so that the PDF library decodes them as they are meant.
 ///
 /// Fonts that are not embedded, as in the reports of EDINET, often use one of
 /// the predefined maps from UTF-16 or UCS-2. The codes are the text itself,
 /// whichever the language, but the PDF library knows only the Chinese name.
 /// Maps for vertical text (`-V`) are left: lines are put together across.
+///
+/// Other fonts are read with their `ToUnicode` map, if they have one.
 fn load_to_read(pdf: &[u8], limits: crate::Limits) -> Result<Document, Error> {
     let mut doc = load(pdf, limits)?;
-    for object in doc.objects.values_mut() {
-        let Ok(font) = object.as_dict_mut() else {
+    let fonts: Vec<ObjectId> = doc
+        .objects
+        .iter()
+        .filter(|(_, o)| o.as_dict().is_ok_and(|d| d.has_type(b"Font")))
+        .map(|(id, _)| *id)
+        .collect();
+    for id in fonts {
+        let Some(font) = doc.get_dictionary(id).ok().and_then(|f| readable(&doc, f)) else {
             continue;
         };
-        let unicode = font
-            .get(b"Encoding")
-            .and_then(Object::as_name)
-            .is_ok_and(|name| {
-                let holds = |part: &[u8]| name.windows(part.len()).any(|w| w == part);
-                let language = [&b"UniJIS"[..], b"UniCNS", b"UniKS"];
-                language.iter().any(|l| name.starts_with(l))
-                    && (holds(b"-UTF16-") || holds(b"-UCS2-"))
-                    && name.ends_with(b"-H")
-            });
-        if unicode {
-            font.set("Encoding", "UniGB-UTF16-H");
+        let (mut font, map) = font;
+        if let Some(map) = map {
+            let map = doc.add_object(Stream::new(Dictionary::new(), map.to_stream()));
+            font.set("ToUnicode", map);
         }
+        doc.objects.insert(id, Object::Dictionary(font));
     }
     Ok(doc)
+}
+
+/// The font changed for reading, with its `ToUnicode` map if that decides what
+/// the codes mean. `None` if it can stay as it is.
+fn readable(doc: &Document, font: &Dictionary) -> Option<(Dictionary, Option<cmap::CMap>)> {
+    let mut font = font.clone();
+    let name = |key: &[u8]| font.get(key).and_then(Object::as_name).unwrap_or_default();
+    let encoding = name(b"Encoding");
+    let holds = |part: &[u8]| encoding.windows(part.len()).any(|w| w == part);
+    let language = [&b"UniJIS"[..], b"UniCNS", b"UniKS"];
+    if language.iter().any(|l| encoding.starts_with(l))
+        && (holds(b"-UTF16-") || holds(b"-UCS2-"))
+        && encoding.ends_with(b"-H")
+    {
+        font.set("Encoding", "UniGB-UTF16-H");
+        return Some((font, None));
+    }
+    let composite = is_composite(&font);
+    let type3 = name(b"Subtype") == b"Type3";
+    let identity = encoding.starts_with(b"Identity");
+    if composite && encoding.ends_with(b"-V") && !identity {
+        return None;
+    }
+    // The type of an encoding is optional, but the PDF library wants it.
+    let differences = dictionary(doc, &font, b"Encoding").cloned();
+    if let Some(mut encoding) = differences.clone() {
+        encoding.set("Type", "Encoding");
+        font.set("Encoding", encoding);
+    }
+    let map = font
+        .get(b"ToUnicode")
+        .ok()
+        .and_then(|o| resolve(doc, o))
+        .and_then(|o| o.as_stream().ok())
+        .and_then(|s| s.get_plain_content().ok())
+        .map(|s| cmap::CMap::parse(&s))
+        .filter(|m| !m.is_empty());
+    let Some(mut map) = map else {
+        return differences.is_some().then_some((font, None));
+    };
+    if composite {
+        if identity {
+            map = map.with_code_length(2);
+        }
+    } else {
+        map = map.with_code_length(1);
+        // The glyph names of a Type 3 font, as browsers write for bold text
+        // they make themselves, say nothing. Others tell what the map omits.
+        if !type3 && font.has(b"Encoding") {
+            if let Some(encoding) = font_encoding(doc, &font) {
+                for code in 0..=255 {
+                    map.fill(code, encoding.bytes_to_string(&[code]).unwrap_or_default());
+                }
+            }
+        }
+    }
+    font.remove(b"Encoding");
+    Some((font, Some(map)))
+}
+
+/// How the PDF library decodes the font, or `None` if it does not know and
+/// would take an unrelated encoding.
+fn font_encoding<'a>(doc: &'a Document, font: &'a Dictionary) -> Option<lopdf::Encoding<'a>> {
+    let encoding = font.get_font_encoding(doc).ok()?;
+    let fell_back = matches!(encoding, lopdf::Encoding::OneByteEncoding(_))
+        && (is_composite(font) || dictionary(doc, font, b"Encoding").is_some());
+    (!fell_back).then_some(encoding)
+}
+
+fn is_composite(font: &Dictionary) -> bool {
+    font.get(b"Subtype")
+        .and_then(Object::as_name)
+        .is_ok_and(|name| name == b"Type0")
+}
+
+fn dictionary<'a>(doc: &'a Document, from: &'a Dictionary, key: &[u8]) -> Option<&'a Dictionary> {
+    resolve(doc, from.get(key).ok()?)?.as_dict().ok()
 }
 
 /// More than 2% replacement, private use or control characters.
@@ -139,6 +246,16 @@ fn mostly_unmapped(text: &str) -> bool {
     bad * 50 > all
 }
 
+/// Whether the text has many signs that documents hardly use but that the
+/// standard encoding of fonts has. It is what codes look like when a font does
+/// not say what they mean.
+fn scrambled(text: &str) -> bool {
+    const SIGNS: &str = "¡¢£⁄ƒ¤«‹›ﬁﬂ†‡¶‚„»‰¿´ˆ˜¯˘˙¨˚¸˝˛ˇÆªŁŒºæıłœ";
+    let all = text.chars().filter(|c| !c.is_whitespace()).count();
+    let signs = text.chars().filter(|&c| SIGNS.contains(c)).count();
+    signs > 5 && signs * 20 > all
+}
+
 fn load(pdf: &[u8], limits: crate::Limits) -> Result<Document, Error> {
     if pdf.len() > limits.max_input_bytes {
         return Err(Error::LimitExceeded {
@@ -147,7 +264,19 @@ fn load(pdf: &[u8], limits: crate::Limits) -> Result<Document, Error> {
             actual: pdf.len() as u64,
         });
     }
-    let doc = Document::load_mem(pdf).map_err(pdf_error)?;
+    let doc = Document::load_mem(pdf)
+        .or_else(|e| {
+            // Some servers add zeros or a web page after the end of the file.
+            let end = pdf
+                .windows(EOF.len())
+                .rposition(|w| w == EOF)
+                .map(|at| at + EOF.len());
+            match end {
+                Some(end) if end < pdf.len() => Document::load_mem(&pdf[..end]),
+                _ => Err(e),
+            }
+        })
+        .map_err(pdf_error)?;
     if doc.is_encrypted() {
         return Err(Error::PdfUnsupported);
     }
@@ -503,31 +632,6 @@ impl Scan {
     }
 }
 
-/// A page's stored text as lines, and as runs with their positions.
-pub(crate) type PageLines = (String, Vec<mojifolia_forms::Piece>);
-
-/// The stored text of each page with its lines put back together, or `None`
-/// for a page where that fails.
-pub(crate) fn stored_lines(
-    pdf: &[u8],
-    limits: crate::Limits,
-) -> Result<BTreeMap<u32, Option<PageLines>>, Error> {
-    let doc = load_to_read(pdf, limits)?;
-    Ok(doc
-        .get_pages()
-        .into_iter()
-        .map(|(number, id)| {
-            // The top edge of the page, A4 if it is not stated.
-            let top = inherited(&doc, id, b"MediaBox")
-                .and_then(|o| o.as_array().ok())
-                .and_then(|a| a.get(3))
-                .and_then(self::number)
-                .unwrap_or(842.0);
-            (number, lines::page_lines(&doc, id, number, top))
-        })
-        .collect())
-}
-
 /// Call `each` for the pages numbered in `wanted`, with the pixels of a page
 /// that consists of one image, or the reason it cannot be read.
 pub(crate) fn page_images(
@@ -544,7 +648,7 @@ pub(crate) fn page_images(
         match inspect(&doc, page_id, options) {
             Ok(Inspected::Scan(s)) => each(number, Ok((s.width, s.height, &s.rgb)))?,
             Ok(Inspected::Skip(PageOutcome::Unsupported(why))) => each(number, Err(why))?,
-            Ok(Inspected::Skip(_)) => each(number, Err("page draws its own text"))?,
+            Ok(Inspected::Skip(_)) => each(number, Err("recognize an image of the page instead"))?,
             // One damaged page does not lose the others.
             Err(_) => each(number, Err("page could not be decoded"))?,
         }

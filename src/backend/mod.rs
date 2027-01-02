@@ -10,6 +10,7 @@ mod ops;
 pub(crate) use merge::{incomplete, merge};
 mod orient;
 mod recognize;
+mod stacked;
 mod stroke;
 
 pub(crate) use detect::Detector;

@@ -128,6 +128,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | none | Document model, layout, tables and JSON, without inference |
 | `inference` | `Engine` |
 | `pdf` | Searchable PDF and stored text. Implies `inference` |
+| `desktop` | `mojifolia::desktop`, the [desktop search](https://github.com/kent-tokyo/mojifolia/tree/HEAD/crates/mojifolia-desktop). Implies `inference` |
 | `cli` (default) | The `mojifolia` command. Implies `pdf` |
 
 ## Pure Rust

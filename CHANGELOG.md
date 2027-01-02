@@ -5,6 +5,9 @@ version may contain breaking changes.
 
 ## Unreleased
 
+`mojifolia` is now an umbrella crate: the library is in `mojifolia-core` and the
+command in `mojifolia-cli`. Nothing changes for users of `mojifolia`.
+
 ### Added
 
 - Invoices: returns and discounts stated per rate are read into `returns` and
@@ -19,6 +22,8 @@ version may contain breaking changes.
 - Form templates: `continue_with` lets a table go on to a page without a
   heading row. Invoice items now do.
 - `mojifolia_desktop::Backend::matching`, which has a default.
+- A `desktop` feature, off by default: `mojifolia::desktop` is
+  `mojifolia-desktop`.
 
 ### Changed
 

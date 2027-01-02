@@ -5,7 +5,7 @@ use rten_imageproc::{find_contours, min_area_rect, simplify_polygon, RetrievalMo
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
 
-use super::{load, run, RgbImage};
+use super::{load, run, stacked, RgbImage};
 use crate::models::{DetectionSpec, Files};
 use crate::{Error, Point, Quad, Transform};
 
@@ -54,6 +54,7 @@ impl Detector {
             .into_iter()
             .map(|q| back.apply_quad(q))
             .collect::<Vec<_>>();
+        let quads = stacked::split_stacked(image, quads);
         if quads.len() > max_boxes {
             return Err(Error::LimitExceeded {
                 what: "detected line count",
@@ -123,7 +124,10 @@ impl Detector {
             _ => Some(self.run_band(image, width, height, 0, height)?),
         };
         let back = inverse(self.resize(image))?;
-        Ok(found.map(|f| f.into_iter().map(|q| back.apply_quad(q)).collect()))
+        Ok(found.map(|f| {
+            let quads = f.into_iter().map(|q| back.apply_quad(q)).collect();
+            stacked::split_stacked(image, quads)
+        }))
     }
 
     /// Boxes of the rows `top..bottom` of the page resized to `width` x

@@ -41,7 +41,8 @@ object per line, each with its own `version`, for tools that load records.
 
 Stored text is put into lines by where it is drawn, so it can differ from
 `pdf-text`, which keeps the order of the PDF. Columns that share a height are
-joined into one line.
+joined into one line. Codes that the PDF gives no meaning for come out as
+U+FFFD; a page with many of them has a `warning`.
 
 ## Safety data sheets
 
@@ -56,7 +57,11 @@ split the text of a sheet:
 | `cas_numbers[]` | `number`, `valid` (check digit), `page_number`, `section` |
 
 A heading is recognized from its number and a word that belongs to it, in
-Japanese, Chinese, Korean or English. Nothing is corrected or interpreted. Check
+Japanese, Chinese, Korean or English. A title without a number counts if it
+follows the section before it. Some sheets number the composition 2 and the
+hazards 3: `number` is then that of the content (3 and 2), and `heading` keeps
+what is written. A CAS number with spaces around its hyphens is listed if its
+check digit is right. Nothing is corrected or interpreted. Check
 the numbers with `valid: false` and the sections in `missing` by hand, and do not
 rely on the split alone for safety decisions.
 
